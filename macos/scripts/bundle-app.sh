@@ -5,11 +5,28 @@ ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 REPO_ROOT="$(cd "$ROOT_DIR/.." && pwd)"
 APP_DIR="$ROOT_DIR/build/Argo.app"
 WITH_RUNTIME=false
+APP_VERSION="0.2.0"
+BUILD_NUMBER="1"
 
-for arg in "$@"; do
-  if [ "$arg" = "--with-runtime" ]; then
-    WITH_RUNTIME=true
-  fi
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --with-runtime)
+      WITH_RUNTIME=true
+      shift
+      ;;
+    --version)
+      APP_VERSION="$2"
+      shift 2
+      ;;
+    --build-number)
+      BUILD_NUMBER="$2"
+      shift 2
+      ;;
+    *)
+      echo "Unknown argument: $1" >&2
+      exit 2
+      ;;
+  esac
 done
 
 cd "$ROOT_DIR"
@@ -49,7 +66,7 @@ if [ "$WITH_RUNTIME" = true ]; then
   cp -R "$RUNTIME_SRC/node_modules" "$RUNTIME_DST/node_modules"
 fi
 
-cat > "$APP_DIR/Contents/Info.plist" <<'PLIST'
+cat > "$APP_DIR/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -61,7 +78,7 @@ cat > "$APP_DIR/Contents/Info.plist" <<'PLIST'
   <key>CFBundleIconFile</key>
   <string>AppIcon</string>
   <key>CFBundleIdentifier</key>
-  <string>com.futurefantasy.argo.mac</string>
+  <string>com.futurefantasy.argo.macos</string>
   <key>CFBundleInfoDictionaryVersion</key>
   <string>6.0</string>
   <key>CFBundleName</key>
@@ -71,9 +88,9 @@ cat > "$APP_DIR/Contents/Info.plist" <<'PLIST'
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>0.2.0</string>
+  <string>${APP_VERSION}</string>
   <key>CFBundleVersion</key>
-  <string>1</string>
+  <string>${BUILD_NUMBER}</string>
   <key>LSMinimumSystemVersion</key>
   <string>14.0</string>
   <key>NSHighResolutionCapable</key>

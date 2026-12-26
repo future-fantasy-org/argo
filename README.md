@@ -42,7 +42,7 @@ Full design documentation: [`产品设计/07-五端统一运行时与独立原�
 | [`runtime/`](./runtime/) | `@futurefantasy/argo-runtime` — DSH Cordis plugin, workspace materializer, humanizer, identity & ticket stores | Active DSH HTTP+SSE runtime |
 | [`macos/`](./macos/) | Native macOS client (`SwiftUI` + `AppKit`, menu bar & quick panel) — desktop reference | Connects to local DSH |
 | [`ios/`](./ios/) | Native iOS client (`SwiftUI`, iOS 17+) — mobile reference | Local demo UI + runtime probe |
-| [`android/`](./android/) | Native Android client (`Kotlin` + `Jetpack Compose`, API 26+) | Local demo UI + settings |
+| [`android/`](./android/) | Native Android client (`Kotlin` + `Jetpack Compose`, API 26+) | Local demo UI + runtime probe |
 | [`windows/`](./windows/) | Native Windows client (`C#` + `WinUI 3`, .NET 8) | Snapshot demo + DSH workbench |
 | [`web/`](./web/) | `@futurefantasy/argo-web` (`React` 19 + `TypeScript` + `Vite`) | Local demo + DSH workbench |
 | [`assets/`](./assets/) | Shared brand assets | Starboat SVG mark |
@@ -108,6 +108,7 @@ dotnet build windows/src/Argo.Windows/Argo.Windows.csproj --configuration Releas
 - **Contributing**: Please follow Conventional Commits and sign off all commits with DCO (`git commit -s`). See [`CONTRIBUTING.md`](./CONTRIBUTING.md).
 - **Code of Conduct**: Participation is governed by the Contributor Covenant v2.1. See [`CODE_OF_CONDUCT.md`](./CODE_OF_CONDUCT.md).
 - **CI**: Automated checks run across Runtime (Node 24), Web, Apple Core (Swift 6), Windows Core (.NET 8), and repository hygiene on every push and pull request.
+- **Automated Multi-Platform Releases**: Pushing a version tag (e.g. `git tag v0.2.0-alpha.1 && git push origin v0.2.0-alpha.1`) or running the [`Release`](.github/workflows/release.yml) workflow manually builds and publishes **macOS (arm64 DMG + embedded runtime)**, **Windows (x64 ZIP + embedded runtime)**, **Android (APK)**, and **iOS (unsigned IPA + Simulator archive)** with `SHA256SUMS.txt`. All `0.x` tags are automatically marked as GitHub Pre-releases.
 
 ### License
 
@@ -143,7 +144,7 @@ Licensed under the [Apache License, Version 2.0](./LICENSE). See [`NOTICE`](./NO
 | [`runtime/`](./runtime/) | `@futurefantasy/argo-runtime` — DSH Cordis 插件、工作区物化、步骤人性化翻译、身份与任务存储 | 可运行的本机 DSH HTTP+SSE 运行时 |
 | [`macos/`](./macos/) | 原生 macOS 客户端（`SwiftUI` + `AppKit`，含菜单栏与快速面板）— 桌面基准端 | 可连接本机 DSH |
 | [`ios/`](./ios/) | 原生 iOS 客户端（`SwiftUI`，iOS 17+）— 移动基准端 | 本地演示界面 + 服务探测 |
-| [`android/`](./android/) | 原生 Android 客户端（`Kotlin` + `Jetpack Compose`，API 26+） | 本地演示界面 + 配置入口 |
+| [`android/`](./android/) | 原生 Android 客户端（`Kotlin` + `Jetpack Compose`，API 26+） | 本地演示界面 + 服务探测 |
 | [`windows/`](./windows/) | 原生 Windows 客户端（`C#` + `WinUI 3`，.NET 8） | 快照演示 + 独立 DSH 对话组件 |
 | [`web/`](./web/) | `@futurefantasy/argo-web`（`React` 19 + `TypeScript` + `Vite`） | 本地演示 + 独立 DSH 对话组件 |
 | [`assets/`](./assets/) | 共享品牌资源 | 星舟 SVG 标识 |
@@ -209,6 +210,7 @@ dotnet build windows/src/Argo.Windows/Argo.Windows.csproj --configuration Releas
 - **参与贡献**：请遵循 Conventional Commits，并使用 `git commit -s` 进行 DCO 签名，详见 [`CONTRIBUTING.md`](./CONTRIBUTING.md)。
 - **行为准则**：社区协作遵循 Contributor Covenant v2.1，详见 [`CODE_OF_CONDUCT.md`](./CODE_OF_CONDUCT.md)。
 - **持续集成**：每次推送 `main` 与提交 PR 均自动校验 Runtime（Node 24）、Web、Apple Core（Swift 6）、Windows Core（.NET 8）及仓库卫生检查。
+- **多平台自动发布（GitHub Release）**：推送版本标签（如 `git tag v0.2.0-alpha.1 && git push origin v0.2.0-alpha.1`）或在 Actions 手动触发 [`Release`](.github/workflows/release.yml) 工作流，即可自动构建并发布 **macOS（arm64 DMG，内嵌运行时）**、**Windows（x64 ZIP，内嵌运行时）**、**Android（APK）**、**iOS（未签名 IPA + Simulator 包）** 及 `SHA256SUMS.txt`。所有 `0.x` 版本默认标记为 GitHub Pre-release。
 
 ### 开源许可证
 

@@ -1,0 +1,341 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.2.0-alpha.1)"
+        required: true
+        default: "v0.2.0-alpha.1"
+        type: string
+      publish_release:
+        description: "Create/update a GitHub Release (false = dry-run artifacts only)"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Prepare Release Metadata
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      numeric_version: ${{ steps.meta.outputs.numeric_version }}
+      build_number: ${{ steps.meta.outputs.build_number }}
+      is_prerelease: ${{ steps.meta.outputs.is_prerelease }}
+      should_publish: ${{ steps.meta.outputs.should_publish }}
+    steps:
+      - id: meta
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_PUBLISH: ${{ inputs.publish_release }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          if [ "$EVENT_NAME" = "push" ]; then
+            TAG="$REF_NAME"
+            SHOULD_PUBLISH="true"
+          else
+            TAG="$INPUT_TAG"
+            SHOULD_PUBLISH="$INPUT_PUBLISH"
+          fi
+
+          VERSION="${TAG#v}"
+          NUMERIC_VERSION="$(printf '%s' "$VERSION" | sed -E 's/^([0-9]+\.[0-9]+\.[0-9]+).*/\1/')"
+          if ! printf '%s' "$NUMERIC_VERSION" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            NUMERIC_VERSION="0.2.0"
+          fi
+
+          # Mark 0.x releases and any pre-release suffix (-alpha/-beta/-rc) as GitHub Pre-release
+          if printf '%s' "$VERSION" | grep -qE '^(0\.|.*-)'; then
+            IS_PRERELEASE="true"
+          else
+            IS_PRERELEASE="false"
+          fi
+
+          {
+            echo "tag=$TAG"
+            echo "version=$VERSION"
+            echo "numeric_version=$NUMERIC_VERSION"
+            echo "build_number=$RUN_NUMBER"
+            echo "is_prerelease=$IS_PRERELEASE"
+            echo "should_publish=$SHOULD_PUBLISH"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "Prepared release: tag=$TAG version=$VERSION numeric=$NUMERIC_VERSION build=$RUN_NUMBER prerelease=$IS_PRERELEASE publish=$SHOULD_PUBLISH"
+
+  build-macos:
+    name: Build macOS (arm64 DMG + Embedded Runtime)
+    needs: prepare
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: runtime/package-lock.json
+      - name: Build production DSH runtime
+        working-directory: runtime
+        run: |
+          npm ci
+          npm run build
+          npm prune --omit=dev
+      - name: Bundle Argo.app with embedded Node 24 & DSH runtime
+        env:
+          NUMERIC_VERSION: ${{ needs.prepare.outputs.numeric_version }}
+          BUILD_NUMBER: ${{ needs.prepare.outputs.build_number }}
+        run: |
+          bash macos/scripts/bundle-app.sh --with-runtime --version "$NUMERIC_VERSION" --build-number "$BUILD_NUMBER"
+          codesign --force --deep --sign - macos/build/Argo.app
+      - name: Package macOS DMG
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          mkdir -p dist/dmg-stage dist/macos
+          cp -R macos/build/Argo.app dist/dmg-stage/Argo.app
+          ln -s /Applications dist/dmg-stage/Applications
+          hdiutil create -volname "Argo" \
+            -srcfolder dist/dmg-stage \
+            -ov -format UDZO \
+            "dist/macos/Argo-${TAG}-macos-arm64.dmg"
+          ls -lh dist/macos/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos-arm64
+          path: dist/macos/Argo-*-macos-arm64.dmg
+          if-no-files-found: error
+
+  build-ios:
+    name: Build iOS (Unsigned IPA & Simulator App)
+    needs: prepare
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run iOS core tests
+        working-directory: ios
+        run: swift run ArgoIOSCoreTests
+      - name: Install XcodeGen and regenerate project
+        working-directory: ios
+        run: |
+          brew install xcodegen
+          xcodegen generate
+      - name: Build unsigned iOS device IPA
+        working-directory: ios
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+          NUMERIC_VERSION: ${{ needs.prepare.outputs.numeric_version }}
+          BUILD_NUMBER: ${{ needs.prepare.outputs.build_number }}
+        run: |
+          xcodebuild \
+            -project ArgoIOS.xcodeproj \
+            -scheme ArgoIOS \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build-device \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            MARKETING_VERSION="$NUMERIC_VERSION" \
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            build
+          mkdir -p ../dist/ios Payload
+          cp -R build-device/Build/Products/Release-iphoneos/ArgoIOS.app Payload/ArgoIOS.app
+          zip -qry "../dist/ios/Argo-${TAG}-ios-unsigned.ipa" Payload
+          rm -rf Payload
+      - name: Build iOS Simulator app archive
+        working-directory: ios
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+          NUMERIC_VERSION: ${{ needs.prepare.outputs.numeric_version }}
+          BUILD_NUMBER: ${{ needs.prepare.outputs.build_number }}
+        run: |
+          xcodebuild \
+            -project ArgoIOS.xcodeproj \
+            -scheme ArgoIOS \
+            -configuration Release \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build-sim \
+            CODE_SIGNING_ALLOWED=NO \
+            MARKETING_VERSION="$NUMERIC_VERSION" \
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            build
+          (cd build-sim/Build/Products/Release-iphonesimulator && zip -qry "../../../../../dist/ios/Argo-${TAG}-ios-simulator.app.zip" ArgoIOS.app)
+          ls -lh ../dist/ios/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-ios
+          path: |
+            dist/ios/Argo-*-ios-unsigned.ipa
+            dist/ios/Argo-*-ios-simulator.app.zip
+          if-no-files-found: error
+
+  build-android:
+    name: Build Android (APK)
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-home-cache-cleanup: true
+      - name: Test and assemble Android APKs
+        working-directory: android
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          BUILD_NUMBER: ${{ needs.prepare.outputs.build_number }}
+        run: |
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest assembleDebug assembleRelease \
+            -PargoVersionName="$VERSION" \
+            -PargoVersionCode="$BUILD_NUMBER"
+          mkdir -p ../dist/android
+          cp app/build/outputs/apk/debug/app-debug.apk "../dist/android/Argo-${TAG}-android-preview.apk"
+          if [ -f app/build/outputs/apk/release/app-release-unsigned.apk ]; then
+            cp app/build/outputs/apk/release/app-release-unsigned.apk "../dist/android/Argo-${TAG}-android-release-unsigned.apk"
+          elif [ -f app/build/outputs/apk/release/app-release.apk ]; then
+            cp app/build/outputs/apk/release/app-release.apk "../dist/android/Argo-${TAG}-android-release.apk"
+          fi
+          ls -lh ../dist/android/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-android
+          path: dist/android/*.apk
+          if-no-files-found: error
+
+  build-windows:
+    name: Build Windows (x64 ZIP + Embedded Runtime)
+    needs: prepare
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: runtime/package-lock.json
+      - name: Build production DSH runtime
+        working-directory: runtime
+        shell: pwsh
+        run: |
+          npm ci
+          npm run build
+          npm prune --omit=dev
+      - name: Run Argo.Core unit tests
+        shell: pwsh
+        run: dotnet test windows/tests/Argo.Core.Tests/Argo.Core.Tests.csproj --configuration Release
+      - name: Publish self-contained WinUI 3 app with embedded runtime
+        shell: pwsh
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+          NUMERIC_VERSION: ${{ needs.prepare.outputs.numeric_version }}
+        run: |
+          $stageDir = "dist/argo-windows-x64"
+          dotnet publish windows/src/Argo.Windows/Argo.Windows.csproj `
+            -c Release `
+            -r win-x64 `
+            -p:Platform=x64 `
+            --self-contained true `
+            -p:Version=$env:NUMERIC_VERSION `
+            -o $stageDir
+
+          $runtimeDst = Join-Path $stageDir "runtime"
+          $nodeBinDir = Join-Path $runtimeDst "bin"
+          New-Item -ItemType Directory -Force -Path $nodeBinDir | Out-Null
+          $nodeExe = (Get-Command node).Source
+          Copy-Item $nodeExe (Join-Path $nodeBinDir "node.exe")
+          Copy-Item "runtime/package.json" (Join-Path $runtimeDst "package.json")
+          Copy-Item "runtime/config" (Join-Path $runtimeDst "config") -Recurse
+          Copy-Item "runtime/dist" (Join-Path $runtimeDst "dist") -Recurse
+          Copy-Item "runtime/node_modules" (Join-Path $runtimeDst "node_modules") -Recurse
+
+          New-Item -ItemType Directory -Force -Path "dist/windows" | Out-Null
+          $zipPath = "dist/windows/Argo-$($env:TAG)-windows-x64.zip"
+          Compress-Archive -Path "$stageDir\*" -DestinationPath $zipPath -Force
+          Get-ChildItem dist/windows
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows-x64
+          path: dist/windows/Argo-*-windows-x64.zip
+          if-no-files-found: error
+
+  publish-release:
+    name: Assemble Checksums & Publish GitHub Release
+    needs: [prepare, build-macos, build-ios, build-android, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-stage
+          pattern: release-*
+          merge-multiple: true
+      - name: Generate SHA256SUMS.txt
+        working-directory: release-stage
+        run: |
+          ls -lh
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: argo-release-${{ needs.prepare.outputs.tag }}
+          path: release-stage/*
+      - name: Create or update GitHub Release
+        if: needs.prepare.outputs.should_publish == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          IS_PRERELEASE: ${{ needs.prepare.outputs.is_prerelease }}
+        run: |
+          cat > release-notes.md <<EOF
+          ## Argo ${TAG} (0.x Preview)
+
+          Automated multi-platform build (macOS, Windows, Android, iOS) powered by GitHub Actions.
+
+          ### Included Artifacts
+          - **macOS (Apple Silicon)**: \`Argo-${TAG}-macos-arm64.dmg\` — standalone \`Argo.app\` with embedded Node 24 & DSH runtime.
+            - *Unsigned 0.x preview*: if macOS Gatekeeper blocks launch, run \`xattr -cr /Applications/Argo.app\`.
+          - **Windows (x64)**: \`Argo-${TAG}-windows-x64.zip\` — self-contained WinUI 3 app with embedded Node 24 & DSH runtime.
+          - **Android**: \`Argo-${TAG}-android-preview.apk\` (installable preview build) & \`Argo-${TAG}-android-release-unsigned.apk\`.
+          - **iOS**: \`Argo-${TAG}-ios-unsigned.ipa\` (for sideloading/resigning) & \`Argo-${TAG}-ios-simulator.app.zip\` (for Xcode Simulator).
+          - **Checksums**: \`SHA256SUMS.txt\`
+
+          EOF
+
+          PRERELEASE_FLAG=""
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            PRERELEASE_FLAG="--prerelease"
+          fi
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-stage/* --clobber
+          else
+            gh release create "$TAG" release-stage/* \
+              --title "Argo ${TAG}" \
+              --notes-file release-notes.md \
+              --generate-notes \
+              $PRERELEASE_FLAG
+          fi
