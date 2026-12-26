@@ -1,6 +1,6 @@
 # Argo Android
 
-[产品文档](../产品设计/README.md) · [五端能力对照](../产品设计/04-多平台支持矩阵.md) · [目标架构](../产品设计/07-五端统一运行时与独立原生UI架构设计.md)
+[文档中心](../docs/README.md) · [项目现状](../docs/STATUS.md) · [五端能力对照](../docs/verification/platform-matrix.md) · [五端统一架构](../docs/architecture/five-platform-architecture.md)
 
 ## 工作台
 
@@ -14,7 +14,7 @@
 
 - [MainScreen](app/src/main/kotlin/com/futurefantasy/argo/ui/main/MainScreen.kt) 组织原生 Compose 界面。布局和手势以 [iOS 移动界面](../ios/App/MobileViews.swift) 为准，采用对话首页、侧栏和弹层。
 - [MainScreenViewModel](app/src/main/kotlin/com/futurefantasy/argo/ui/main/MainScreenViewModel.kt) 通过单一状态流提供界面数据，接收 `ArgoAction`。草稿输入、滚动位置和展开状态按对话保留，切换上下文时清除。[ArgoEnterpriseStore](app/src/main/kotlin/com/futurefantasy/argo/data/ArgoEnterpriseStore.kt) 提供本地演示数据和上下文隔离。
-- [运行时投影](../runtime/src/mobileProjection.ts) 定义星舟状态、可用操作和演示文稿。[ReplayTransport](app/src/main/kotlin/com/futurefantasy/argo/data/ReplayTransport.kt) 从 APK 中读取[演示回放](../runtime/fixtures/mobile/argo-mobile-demo.jsonl)，绑定当前空间及授权资料。该文件是合成样例，未录制真实 DSH 事件。运行时测试会逐字检查回放与投影是否一致。
+- [运行时投影](../runtime/src/mobileProjection.ts) 定义星舟状态与可用操作；[MobileDeliveryClient](app/src/main/kotlin/com/futurefantasy/argo/data/MobileDeliveryClient.kt) 负责连接运行时网关完成真实任务提交、轮询与签收。
 
 ## 构建与测试
 

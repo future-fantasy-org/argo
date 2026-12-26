@@ -24,10 +24,11 @@ Standalone cross-platform **Super Agent** powered by **DeepSeek Harness (DSH)** 
 
 ### Context Pointers (Read When Needed)
 
-- Target 5-platform architecture, protocol domains, and phased roadmap: `产品设计/07-五端统一运行时与独立原生UI架构设计.md`
-- Current per-platform implementation status and alignment gaps: `产品设计/04-多平台支持矩阵.md`
-- DSH execution semantics, session resume codes, and sandbox boundaries: `产品设计/05-DSH运行机制与边界.md`
-- Product scope, workbench delivery flow, and Voyage drawer specs: `产品设计/README.md` (`01`–`03`, `06`)
+- Documentation map (TOC) & current project status: `docs/README.md`, `docs/STATUS.md`
+- Target 5-platform architecture, protocol domains, and phased roadmap: `docs/architecture/five-platform-architecture.md`
+- DSH execution semantics, worker pool, BYOK config, session resume codes, and sandbox boundaries: `docs/architecture/dsh-runtime-and-boundaries.md`
+- Product scope, workbench delivery flow, and Voyage drawer specs: `docs/product/README.md`
+- Current per-platform implementation status and acceptance scenarios: `docs/verification/platform-matrix.md`, `docs/verification/acceptance-scenarios.md`, `acceptance/README.md`
 - Human contributor & DCO guide: `CONTRIBUTING.md`
 
 ## Mandatory GitHub-Native Development Flow
@@ -79,6 +80,5 @@ gh issue develop <N> -R future-fantasy-org/argo --base main --name "feat/<N>-<sh
 ## Non-Obvious Gotchas
 
 - **Apple SwiftPM tests**: `macos` and `ios` define tests as `.executableTarget`, not `.testTarget`. Run `swift run ArgoCoreTests` (in `macos/`) and `swift run ArgoIOSCoreTests` (in `ios/`), never `swift test`.
-- **Web coverage test coupling**: `web/test/coverage.test.mjs` reads `产品设计/双端详设/`, `产品设计/12-试点与场景验收.md`, and `web/功能核对.md`; keep those paths intact.
 - **Protected branches**: `main` (`protect-main`) and `release/*` (`protect-release-branches`) reject force-pushes (`non_fast_forward`); always push forward commits.
 - **Clean public repo hygiene**: Keep secrets, `.env` / `.windows-test-server.env`, `android/local.properties`, personal paths, `mira/`, `output/`, `.agents/`, `.verify-artifacts/`, and build caches untracked (enforced by `.gitignore` and CI `hygiene`).

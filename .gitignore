@@ -3,7 +3,6 @@
 /output/
 /.agents/
 /.verify-artifacts/
-/产品设计/13-Mira对照与事项闭环交接.md
 
 # Environment variables and secrets
 .env

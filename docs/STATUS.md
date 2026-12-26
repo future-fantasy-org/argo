@@ -1,0 +1,72 @@
+# Argo 当前项目现状
+
+[文档中心（TOC）](README.md) · [五端统一架构](architecture/five-platform-architecture.md) · [五端能力对照](verification/platform-matrix.md) · [五端 UI 验收手册](../acceptance/README.md)
+
+> 本文档基于仓库当前代码与最近发布记录（最新标签 `0.2.2`，含 `v0.2.0`、`v0.2.1`）整理，区分 **已落地并验证**、**部分落地（依赖网关/待替换）** 与 **尚未开始** 三类状态。
+
+---
+
+## 1. 总体进度摘要
+
+Argo 已完成 **统一运行时协议与内核模块化**、**macOS 与 Windows 端内便携运行时打包**、**iOS 与 Android 移动 UI 对齐及真实网关交付闭环**、**Web 桌面/窄屏双布局与 Playwright 验收**，以及 **GitHub Actions CI + 四端自动发布流水线**。
+
+当前最大的架构缺口在于：**移动端（iOS / Android）和纯静态 Web 尚未接入端内嵌入式运行时（`argo-host-embedded`）**——目前三者通过 HTTP 协议连接本机或局域网 DSH 网关完成真实执行与签收，还不能在断开网关后于设备端内独立运行 DSH。
+
+---
+
+## 2. 统一运行时（`runtime/`）现状
+
+| 模块 / 能力 | 源码位置 | 当前状态 | 说明 |
+| --- | --- | --- | --- |
+| **Argo Protocol (`argo-rpc` v1.0)** | [`runtime/src/protocol.ts`](../runtime/src/protocol.ts) | **已落地** | 传输无关 JSON-RPC 2.0 + 递增 `seq` 事件流 + 能力清单 + `HostAdapter` 抽象，零 `node:*` 依赖 |
+| **BYOK 模型配置（免 `~/.dsh`）** | [`runtime/src/kernel/config.ts`](../runtime/src/kernel/config.ts) | **已落地** | 支持 `apiKey` + `baseUrl` 配置、脱敏视图、自动识别 Anthropic Messages / OpenAI Chat Completions 协议、连通性检测 |
+| **单宿主多 Worker 并发池** | [`runtime/src/kernel/pool.ts`](../runtime/src/kernel/pool.ts) | **已落地** | 1 个运行时宿主承载 1 个 Supervisor + N 个隔离 Worker（默认 3，上限 8），提供 `pool_*` 编排工具与星舟聚合态 |
+| **JSON-RPC 路由与防截断写保护** | [`runtime/src/kernel/router.ts`](../runtime/src/kernel/router.ts) | **已落地** | 统一 `/v1/rpc`、事件环形缓冲与 `fromSeq` 重放、工作区 `etag` 乐观锁与截断文件写保护 |
+| **纯 JS LLM 客户端** | [`runtime/src/kernel/llmClient.ts`](../runtime/src/kernel/llmClient.ts) | **已落地** | 基于注入 `HostFetch` 的 Anthropic / OpenAI 兼容客户端，支持工具调用，零 Node 依赖 |
+| **嵌入式宿主核心（`host-embedded`）** | [`runtime/src/host-embedded/`](../runtime/src/host-embedded/index.ts) | **核心已落地，待宿主桥接** | 已有零 Node 依赖的 `createEmbeddedArgoRuntime`、`browser-entry.ts`、构建脚本 `npm run build:embedded` 与单元测试；尚未与 iOS `WKWebView`、Android `WebView` 及 Web `Worker` 完成端到端桥接，WASM 虚拟 Bash / QuickJS 工具箱待接入 |
+| **移动端视图投影** | [`runtime/src/mobileProjection.ts`](../runtime/src/mobileProjection.ts) / [`mobileTicket.ts`](../runtime/src/mobileTicket.ts) | **已落地** | 服务端计算移动端状态、星舟摘要与 `allowedActions`，供 `GET /:id?view=mobile` 与移动端消费 |
+| **DSH Cordis 插件与 Node 宿主** | [`runtime/src/plugin/index.ts`](../runtime/src/plugin/index.ts) / [`launcher.ts`](../runtime/src/launcher.ts) | **已落地（持续拆分中）** | 同时暴露 `/v1/*`、`/v1/rpc`、`/v1/config`、`/v1/pool/*` 与 SSE 事件流；`plugin/index.ts` 仍在逐步向 `kernel/` 收敛 |
+| **单库 SQLite（WAL）持久化** | — | **待实施** | 当前仍使用工作区目录与本地 JSON 状态文件（`store.ts`、`identity.ts`），尚未迁移到统一 SQLite（WAL）事件溯源库 |
+
+---
+
+## 3. 五端客户端现状
+
+| 客户端 | 工程与技术栈 | 独立运行时状态 | UI 与核心闭环现状 | 自动化验收状态 |
+| --- | --- | --- | --- | --- |
+| **macOS**（桌面基准） | [`macos/`](../macos/README.md) · SwiftUI + AppKit (Swift 6) | **已端内集成**：`bundle-app.sh --with-runtime` 内嵌便携 Node 24 + DSH | 首页直达工作台，支持 Main/Side chats、选资料、流式步骤、文件画布预览/编辑/保存、停止、签收、航海图两组五项、菜单栏与快速面板 | `swift run ArgoCoreTests` 通过；XCUITest（[`DesktopUI.swift`](../acceptance/apple/DesktopUI.swift)）在独立包 + 真实 DSH 下实测通过 |
+| **Windows**（对齐 macOS） | [`windows/`](../windows/README.md) · C# + WinUI 3 (.NET 8) | **已端内集成**：`DshRuntimeSupervisor` 托管随包便携 `node.exe` + DSH | 独立包已支持拉起内嵌运行时并进入聊天工作台、预览/保存/签收；部分旧入口（执行全景、旧导航分支、建议直发）仍在持续收敛 | `Argo.Core.Tests` 6/6 通过；Windows Server 2025 UIA（[`windows.ps1`](../acceptance/windows.ps1)）可启动独立包并核验落盘 |
+| **Web**（宽/窄对齐双源） | [`web/`](../web/README.md) · React 19 + TS + Vite | **网关模式已通**；纯静态 Worker 嵌入式运行时待接入 | 支持桌面宽屏（1366×840）与移动窄屏（390×844）双布局，并行多会话同名文件隔离预览与签收已跑通 | `npm run check && npm test && npm run build` 通过；Playwright（[`web.playwright.mjs`](../acceptance/web.playwright.mjs)）双尺寸闭环通过 |
+| **iOS**（移动基准） | [`ios/`](../ios/README.md) · SwiftUI (iOS 17+) | **网关模式已通**；`0x0 Headless WKWebView` 端内执行待接入 | 首页精简为目标与建议入口，支持设置网关、发送任务、轮询 `view=mobile`、全屏预览与签收，连不上网关明确报错不伪造成功 | `swift run ArgoIOSCoreTests` 通过；iOS 模拟器 XCUITest（[`MobileUI.swift`](../acceptance/apple/MobileUI.swift)）实测通过 |
+| **Android**（对齐 iOS） | [`android/`](../android/README.md) · Kotlin + Compose (API 26+) | **网关模式已通**；`Headless WebView` + `ForegroundService` 端内执行待接入 | 已按 iOS 基准完成对话首页、侧栏、弹层、星舟与航海图对齐；通过 `MobileDeliveryClient` 直连运行时网关完成真实提交、预览与签收 | 单元测试、Lint、Compose UI 测试与 [`android.sh`](../acceptance/android.sh) 在 Android 15 模拟器通过 |
+
+> 详细对比与各端源码入口见 [五端能力对照矩阵](verification/platform-matrix.md)；最近一次五端实机/模拟器验收证据见 [`acceptance/issue-9-results.md`](../acceptance/issue-9-results.md)。
+
+---
+
+## 4. 工程基础设施、CI 与发布现状
+
+| 能力 | 工作流文件 | 当前状态 |
+| --- | --- | --- |
+| **持续集成（CI）** | [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) | 每次 `push` / `PR` 运行 5 项校验：`hygiene`（敏感文件与 DCO 签名检查）、`runtime`（Node 24）、`web`（TS + 单测 + 构建）、`apple`（macOS/iOS Swift 6，按变更路径条件触发）、`windows-core`（.NET 8） |
+| **五端 UI 验收流水线** | [`.github/workflows/ui-acceptance.yml`](../.github/workflows/ui-acceptance.yml) | 已配置为手动 `workflow_dispatch` 触发，使用无密钥夹具网关（`acceptance/fixture-gateway.mjs`）覆盖五端 UI 与协议闭环 |
+| **自动版本发布** | [`.github/workflows/auto-release.yml`](../.github/workflows/auto-release.yml) + [`release.yml`](../.github/workflows/release.yml) | 合并 `feat:` / `feature` PR 到 `main` 自动计算 `0.x` 版本、切 `release/vX.Y.Z` 分支与 Tag，并并行构建发布 macOS（arm64 DMG 含内嵌运行时）、Windows（x64 ZIP 含内嵌运行时）、Android（APK）、iOS（未签名 IPA + Simulator 包）及 `SHA256SUMS.txt` |
+| **看板自动化** | [`.github/workflows/project-card-flow.yml`](../.github/workflows/project-card-flow.yml) | 新建 Issue / PR 自动入组 GitHub Project 看板 |
+
+---
+
+## 5. 已知缺口与下一阶段重点
+
+按优先级排列当前最核心的待办事项：
+
+1. **端内嵌入式运行时闭环（`argo-host-embedded`）**：
+   - 将 `runtime/src/host-embedded/` 产物接入 **iOS `0x0 Headless WKWebView` + `URLSession` 流式代理**、**Android `Headless WebView` + `WebMessagePort` + `OkHttp` + `ForegroundService`** 与 **Web `Dedicated Web Worker` + OPFS**。
+   - 补齐进程内 WASM 虚拟工具箱（虚拟 Bash + QuickJS-WASM），实现移动端与纯静态 Web 断网关独立运行。
+2. **协议与持久化收敛**：
+   - 抽离 `shared-apple/ArgoKit`（macOS / iOS 共享非 UI Swift Package），统一客户端向 `argo-rpc` 迁移。
+   - 落地单库 **SQLite（WAL）** 持久化，替换零散 JSON 状态文件，支持崩溃重启后 `reconcile` 事件重放。
+   - 继续拆解 `runtime/src/plugin/index.ts` 遗留大文件。
+3. **跨端细节与真机验收**：
+   - 清理 Windows / Web 残留的旧演示入口与 macOS 旧搜索命令跳转，确保所有端统一从工作台启动。
+   - 补齐实体手机（iOS / Android 真机）断网重连、后台保活与大文件（> 256 KiB）截断防覆写回归验证。
+   - 明确升级/首次启动数据策略（空工作区不生成演示任务，升级保留用户已有数据）。

@@ -1,6 +1,6 @@
 # Argo macOS
 
-[产品文档](../产品设计/README.md) · [五端能力对照](../产品设计/04-多平台支持矩阵.md)
+[文档中心](../docs/README.md) · [项目现状](../docs/STATUS.md) · [五端能力对照](../docs/verification/platform-matrix.md)
 
 ## 使用 Super Agent
 
