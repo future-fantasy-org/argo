@@ -13,7 +13,8 @@ docs/
 ├── architecture/                              # 架构与运行机制
 │   ├── README.md                              # 架构文档索引
 │   ├── five-platform-architecture.md          # 五端统一运行时与独立原生 UI 架构设计
-│   └── dsh-runtime-and-boundaries.md          # DSH 运行机制、协议域、并发池与安全边界
+│   ├── dsh-runtime-and-boundaries.md          # DSH 运行机制、协议域、并发池与安全边界
+│   └── upgradeable-runtime-and-plugins.md     # 可升级运行时与跨端插件扩展架构设计
 ├── product/                                   # 产品设计与交互规格
 │   ├── README.md                              # 产品文档索引
 │   ├── positioning-and-scope.md               # 产品定位、核心概念与桌面功能地图
@@ -55,6 +56,7 @@ docs/
 | --- | --- | --- |
 | [`five-platform-architecture.md`](architecture/five-platform-architecture.md) | 五层全景架构、`futurefantasy` 命名规范、Node/Embedded 双宿主、Argo Protocol、胖运行时投影与双基准端对齐机制 | 架构 / 运行时 / 客户端 |
 | [`dsh-runtime-and-boundaries.md`](architecture/dsh-runtime-and-boundaries.md) | 请求到文件的完整生命周期、单宿主多 Worker 池、会话恢复错误码、BYOK 配置与安全边界 | 运行时 / 客户端 / 验收 |
+| [`upgradeable-runtime-and-plugins.md`](architecture/upgradeable-runtime-and-plugins.md) | `argo-embedded.js` 签名升级与自动回滚、L1–L4 插件扩展矩阵、沙箱权限与协议扩展域 | 架构 / 运行时 / 客户端 |
 
 ### 产品设计（`docs/product/`）
 
