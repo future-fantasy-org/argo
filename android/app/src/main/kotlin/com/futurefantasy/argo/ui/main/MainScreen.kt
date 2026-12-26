@@ -1,5 +1,6 @@
 package com.futurefantasy.argo.ui.main
 
+import android.app.Application
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -9,6 +10,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -17,9 +19,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.futurefantasy.argo.data.ArgoAction
 import com.futurefantasy.argo.data.ArgoUiState
 import com.futurefantasy.argo.model.AppLanguage
+import com.futurefantasy.argo.runtime.AndroidEmbeddedRuntime
 import com.futurefantasy.argo.ui.theme.MusePalette
 import kotlinx.coroutines.launch
 
@@ -27,7 +32,13 @@ private val LocalLanguage = staticCompositionLocalOf { AppLanguage.ZH }
 
 @Composable
 fun MainScreen(modifier: Modifier = Modifier) {
-    val viewModel = viewModel<MainScreenViewModel>()
+    // The bundled on-device runtime is process-wide; only this factory wires it into the view model.
+    val application = LocalContext.current.applicationContext as Application
+    val viewModel: MainScreenViewModel = viewModel(
+        factory = viewModelFactory {
+            initializer { MainScreenViewModel(embedded = AndroidEmbeddedRuntime.api(application)) }
+        },
+    )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     CompositionLocalProvider(LocalLanguage provides state.language) {
         MobileShell(state, viewModel::dispatch, modifier)

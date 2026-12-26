@@ -1,6 +1,8 @@
 package com.futurefantasy.argo.data
 
 import com.futurefantasy.argo.model.*
+import com.futurefantasy.argo.runtime.ProviderConfigView
+import com.futurefantasy.argo.runtime.ProviderTestView
 import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -28,6 +30,8 @@ data class ArgoUiState(
     val linkRunId: String? = null,
     val language: AppLanguage = AppLanguage.ZH,
     val runtimeEndpoint: String = "http://10.0.2.2:4310",
+    val runtimeMode: RuntimeMode = RuntimeMode.Embedded,
+    val embedded: EmbeddedRuntimeState = EmbeddedRuntimeState(),
     val activeOrgId: String = "local",
     val activeSpaceId: String = "local",
     val currentUserId: String = "owner",
@@ -47,7 +51,10 @@ data class ArgoUiState(
     val reviewingIdea: EnterpriseIdea? = null,
     val reviewingDraftPrompt: String = "",
 ) {
-    val runtimeConnected get() = runtimeHealth == RuntimeHealth.Connected
+    /** Embedded: the on-device kernel finished booting. Remote gateway: the last explicit probe succeeded. */
+    val runtimeConnected get() = if (runtimeMode == RuntimeMode.Embedded) {
+        embedded.status == EmbeddedRuntimeStatus.Ready
+    } else runtimeHealth == RuntimeHealth.Connected
     val isMainChat get() = !newSideChat && activeSideChatId == null
     val sideChats get() = searchSideChats("")
 
@@ -159,6 +166,42 @@ class ArgoEnterpriseStore(initialState: ArgoUiState = ArgoUiState()) {
 
     fun setRuntimeEndpoint(url: String) {
         _state.update { it.copy(runtimeEndpoint = url, runtimeHealth = RuntimeHealth.Unchecked) }
+    }
+
+    fun setRuntimeMode(mode: RuntimeMode) {
+        _state.update { it.copy(runtimeMode = mode) }
+    }
+
+    internal fun setEmbeddedStatus(status: EmbeddedRuntimeStatus) {
+        _state.update { it.copy(embedded = it.embedded.copy(status = status)) }
+    }
+
+    internal fun setEmbeddedReady(kernelVersion: String, provider: ProviderConfigView) {
+        _state.update {
+            it.copy(
+                embedded = it.embedded.copy(
+                    status = EmbeddedRuntimeStatus.Ready, kernelVersion = kernelVersion, provider = provider,
+                ),
+            )
+        }
+    }
+
+    internal fun applyProvider(provider: ProviderConfigView) {
+        _state.update {
+            it.copy(embedded = it.embedded.copy(provider = provider, error = null, test = null))
+        }
+    }
+
+    internal fun applyProviderTest(test: ProviderTestView) {
+        _state.update { it.copy(embedded = it.embedded.copy(test = test)) }
+    }
+
+    internal fun setProviderError(message: String) {
+        _state.update { it.copy(embedded = it.embedded.copy(error = message)) }
+    }
+
+    internal fun setProviderBusy(saving: Boolean = false, testing: Boolean = false) {
+        _state.update { it.copy(embedded = it.embedded.copy(saving = saving, testing = testing)) }
     }
 
     internal fun setRuntimeHealth(endpoint: String, health: RuntimeHealth) {

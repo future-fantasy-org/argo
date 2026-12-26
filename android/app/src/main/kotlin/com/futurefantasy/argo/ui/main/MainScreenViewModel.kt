@@ -4,12 +4,20 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.futurefantasy.argo.data.ArgoAction
 import com.futurefantasy.argo.data.ArgoEnterpriseStore
+import com.futurefantasy.argo.data.ArgoUiState
 import com.futurefantasy.argo.data.HttpMobileDeliveryTransport
 import com.futurefantasy.argo.data.MobileDeliveryTransport
 import com.futurefantasy.argo.data.RuntimeHealth
+import com.futurefantasy.argo.data.RuntimeMode
+import com.futurefantasy.argo.data.EmbeddedRuntimeStatus
 import com.futurefantasy.argo.data.probeRuntimeHealth
 import com.futurefantasy.argo.model.AgentRunItem
+import com.futurefantasy.argo.model.AppLanguage
 import com.futurefantasy.argo.model.EnterpriseDoc
+import com.futurefantasy.argo.runtime.EMBEDDED_RUNTIME_ENDPOINT
+import com.futurefantasy.argo.runtime.EmbeddedMobileDeliveryTransport
+import com.futurefantasy.argo.runtime.EmbeddedRuntimeApi
+import com.futurefantasy.argo.runtime.ProviderTestView
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -17,15 +25,32 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
+/** Where a run executes: the transport to talk to and the endpoint marker stored on the run. */
+private data class DeliveryTarget(val transport: MobileDeliveryTransport, val endpoint: String) {
+    val onDevice get() = endpoint == EMBEDDED_RUNTIME_ENDPOINT
+}
+
 internal class MainScreenViewModel(
     private val store: ArgoEnterpriseStore = ArgoEnterpriseStore(),
     private val probe: suspend (String) -> Boolean = ::probeRuntimeHealth,
     private val transport: MobileDeliveryTransport = HttpMobileDeliveryTransport,
+    // Null only in JVM unit tests, which then start in RemoteGateway mode and drive the injected transport.
+    private val embedded: EmbeddedRuntimeApi? = null,
     private val pollIntervalMs: Long = 1_000L,
     private val maxPollAttempts: Int = 180,
 ) : ViewModel() {
     val uiState = store.state
     private var probeJob: Job? = null
+    private val embeddedTransport = embedded?.let(::EmbeddedMobileDeliveryTransport)
+
+    init {
+        if (embedded == null) {
+            // No bundled runtime in this process: behave as a thin gateway client (JVM unit tests only).
+            store.setRuntimeMode(RuntimeMode.RemoteGateway)
+        } else {
+            viewModelScope.launch { bootEmbeddedRuntime() }
+        }
+    }
 
     fun dispatch(action: ArgoAction) {
         when (action) {
@@ -72,29 +97,103 @@ internal class MainScreenViewModel(
                 probeJob?.cancel()
                 store.setRuntimeEndpoint(action.url)
             }
-            ArgoAction.ProbeRuntime -> {
-                if (probeJob?.isActive == true) return
-                val endpoint = uiState.value.runtimeEndpoint
-                store.setRuntimeHealth(endpoint, RuntimeHealth.Checking)
-                probeJob = viewModelScope.launch {
-                    val health = if (probe(endpoint)) RuntimeHealth.Connected else RuntimeHealth.Unavailable
-                    ensureActive()
-                    store.setRuntimeHealth(endpoint, health)
+            is ArgoAction.SelectRuntimeMode -> {
+                probeJob?.cancel()
+                store.setRuntimeMode(action.mode)
+                if (action.mode == RuntimeMode.Embedded && uiState.value.embedded.status == EmbeddedRuntimeStatus.Unavailable) {
+                    viewModelScope.launch { bootEmbeddedRuntime() }
                 }
             }
+            is ArgoAction.SaveProviderConfig -> saveProviderConfig(action)
+            ArgoAction.TestProviderConfig -> testProviderConfig()
+            ArgoAction.ProbeRuntime -> probeRuntime()
+        }
+    }
+
+    private fun probeRuntime() {
+        val state = uiState.value
+        if (state.runtimeMode == RuntimeMode.Embedded) {
+            // On-device: a "probe" is a fresh handshake with the bundled kernel.
+            if (state.embedded.status != EmbeddedRuntimeStatus.Booting) viewModelScope.launch { bootEmbeddedRuntime() }
+            return
+        }
+        if (probeJob?.isActive == true) return
+        val endpoint = state.runtimeEndpoint
+        store.setRuntimeHealth(endpoint, RuntimeHealth.Checking)
+        probeJob = viewModelScope.launch {
+            val health = if (probe(endpoint)) RuntimeHealth.Connected else RuntimeHealth.Unavailable
+            ensureActive()
+            store.setRuntimeHealth(endpoint, health)
+        }
+    }
+
+    private fun saveProviderConfig(action: ArgoAction.SaveProviderConfig) {
+        val api = embedded ?: return
+        viewModelScope.launch {
+            store.setProviderBusy(saving = true)
+            try {
+                store.applyProvider(api.configSet(action.baseUrl.trim(), action.model.trim(), action.apiKey))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                store.setProviderError(e.message ?: e.javaClass.simpleName)
+            } finally {
+                store.setProviderBusy()
+            }
+        }
+    }
+
+    private fun testProviderConfig() {
+        val api = embedded ?: return
+        if (uiState.value.embedded.testing) return
+        viewModelScope.launch {
+            store.setProviderBusy(testing = true)
+            try {
+                store.applyProviderTest(api.configTest())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                store.applyProviderTest(
+                    ProviderTestView(ok = false, latencyMs = 0, models = emptyList(), error = e.message ?: e.javaClass.simpleName),
+                )
+            } finally {
+                store.setProviderBusy()
+            }
+        }
+    }
+
+    private suspend fun bootEmbeddedRuntime() {
+        val api = embedded ?: return
+        store.setEmbeddedStatus(EmbeddedRuntimeStatus.Booting)
+        try {
+            val handshake = api.handshake()
+            store.setEmbeddedReady(handshake.dshVersion, api.configGet())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            store.setEmbeddedStatus(EmbeddedRuntimeStatus.Unavailable)
+        }
+    }
+
+    private fun deliveryTarget(state: ArgoUiState): DeliveryTarget {
+        val onDevice = embeddedTransport
+        return if (state.runtimeMode == RuntimeMode.Embedded && onDevice != null) {
+            DeliveryTarget(onDevice, EMBEDDED_RUNTIME_ENDPOINT)
+        } else {
+            DeliveryTarget(transport, state.runtimeEndpoint)
         }
     }
 
     private fun followRun(run: AgentRunItem, docs: List<EnterpriseDoc>) {
         val state = uiState.value
-        val endpoint = state.runtimeEndpoint
         val language = state.language
+        val target = deliveryTarget(state)
         viewModelScope.launch {
             try {
-                val ticketId = transport.start(endpoint, run, docs, language)
+                val ticketId = target.transport.start(target.endpoint, run, docs, language)
                 for (attempt in 0 until maxPollAttempts) {
-                    val delivery = transport.fetch(endpoint, ticketId, language)
-                    store.applyDelivery(run.id, endpoint, delivery)
+                    val delivery = target.transport.fetch(target.endpoint, ticketId, language)
+                    store.applyDelivery(run.id, target.endpoint, delivery)
                     if (!delivery.pending) return@launch
                     if (pollIntervalMs > 0) delay(pollIntervalMs)
                 }
@@ -102,36 +201,46 @@ internal class MainScreenViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                store.markRunBlocked(
-                    run.id,
-                    language.t(
-                        "未收到 DSH 执行结果，请检查运行时地址和版本。",
-                        "Failed to receive DSH result. Check runtime endpoint and version.",
-                    ),
-                )
+                store.markRunBlocked(run.id, blockedMessage(language, target.onDevice))
             }
         }
     }
 
     private fun approveRun(run: AgentRunItem) {
         val state = uiState.value
-        val endpoint = state.runtimeEndpoint
         val language = state.language
-        val errorMessage = language.t("签收未确认，请检查运行时连接。", "Sign-off not confirmed. Check runtime connection.")
+        val target = deliveryTarget(state)
+        val errorMessage = if (target.onDevice) {
+            language.t("签收未确认，请检查端内运行时状态。", "Sign-off not confirmed. Check the on-device runtime.")
+        } else {
+            language.t("签收未确认，请检查运行时连接。", "Sign-off not confirmed. Check runtime connection.")
+        }
         val ticketId = run.ticketId
-        if (ticketId == null || run.runtimeUrl != endpoint) {
+        if (ticketId == null || run.runtimeUrl != target.endpoint) {
             store.appendSignOffError(run.id, errorMessage)
             return
         }
         viewModelScope.launch {
             try {
-                val delivery = transport.approve(endpoint, ticketId, language)
-                store.applyDelivery(run.id, endpoint, delivery)
+                val delivery = target.transport.approve(target.endpoint, ticketId, language)
+                store.applyDelivery(run.id, target.endpoint, delivery)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 store.appendSignOffError(run.id, errorMessage)
             }
         }
+    }
+
+    private fun blockedMessage(language: AppLanguage, onDevice: Boolean): String = if (onDevice) {
+        language.t(
+            "端内运行时未能完成执行，请在设置中检查模型配置。",
+            "The on-device runtime could not finish the run. Check the model setup in Settings.",
+        )
+    } else {
+        language.t(
+            "未收到 DSH 执行结果，请检查运行时地址和版本。",
+            "Failed to receive DSH result. Check runtime endpoint and version.",
+        )
     }
 }
