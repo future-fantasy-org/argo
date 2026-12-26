@@ -1,0 +1,75 @@
+# AGENTS.md — Argo (`future-fantasy-org/argo`)
+
+Standalone cross-platform **Super Agent** powered by **DeepSeek Harness (DSH)** across **macOS, iOS, Android, Windows, and Web**—every client deploys independently without an external agent server.
+
+## Architecture & Naming Invariants
+
+- **Single runtime core & protocol**: All business state machines, session isolation, tool guards, step humanization, and view-state projection live in `runtime/` (`@futurefantasy/argo-runtime-kernel`, Cordis plugin `argo-runtime`), exposed over transport-agnostic **`Argo Protocol`** (`argo-rpc`, JSON-RPC 2.0 + typed `seq` event stream).
+- **Dual local host profiles**:
+  - `argo-host-node`: Embedded portable Node 24 sidecar/server for `macOS`, `Windows`, and self-hosted `Web`.
+  - `argo-host-embedded`: Headless system WebView / Web Worker (system JS + WASM JIT, in-process virtual Bash / QuickJS WASM, native HTTP/FS/SQLite bridges) for `iOS`, `Android`, and zero-backend `Web`.
+- **Five independent native UIs, dual reference truth**: Keep each platform's native UI idiomatic while matching presentation and behavior:
+  - Desktop truth: `macos/` (`SwiftUI + AppKit`) → replicate to `windows/` (`WinUI 3`) and desktop `web/` (`React + TS`).
+  - Mobile truth: `ios/` (`SwiftUI`) → replicate to `android/` (`Jetpack Compose`) and mobile `web/`.
+- **`futurefantasy` org naming**: NPM `@futurefantasy/argo-*`, Apple `com.futurefantasy.argo.{macos,ios}` (shared non-UI Swift package `ArgoKit`), Android `com.futurefantasy.argo`, Windows `FutureFantasy.Argo`.
+
+### Context Pointers (Read When Needed)
+
+- Target 5-platform architecture, protocol domains, and phased roadmap: `产品设计/07-五端统一运行时与独立原生UI架构设计.md`
+- Current per-platform implementation status and alignment gaps: `产品设计/04-多平台支持矩阵.md`
+- DSH execution semantics, session resume codes, and sandbox boundaries: `产品设计/05-DSH运行机制与边界.md`
+- Product scope, workbench delivery flow, and Voyage drawer specs: `产品设计/README.md` (`01`–`03`, `06`)
+- Human contributor & DCO guide: `CONTRIBUTING.md`
+
+## Mandatory GitHub-Native Development Flow
+
+All feature and bugfix work runs through **GitHub Projects + Issues + PRs + GitHub Actions**. GitHub CI is the authoritative build and release environment; local platform builds are optional fast-feedback fallbacks.
+
+### 1. Start From a GitHub Projects Card (Create One If Missing)
+
+Before writing code:
+1. Check existing issues / project cards in `future-fantasy-org/argo`:
+   ```bash
+   gh issue list -R future-fantasy-org/argo --state open
+   gh project list --owner future-fantasy-org
+   ```
+   *(If `gh project` reports missing `project` scope, ask the user to run `gh auth refresh -s project`.)*
+2. **If no matching card exists**, create the GitHub Issue with `feature` (or `bug`) and the relevant `platform:*` label(s) (`platform:runtime`, `platform:macos`, `platform:ios`, `platform:android`, `platform:windows`, `platform:web`), then add it to the org Project board:
+   ```bash
+   gh issue create -R future-fantasy-org/argo --title "<concise title>" --label "feature,platform:<target>" --body "<scope & acceptance criteria>"
+   gh project item-add <PROJECT_NUMBER> --owner future-fantasy-org --url <ISSUE_URL>
+   ```
+   *(When repo variable `PROJECT_URL` and secret `PROJECT_TOKEN` are set, `.github/workflows/project-card-flow.yml` enrolls new issues/PRs automatically.)*
+3. **Done when**: An issue number `#N` exists with labels and is tracked on the GitHub Project board.
+
+### 2. Create a Feature Branch From `main`
+
+Create a linked branch from `#N` using `feat/<N>-<short-slug>` (or `fix/<N>-<short-slug>` / `chore/<N>-<short-slug>`):
+
+```bash
+gh issue develop <N> -R future-fantasy-org/argo --base main --name "feat/<N>-<short-slug>" --checkout
+```
+
+### 3. Implement, Sign Commits (DCO), and Open a PR
+
+- Follow Conventional Commits (`feat(<scope>):`, `fix(<scope>):`, `docs:`, `refactor:`, `test:`, `chore:`, `ci:`).
+- Sign every commit with DCO (`git commit -s` → `Signed-off-by:`).
+- Open a PR targeting `main` with a Conventional Commit title and `Closes #<N>` in the body.
+- `Project & Feature PR Automation` automatically tags `feat/*` PRs with `feature`; `.github/workflows/ci.yml` validates all 5 CI jobs (`hygiene`, `runtime`, `web`, `apple`, `windows-core`).
+- **Done when**: PR is linked to `#N` and all 5 CI checks pass green.
+
+### 4. Merge to `main` → Automatic Release
+
+- Merging a `feat:` commit or a PR labeled `feature` / `release` into `main` automatically runs `.github/workflows/auto-release.yml`:
+  1. Computes the next `0.x` SemVer tag (`v0.2.0` first, then `patch +1`; `minor +1` on `feat!:` / `BREAKING CHANGE:` / `release:minor` label; add `[skip release]` or `skip-release` label to skip).
+  2. Cuts protected branch `release/vX.Y.Z` and annotated tag `vX.Y.Z`.
+  3. Invokes `.github/workflows/release.yml` (`workflow_call`) to build **macOS** (`arm64` DMG + embedded Node 24/DSH), **Windows** (`x64` self-contained ZIP + embedded Node 24/DSH), **Android** (APK), and **iOS** (unsigned IPA + Simulator `.app.zip`) plus `SHA256SUMS.txt`.
+  4. Publishes a GitHub Pre-release (`0.x`) and posts the release link back onto the merged PR.
+- Merging also auto-closes `#N`, deletes the feature branch, and moves the GitHub Project card to `Done`.
+
+## Non-Obvious Gotchas
+
+- **Apple SwiftPM tests**: `macos` and `ios` define tests as `.executableTarget`, not `.testTarget`. Run `swift run ArgoCoreTests` (in `macos/`) and `swift run ArgoIOSCoreTests` (in `ios/`), never `swift test`.
+- **Web coverage test coupling**: `web/test/coverage.test.mjs` reads `产品设计/双端详设/`, `产品设计/12-试点与场景验收.md`, and `web/功能核对.md`; keep those paths intact.
+- **Protected branches**: `main` (`protect-main`) and `release/*` (`protect-release-branches`) reject force-pushes (`non_fast_forward`); always push forward commits.
+- **Clean public repo hygiene**: Keep secrets, `.env` / `.windows-test-server.env`, `android/local.properties`, personal paths, `mira/`, `output/`, `.agents/`, `.verify-artifacts/`, and build caches untracked (enforced by `.gitignore` and CI `hygiene`).
