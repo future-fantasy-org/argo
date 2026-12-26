@@ -15,7 +15,7 @@ import com.futurefantasy.argo.data.ArgoUiState
 @Composable
 fun MainScreen(
     modifier: Modifier = Modifier,
-    store: ArgoEnterpriseStore = remember { ArgoEnterpriseStore() },
+    store: ArgoEnterpriseStore = remember { ArgoEnterpriseStore(seed = false) },
 ) {
     val state by store.state.collectAsState()
     var selectedTab by remember { mutableIntStateOf(0) }

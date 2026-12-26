@@ -59,7 +59,13 @@ public final class ArgoMobileStore {
         language.t("本地隔离演示（无服务端鉴权）", "Local demo isolation (no server auth)")
     }
 
-    public init() {
+    public init(seed: Bool = true) {
+        if !seed {
+            self.docs = []
+            self.platforms = []
+            self.automations = []
+            return
+        }
         self.docs = [
             EnterpriseDoc(
                 id: "contract",

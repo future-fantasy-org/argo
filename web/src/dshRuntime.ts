@@ -1,5 +1,7 @@
 export type AcceptMode = 'auto' | 'observe' | 'off'
 
+export type TicketOutcome = 'completed' | 'stopped_by_person' | 'dropped'
+
 export type TicketStage =
   | 'awaiting_answer'
   | 'awaiting_review'
@@ -85,14 +87,23 @@ export interface EvalDecision {
   createdAt: string
 }
 
+export interface TicketMessage {
+  id: string
+  role: 'user' | 'assistant' | 'system'
+  actorId: string
+  text: string
+  timestamp: string
+}
+
 export interface SuperAgentTicket {
   id: string
+  chatKind?: 'main' | 'side'
   spaceId: string
   argoSessionId: string
   title: string
   prompt: string
   stage: TicketStage
-  outcome: string | null
+  outcome: TicketOutcome | null
   mandate: TicketMandate
   evalDecisionId: string
   dshSessionId?: string
@@ -105,7 +116,9 @@ export interface SuperAgentTicket {
   toolSteps: TicketToolStep[]
   thinkingText: string
   responseText: string
+  messages?: TicketMessage[]
   artifacts: WorkspaceArtifact[]
+  attentionQuestion?: string
   errorDetail?: string
   contextUsed?: number
   contextSize?: number
@@ -296,6 +309,15 @@ export async function stopSuperagentTicket(ticketId: string): Promise<SuperAgent
   })
   if (!res.ok) throw new Error(`HTTP ${res.status}`)
   return (await res.json()) as SuperAgentTicket
+}
+
+export async function deleteSuperagentTicket(ticketId: string): Promise<{ deleted: boolean }> {
+  const res = await fetch(`${getDshBaseUrl()}/v1/superagent/tickets/${encodeURIComponent(ticketId)}`, {
+    method: 'DELETE',
+    headers: authHeaders(),
+  })
+  if (!res.ok) throw new Error(`HTTP ${res.status}`)
+  return (await res.json()) as { deleted: boolean }
 }
 
 export async function fetchArtifactContent(

@@ -308,11 +308,11 @@ public sealed class ArgoStore
     public string QuickNewWorkDraft { get; set; } = "";
     public List<string> QuickAttachedFileIds { get; } = [];
 
-    public string? SelectedWorkId { get; set; } = "M-07";
-    public string? SelectedTaskId { get; set; } = "T-2";
-    public string? SelectedRoomId { get; set; } = "bot:lin";
-    public string? SelectedSessionId { get; set; } = "ps-1";
-    public string? SelectedDocId { get; set; } = "doc-schedule";
+    public string? SelectedWorkId { get; set; }
+    public string? SelectedTaskId { get; set; }
+    public string? SelectedRoomId { get; set; }
+    public string? SelectedSessionId { get; set; }
+    public string? SelectedDocId { get; set; }
 
     public List<Person> People { get; }
     public List<WorkspaceSpace> Spaces { get; }
@@ -327,25 +327,47 @@ public sealed class ArgoStore
     public List<AuditEvent> AuditEvents { get; }
     public AdminPolicy AdminPolicy { get; } = new();
 
-    private readonly Dictionary<string, Dictionary<string, int>> _unreadCounts = new()
-    {
-        ["lin"] = new() { ["bot:lin"] = 1, ["ch:island"] = 1 },
-        ["zhou"] = new() { ["bot:zhou"] = 0, ["dm:lin:zhou"] = 1 }
-    };
+    private readonly Dictionary<string, Dictionary<string, int>> _unreadCounts;
 
-    public ArgoStore()
+    public ArgoStore(bool seed = true)
     {
         People = SeedData.CreatePeople();
         Spaces = SeedData.CreateSpaces();
-        Docs = SeedData.CreateDocs();
-        Works = SeedData.CreateWorks();
-        Rooms = SeedData.CreateRooms();
-        Messages = SeedData.CreateMessages();
-        Sessions = SeedData.CreateSessions();
-        Platforms = SeedData.CreatePlatforms();
-        Runs = SeedData.CreateRuns();
-        Automations = SeedData.CreateAutomations();
-        AuditEvents = SeedData.CreateAuditEvents();
+        if (seed)
+        {
+            SelectedWorkId = "M-07";
+            SelectedTaskId = "T-2";
+            SelectedRoomId = "bot:lin";
+            SelectedSessionId = "ps-1";
+            SelectedDocId = "doc-schedule";
+            Docs = SeedData.CreateDocs();
+            Works = SeedData.CreateWorks();
+            Rooms = SeedData.CreateRooms();
+            Messages = SeedData.CreateMessages();
+            Sessions = SeedData.CreateSessions();
+            Platforms = SeedData.CreatePlatforms();
+            Runs = SeedData.CreateRuns();
+            Automations = SeedData.CreateAutomations();
+            AuditEvents = SeedData.CreateAuditEvents();
+            _unreadCounts = new()
+            {
+                ["lin"] = new() { ["bot:lin"] = 1, ["ch:island"] = 1 },
+                ["zhou"] = new() { ["bot:zhou"] = 0, ["dm:lin:zhou"] = 1 }
+            };
+        }
+        else
+        {
+            Docs = [];
+            Works = [];
+            Rooms = [];
+            Messages = [];
+            Sessions = [];
+            Platforms = [];
+            Runs = [];
+            Automations = [];
+            AuditEvents = [];
+            _unreadCounts = new();
+        }
     }
 
     public Person CurrentUser => People.First(p => p.Id == CurrentUserId);
