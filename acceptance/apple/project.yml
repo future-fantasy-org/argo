@@ -1,0 +1,39 @@
+name: ArgoAcceptance
+include:
+  - path: ../../ios/project.yml
+    relativePaths: true
+targets:
+  MobileUI:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [MobileUI.swift]
+    dependencies:
+      - target: ArgoIOS
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.futurefantasy.argo.tests.mobile
+        TEST_TARGET_NAME: ArgoIOS
+  DesktopUI:
+    type: bundle.ui-testing
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources: [DesktopUI.swift]
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.futurefantasy.argo.tests.desktop
+        CODE_SIGN_IDENTITY: "-"
+schemes:
+  MobileUI:
+    build:
+      targets:
+        ArgoIOS: all
+    test:
+      targets: [MobileUI]
+  DesktopUI:
+    build:
+      targets:
+        DesktopUI: [test]
+    test:
+      targets: [DesktopUI]

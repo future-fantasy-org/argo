@@ -17,9 +17,7 @@ import {
   LockKeyhole,
   Palette,
   RefreshCw,
-  RotateCcw,
   ShieldCheck,
-  UserRound,
   WifiOff,
 } from 'lucide-react'
 import { useApp } from './app'
@@ -292,10 +290,6 @@ export function Preferences({ start }: { start?: string }) {
                   {t('管理后台', 'Admin')}
                 </button>
               )}
-              <button className="menu-line" onClick={() => show({ type: 'reset' })}>
-                <RotateCcw size={16} />
-                {t('重置演示数据', 'Reset demo data')}
-              </button>
             </>
           )}
           {page?.[0] === 'start' && (
@@ -384,14 +378,6 @@ export function Preferences({ start }: { start?: string }) {
                 WEB-{who.toUpperCase()}
                 <ChevronRight size={14} />
               </button>
-              <button className="menu-line" onClick={() => show({ type: 'organization' })}>
-                <Building2 size={16} />
-                {t('切换企业', 'Switch organization')}
-              </button>
-              <button className="menu-line" onClick={() => show({ type: 'roles' })}>
-                <UserRound size={16} />
-                {t('更换演示身份', 'Switch profile')}
-              </button>
               <button
                 className="menu-line"
                 onClick={() => {
@@ -401,17 +387,6 @@ export function Preferences({ start }: { start?: string }) {
               >
                 <LockKeyhole size={16} />
                 {t('锁定工作台', 'Lock workspace')}
-              </button>
-              <button
-                className="menu-line"
-                onClick={() => {
-                  close()
-                  go('home')
-                  lock(true)
-                }}
-              >
-                <KeyRound size={16} />
-                {t('退出演示账号', 'Sign out')}
               </button>
             </>
           )}
@@ -424,18 +399,14 @@ export function Preferences({ start }: { start?: string }) {
               </div>
               <p>
                 {t(
-                  '同一浏览器下的演示身份共用存储。资料只导入文本快照，不持续读取文件。请勿输入敏感内容。',
-                  'Profiles share this browser’s storage. Files are text snapshots with no ongoing access. Avoid sensitive data.',
+                  '数据保存在当前浏览器本地存储中，重新加载不会丢失已保存的工作记录。',
+                  'Data is stored locally in this browser and preserved across reloads.',
                 )}
               </p>
               <LocalPreviews />
               <button className="menu-line" onClick={() => go('platforms')}>
                 {t('管理平台授权', 'Manage connections')}
                 <ChevronRight size={15} />
-              </button>
-              <button className="menu-line" onClick={() => show({ type: 'reset' })}>
-                <RotateCcw size={16} />
-                {t('重置演示数据', 'Reset demo data')}
               </button>
             </>
           )}
