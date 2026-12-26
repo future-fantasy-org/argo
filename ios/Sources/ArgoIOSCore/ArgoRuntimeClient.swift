@@ -2,8 +2,52 @@ import Foundation
 
 public struct RuntimeHealth: Decodable, Sendable {
     public let ok: Bool
+    public let protocolVersion: String?
+    public let hostProfile: String?
     public let runtimeMode: String?
+    public let providerConfigured: Bool?
     public let defaultModel: String?
+}
+
+public struct ArgoProviderConfigView: Decodable, Sendable {
+    public let configured: Bool
+    public let baseUrl: String
+    public let `protocol`: String
+    public let model: String
+    public let apiKeySet: Bool
+    public let apiKeyMasked: String
+    public let availableModels: [String]
+    public let source: String
+}
+
+public struct ArgoProviderTestResult: Decodable, Sendable {
+    public let ok: Bool
+    public let status: Int?
+    public let latencyMs: Int
+    public let resolvedProtocol: String
+    public let endpoint: String
+    public let models: [String]
+    public let error: String?
+}
+
+public struct ArgoStarboatAggregate: Decodable, Sendable {
+    public let state: String
+    public let activeCount: Int
+    public let queuedCount: Int
+    public let pendingReviewCount: Int
+    public let pendingAnswerCount: Int
+    public let pendingApprovalCount: Int
+    public let blockedCount: Int
+}
+
+public struct ArgoPoolSnapshot: Decodable, Sendable {
+    public let supervisorId: String
+    public let maxWorkers: Int
+    public let activeCount: Int
+    public let queuedCount: Int
+    public let attentionCount: Int
+    public let idleCapacity: Int
+    public let starboat: ArgoStarboatAggregate
 }
 
 public struct ArgoRuntimeClient: Sendable {
@@ -38,6 +82,44 @@ public struct ArgoRuntimeClient: Sendable {
         } catch {
             return nil
         }
+    }
+
+    public func getProviderConfig() async throws -> ArgoProviderConfigView {
+        let (data, resp) = try await URLSession.shared.data(for: makeRequest(path: "v1/config"))
+        guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw URLError(.badServerResponse)
+        }
+        return try JSONDecoder().decode(ArgoProviderConfigView.self, from: data)
+    }
+
+    public func saveProviderConfig(baseUrl: String, apiKey: String? = nil, model: String? = nil) async throws -> ArgoProviderConfigView {
+        var payload: [String: Any] = ["baseUrl": baseUrl]
+        if let apiKey { payload["apiKey"] = apiKey }
+        if let model, !model.isEmpty { payload["model"] = model }
+        let body = try JSONSerialization.data(withJSONObject: payload)
+        let (data, resp) = try await URLSession.shared.data(for: makeRequest(path: "v1/config", method: "PUT", body: body))
+        guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw URLError(.badServerResponse)
+        }
+        return try JSONDecoder().decode(ArgoProviderConfigView.self, from: data)
+    }
+
+    public func testProviderConfig(baseUrl: String? = nil, apiKey: String? = nil) async throws -> ArgoProviderTestResult {
+        var payload: [String: Any] = [:]
+        if let baseUrl, !baseUrl.isEmpty { payload["baseUrl"] = baseUrl }
+        if let apiKey, !apiKey.isEmpty { payload["apiKey"] = apiKey }
+        let body = try JSONSerialization.data(withJSONObject: payload)
+        let (data, _) = try await URLSession.shared.data(for: makeRequest(path: "v1/config/test", method: "POST", body: body))
+        return try JSONDecoder().decode(ArgoProviderTestResult.self, from: data)
+    }
+
+    public func fetchPoolOverview(spaceId: String? = nil) async throws -> ArgoPoolSnapshot {
+        let query = spaceId.map { "?spaceId=\($0)" } ?? ""
+        let (data, resp) = try await URLSession.shared.data(for: makeRequest(path: "v1/pool/overview\(query)"))
+        guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw URLError(.badServerResponse)
+        }
+        return try JSONDecoder().decode(ArgoPoolSnapshot.self, from: data)
     }
 
     public func fetchScopedGoals(orgId: String, spaceId: String) async throws -> [EnterpriseGoal] {

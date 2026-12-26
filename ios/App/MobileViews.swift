@@ -1302,6 +1302,26 @@ private struct SettingsSheetView: View {
                 Section(store.language.t("DSH 运行时连接", "DSH Runtime")) {
                     TextField("http://127.0.0.1:4310", text: $store.runtimeEndpoint)
                     Button(store.language.t("检测连接", "Probe Health")) { Task { await store.probeRuntime() } }
+                    if !store.poolSummary.isEmpty {
+                        LabeledContent(store.language.t("Worker 节点池", "Worker Pool"), value: store.poolSummary)
+                    }
+                }
+                Section(store.language.t("模型接入（仅需 Base URL + API Key）", "Model BYOK (Base URL + API Key)")) {
+                    TextField("Base URL", text: $store.llmBaseUrl)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    SecureField("API Key", text: $store.llmApiKey)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    TextField(store.language.t("默认模型（可选）", "Default Model (optional)"), text: $store.llmModel)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    Button(store.language.t("保存并测试连接", "Save & Test")) {
+                        Task { await store.saveAndTestProvider() }
+                    }
+                    if !store.providerStatus.isEmpty {
+                        Text(store.providerStatus).font(.caption).foregroundStyle(.secondary)
+                    }
                 }
             }
             .navigationTitle(store.language.t("设置与空间切换", "Settings"))

@@ -550,6 +550,11 @@ struct LockOverlayView: View {
 
 struct NativeSettingsView: View {
     @Bindable var store: ArgoStore
+    @State private var llmBaseUrl: String = "https://api.deepseek.com/anthropic"
+    @State private var llmApiKey: String = ""
+    @State private var llmModel: String = "deepseek-chat"
+    @State private var byokStatus: String = ""
+    @State private var poolSummary: String = ""
     private var lang: AppLanguage { store.language }
 
     var body: some View {
@@ -602,13 +607,47 @@ struct NativeSettingsView: View {
                 LabeledContent(lang.t("当前企业与空间", "Active space"), value: "\(store.activeSpace.orgName) / \(store.activeSpace.name)")
 
                 if store.executionMode == .live {
+                    TextField("Base URL", text: $llmBaseUrl)
+                    SecureField("API Key", text: $llmApiKey)
+                    TextField(lang.t("默认模型", "Default model"), text: $llmModel)
                     HStack {
+                        Button(lang.t("保存并测试连接", "Save & Test")) {
+                            Task {
+                                guard let client = store.dshSupervisor.client else {
+                                    byokStatus = lang.t("请先连接 DSH 运行时", "Connect DSH first")
+                                    return
+                                }
+                                do {
+                                    let trimmedKey = llmApiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+                                    let saved = try await client.saveProviderConfig(
+                                        baseUrl: llmBaseUrl,
+                                        apiKey: trimmedKey.isEmpty ? nil : trimmedKey,
+                                        model: llmModel
+                                    )
+                                    llmApiKey = ""
+                                    let check = try await client.testProviderConfig()
+                                    byokStatus = check.ok
+                                        ? lang.t("已连通（\(check.resolvedProtocol) · \(check.latencyMs)ms · \(saved.apiKeyMasked)）", "Connected (\(check.resolvedProtocol) · \(check.latencyMs)ms · \(saved.apiKeyMasked))")
+                                        : (check.error ?? lang.t("连接失败", "Failed"))
+                                    if let snap = try? await client.fetchPoolOverview(spaceId: store.activeSpaceId) {
+                                        poolSummary = "\(snap.activeCount)/\(snap.maxWorkers) active · \(snap.queuedCount) queued"
+                                    }
+                                } catch {
+                                    byokStatus = error.localizedDescription
+                                }
+                            }
+                        }
                         Button(lang.t("重新连接 DSH", "Reconnect DSH")) {
                             store.disconnectDsh()
                             Task { await store.connectDshIfNeeded() }
                         }
                         Spacer()
-                        Text(lang.t("Super-Agent 沙箱已启用（Router + Worker）", "Super-Agent sandbox active (Router + Worker)"))
+                        Text(poolSummary.isEmpty ? lang.t("单宿主 · 1 Supervisor + N Worker 池", "Single host · Supervisor + Worker Pool") : poolSummary)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    if !byokStatus.isEmpty {
+                        Text(byokStatus)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -616,7 +655,19 @@ struct NativeSettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 520, height: 420)
+        .frame(width: 560, height: 500)
+        .task {
+            if let client = store.dshSupervisor.client {
+                if let cfg = try? await client.getProviderConfig() {
+                    llmBaseUrl = cfg.baseUrl
+                    llmModel = cfg.model
+                    byokStatus = cfg.configured ? lang.t("已配置 (\(cfg.apiKeyMasked))", "Configured (\(cfg.apiKeyMasked))") : lang.t("待配置 API Key", "API Key needed")
+                }
+                if let snap = try? await client.fetchPoolOverview(spaceId: store.activeSpaceId) {
+                    poolSummary = "\(snap.activeCount)/\(snap.maxWorkers) active · \(snap.queuedCount) queued"
+                }
+            }
+        }
     }
 }
 

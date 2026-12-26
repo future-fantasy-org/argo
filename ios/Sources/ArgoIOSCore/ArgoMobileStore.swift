@@ -7,6 +7,11 @@ public final class ArgoMobileStore {
     public var language: AppLanguage = .zh
     public var runtimeEndpoint: String = "http://127.0.0.1:4310"
     public var runtimeConnected: Bool = false
+    public var llmBaseUrl: String = "https://api.deepseek.com/anthropic"
+    public var llmApiKey: String = ""
+    public var llmModel: String = "deepseek-chat"
+    public var providerStatus: String = ""
+    public var poolSummary: String = ""
 
     public let organizations: [EnterpriseOrg] = [
         EnterpriseOrg(id: "yuanfan", name: "远帆科技", domain: "yuanfan.example", defaultSpaceId: "qingyu"),
@@ -445,5 +450,36 @@ public final class ArgoMobileStore {
         let client = ArgoRuntimeClient(baseURLString: runtimeEndpoint)
         let health = await client.probeHealth()
         runtimeConnected = health?.ok == true
+        if runtimeConnected {
+            if let cfg = try? await client.getProviderConfig() {
+                llmBaseUrl = cfg.baseUrl
+                llmModel = cfg.model
+                providerStatus = cfg.configured
+                    ? language.t("已配置 (\(cfg.apiKeyMasked))", "Configured (\(cfg.apiKeyMasked))")
+                    : language.t("待配置 API Key", "API Key needed")
+            }
+            if let snap = try? await client.fetchPoolOverview(spaceId: activeSpaceId) {
+                poolSummary = "\(snap.activeCount)/\(snap.maxWorkers) active · \(snap.queuedCount) queued"
+            }
+        }
+    }
+
+    public func saveAndTestProvider() async {
+        let client = ArgoRuntimeClient(baseURLString: runtimeEndpoint)
+        do {
+            let keyArg = llmApiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+            let saved = try await client.saveProviderConfig(
+                baseUrl: llmBaseUrl,
+                apiKey: keyArg.isEmpty ? nil : keyArg,
+                model: llmModel
+            )
+            llmApiKey = ""
+            let check = try await client.testProviderConfig()
+            providerStatus = check.ok
+                ? language.t("已连通（\(check.resolvedProtocol) · \(check.latencyMs)ms · \(saved.apiKeyMasked)）", "Connected (\(check.resolvedProtocol) · \(check.latencyMs)ms · \(saved.apiKeyMasked))")
+                : (check.error ?? language.t("连接失败", "Test failed"))
+        } catch {
+            providerStatus = error.localizedDescription
+        }
     }
 }

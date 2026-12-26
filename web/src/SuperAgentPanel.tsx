@@ -8,21 +8,25 @@ import {
   createSuperagentTicket,
   fetchAgentProfile,
   fetchArtifactContent,
+  fetchPoolOverview,
   fetchSuperagentOverview,
   generateFeedAndIdeas,
   getDshBaseUrl,
+  getProviderConfig,
   probeDshHealth,
   replySuperagentTicket,
   saveAgentMemory,
   saveAgentSoul,
   saveArtifactContent,
   saveFeedInstructions,
+  saveProviderConfig,
   sendFeedFeedback,
   setDshBaseUrl,
   setFeedAdoption,
   stepDisplayLabel,
   stopSuperagentTicket,
   subscribeRunEvents,
+  testProviderConfig,
   toggleFeedLike,
   updateAgentGoal,
   updateSuperagentPolicy,
@@ -294,6 +298,11 @@ export function SuperAgentPanel() {
   const [overview, setOverview] = useState<SuperAgentOverview | null>(null)
   const [profile, setProfile] = useState<AgentProfileState | null>(null)
   const [endpointInput, setEndpointInput] = useState(getDshBaseUrl())
+  const [llmBaseUrl, setLlmBaseUrl] = useState('https://api.deepseek.com/anthropic')
+  const [llmApiKey, setLlmApiKey] = useState('')
+  const [llmModel, setLlmModel] = useState('deepseek-chat')
+  const [byokStatus, setByokStatus] = useState('')
+  const [poolSummary, setPoolSummary] = useState('')
   const [showChats, setShowChats] = useState(false)
   const [showCanvas, setShowCanvas] = useState(true)
   const [showInspector, setShowInspector] = useState(false)
@@ -329,11 +338,24 @@ export function SuperAgentPanel() {
     setHealth(h)
     if (!h?.ok) return
     try {
-      const [ov, prof] = await Promise.all([fetchSuperagentOverview(spaceId), fetchAgentProfile(scope)])
+      const [ov, prof, cfg, pool] = await Promise.all([
+        fetchSuperagentOverview(spaceId),
+        fetchAgentProfile(scope),
+        getProviderConfig().catch(() => null),
+        fetchPoolOverview(spaceId).catch(() => null),
+      ])
       setOverview(ov)
       setProfile(prof)
       setFeedInstDraft(prof.feedInstructions || '')
       setSelectedId((prev) => prev || ov.tickets[0]?.id || null)
+      if (cfg) {
+        setLlmBaseUrl(cfg.baseUrl)
+        setLlmModel(cfg.model)
+        setByokStatus(cfg.configured ? `${cfg.protocol} · ${cfg.apiKeyMasked}` : '')
+      }
+      if (pool) {
+        setPoolSummary(`${pool.activeCount}/${pool.maxWorkers} active · ${pool.queuedCount} queued`)
+      }
     } catch {
       // ignore
     }
@@ -459,6 +481,37 @@ export function SuperAgentPanel() {
           <button className="btn primary" onClick={() => { setDshBaseUrl(endpointInput); void refresh() }}>
             {t('连接', 'Connect')}
           </button>
+        </div>
+        <div style={{ marginTop: 16, paddingTop: 14, borderTop: '1px solid var(--line)', display: 'grid', gap: 8 }}>
+          <div style={{ fontSize: 12, fontWeight: 600 }}>{t('模型接入（仅需 Base URL + API Key）', 'Model BYOK (Base URL + API Key)')}</div>
+          <input placeholder="Base URL (e.g. https://api.deepseek.com/anthropic)" value={llmBaseUrl} onChange={(e) => setLlmBaseUrl(e.target.value)} style={{ padding: '7px 10px', borderRadius: 8, border: '1px solid var(--border)' }} />
+          <input type="password" placeholder="API Key (sk-...)" value={llmApiKey} onChange={(e) => setLlmApiKey(e.target.value)} style={{ padding: '7px 10px', borderRadius: 8, border: '1px solid var(--border)' }} />
+          <div style={{ display: 'flex', gap: 8 }}>
+            <input placeholder="Model (optional)" value={llmModel} onChange={(e) => setLlmModel(e.target.value)} style={{ flex: 1, padding: '7px 10px', borderRadius: 8, border: '1px solid var(--border)' }} />
+            <button
+              className="btn"
+              onClick={() => {
+                void (async () => {
+                  try {
+                    const saved = await saveProviderConfig({
+                      baseUrl: llmBaseUrl,
+                      ...(llmApiKey.trim() ? { apiKey: llmApiKey.trim() } : {}),
+                      model: llmModel,
+                    })
+                    setLlmApiKey('')
+                    const check = await testProviderConfig()
+                    setByokStatus(check.ok ? `${check.resolvedProtocol} · ${check.latencyMs}ms · ${saved.apiKeyMasked}` : (check.error || 'Failed'))
+                  } catch (err) {
+                    setByokStatus(err instanceof Error ? err.message : String(err))
+                  }
+                })()
+              }}
+            >
+              {t('保存并测试', 'Save & Test')}
+            </button>
+          </div>
+          {byokStatus && <div style={{ fontSize: 12, color: 'var(--muted)' }}>{byokStatus}</div>}
+          {poolSummary && <div style={{ fontSize: 12, color: 'var(--muted)' }}>Worker Pool: {poolSummary}</div>}
         </div>
       </div>
     )
