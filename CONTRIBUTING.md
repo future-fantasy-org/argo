@@ -18,6 +18,20 @@ git commit -s -m "feat(runtime): add workspace etag check"
 
 Our CI workflow checks every pull request commit for a valid `Signed-off-by:` line.
 
+### GitHub Projects → Feature Branch → Auto Release Workflow
+
+Argo is engineered around a **GitHub-native delivery pipeline** (local platform builds are optional fallbacks):
+
+1. **Pick or create a card on GitHub Projects** (backed by a GitHub Issue with `feature` + `platform:*` labels).
+2. **Create a feature branch from the Issue** (`Create a branch` in the GitHub Issue sidebar), using the naming convention `feat/<issue-number>-<short-slug>`.
+3. **Open a Pull Request into `main`** with a Conventional Commit title (e.g. `feat(macos): add canvas diff preview`), DCO-signed commits (`git commit -s`), and `Closes #<issue-number>` in the body.
+   - `Project & Feature PR Automation` automatically labels `feat/*` PRs with `feature`.
+   - `CI` runs all 5 platform checks automatically.
+4. **Merge to `main` → Automatic Release**:
+   - Merging a `feat:` commit or a PR labeled `feature` / `release` triggers [`Auto Release on Feature Merge`](.github/workflows/auto-release.yml).
+   - It computes the next `0.x` SemVer version (`patch` by default; `minor` on `feat!:` / `BREAKING CHANGE` / `release:minor` label; skipped if `[skip release]` or `skip-release` label is present), creates `release/vX.Y.Z` + annotated tag `vX.Y.Z`, builds **macOS / Windows / Android / iOS** packages on GitHub runners, publishes the GitHub Pre-release with `SHA256SUMS.txt`, and comments the release link back onto the merged PR.
+   - To enable automatic Issue/PR card enrollment into your GitHub Project board, set repo variable `PROJECT_URL` and secret `PROJECT_TOKEN` (fine-grained PAT with `project` write scope).
+
 ### Commit Convention
 
 Use [Conventional Commits](https://www.conventionalcommits.org/):
@@ -76,6 +90,18 @@ git commit -s -m "feat(runtime): 增加工作区 ETag 校验"
 ```
 
 CI 会自动检查每个 Pull Request 的提交记录是否包含 `Signed-off-by:`。
+
+### GitHub Projects 卡片 → Feature 分支 → 自动发版流程
+
+Argo 全流程依托 **GitHub 生态自动化交付**（本地构建仅作为可选调试手段）：
+
+1. **GitHub Projects 卡片立项**：在看板建立 Feature 卡片并转为 Issue，打上 `feature` 与对应 `platform:*` 标签。
+2. **从 Issue 拉取 Feature 分支**：在 GitHub Issue 右侧栏点击 `Create a branch`，按 `feat/<issue编号>-<简短名称>` 命名开发。
+3. **提 PR 合入 `main`**：使用 Conventional Commits 标题（如 `feat(ios): 接入无头 DSH 运行时`），提交带 DCO 签名（`git commit -s`），正文写 `Closes #<issue编号>`；PR 自动触发 `CI` 与 `feature` 打标。
+4. **合并即自动发版**：
+   - 当 `feat:` 提交或带 `feature` / `release` 标签的 PR 合入 `main` 后，[`Auto Release on Feature Merge`](.github/workflows/auto-release.yml) 会自动递增 `0.x` 版本号（默认递增补丁位 `v0.2.0 → v0.2.1`；含 `BREAKING CHANGE` / `feat!:` 或 `release:minor` 标签则递增次版本 `v0.3.0`；带 `[skip release]` 或 `skip-release` 标签则跳过）。
+   - 自动创建受保护的 `release/vX.Y.Z` 分支与 `vX.Y.Z` Tag，在 GitHub 云端并行构建 **macOS / Windows / Android / iOS** 安装包与 `SHA256SUMS.txt`，自动发布 GitHub Pre-release，并将发版链接回评到已合并的 PR 下。
+   - 如需 Issue/PR 自动入看板，只需在仓库设置 Variable `PROJECT_URL` 和 Secret `PROJECT_TOKEN`（带 `project` 权限的 PAT）即可生效。
 
 ### 提交信息规范
 

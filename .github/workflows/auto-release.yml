@@ -1,0 +1,178 @@
+name: Auto Release on Feature Merge
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "Version bump type (patch / minor / custom)"
+        required: true
+        default: "patch"
+        type: choice
+        options:
+          - patch
+          - minor
+          - custom
+      custom_tag:
+        description: "Custom tag when bump=custom (e.g. v0.3.0-rc.1)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: auto-release-main
+  cancel-in-progress: false
+
+jobs:
+  plan-release:
+    name: Evaluate Feature & Cut Release Branch / Tag
+    runs-on: ubuntu-latest
+    outputs:
+      should_release: ${{ steps.plan.outputs.should_release }}
+      tag: ${{ steps.plan.outputs.tag }}
+      release_branch: ${{ steps.plan.outputs.release_branch }}
+      pr_number: ${{ steps.plan.outputs.pr_number }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - id: plan
+        name: Determine release eligibility, compute next 0.x version, create release branch and tag
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_BUMP: ${{ inputs.bump }}
+          INPUT_CUSTOM_TAG: ${{ inputs.custom_tag }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+
+          COMMIT_MSG="$(git log -1 --pretty=%B "$COMMIT_SHA")"
+          COMMIT_SUBJECT="$(git log -1 --pretty=%s "$COMMIT_SHA")"
+          echo "Commit: $COMMIT_SHA"
+          echo "Subject: $COMMIT_SUBJECT"
+
+          # Query associated merged PR (if any)
+          PR_JSON="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${COMMIT_SHA}/pulls" 2>/dev/null || echo '[]')"
+          PR_NUMBER="$(printf '%s' "$PR_JSON" | jq -r '.[0].number // ""')"
+          PR_LABELS="$(printf '%s' "$PR_JSON" | jq -r '[.[0].labels[]?.name] | join(",")')"
+          PR_TITLE="$(printf '%s' "$PR_JSON" | jq -r '.[0].title // ""')"
+          echo "Associated PR: #${PR_NUMBER:-none} labels=[$PR_LABELS] title=[$PR_TITLE]"
+
+          SHOULD_RELEASE="false"
+          BUMP="patch"
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            SHOULD_RELEASE="true"
+            BUMP="$INPUT_BUMP"
+          else
+            # Respect explicit skip markers
+            if printf '%s\n%s' "$COMMIT_MSG" "$PR_LABELS" | grep -qiE '\[skip release\]|\[release skip\]|skip-release'; then
+              echo "Explicit skip-release marker detected; skipping auto-release."
+              SHOULD_RELEASE="false"
+            # Trigger automatically when a feature lands on main (Conventional Commit feat: or PR label feature/release)
+            elif printf '%s' "$COMMIT_SUBJECT" | grep -qE '^feat(\([^)]+\))?!?: ' \
+              || printf '%s' "$PR_TITLE" | grep -qE '^feat(\([^)]+\))?!?: ' \
+              || printf ',%s,' "$PR_LABELS" | grep -qE ',(feature|release|release:minor),'; then
+              SHOULD_RELEASE="true"
+              if printf '%s\n%s' "$COMMIT_MSG" "$PR_TITLE" | grep -qE '^feat(\([^)]+\))?!:|BREAKING CHANGE:' \
+                || printf ',%s,' "$PR_LABELS" | grep -q ',release:minor,'; then
+                BUMP="minor"
+              else
+                BUMP="patch"
+              fi
+            else
+              echo "Commit is not a feature or release-labeled PR; skipping auto-release."
+            fi
+          fi
+
+          if [ "$SHOULD_RELEASE" != "true" ]; then
+            {
+              echo "should_release=false"
+              echo "tag="
+              echo "release_branch="
+              echo "pr_number=$PR_NUMBER"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # Compute next SemVer tag (starting at v0.2.0 if no prior vX.Y.Z tag exists)
+          if [ "$BUMP" = "custom" ] && [ -n "$INPUT_CUSTOM_TAG" ]; then
+            NEXT_TAG="$INPUT_CUSTOM_TAG"
+          else
+            LATEST_TAG="$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
+            if [ -z "$LATEST_TAG" ]; then
+              NEXT_TAG="v0.2.0"
+            else
+              VER="${LATEST_TAG#v}"
+              IFS='.' read -r MAJOR MINOR PATCH <<< "$VER"
+              if [ "$BUMP" = "minor" ]; then
+                NEXT_TAG="v${MAJOR}.$((MINOR + 1)).0"
+              else
+                NEXT_TAG="v${MAJOR}.${MINOR}.$((PATCH + 1))"
+              fi
+            fi
+          fi
+
+          RELEASE_BRANCH="release/${NEXT_TAG}"
+          echo "Cutting release branch=${RELEASE_BRANCH} and tag=${NEXT_TAG} at ${COMMIT_SHA}"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if git rev-parse "refs/tags/${NEXT_TAG}" >/dev/null 2>&1; then
+            echo "::error::Tag ${NEXT_TAG} already exists."
+            exit 1
+          fi
+
+          git branch -f "$RELEASE_BRANCH" "$COMMIT_SHA"
+          git tag -a "$NEXT_TAG" "$COMMIT_SHA" -m "Release ${NEXT_TAG}"
+          git push origin "refs/heads/${RELEASE_BRANCH}" "refs/tags/${NEXT_TAG}"
+
+          {
+            echo "should_release=true"
+            echo "tag=$NEXT_TAG"
+            echo "release_branch=$RELEASE_BRANCH"
+            echo "pr_number=$PR_NUMBER"
+          } >> "$GITHUB_OUTPUT"
+
+  build-and-publish:
+    name: Build 4 Platforms & Publish Release
+    needs: plan-release
+    if: needs.plan-release.outputs.should_release == 'true'
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.plan-release.outputs.tag }}
+      ref: ${{ needs.plan-release.outputs.tag }}
+      publish_release: true
+
+  comment-pr:
+    name: Comment Release Link on Merged PR
+    needs: [plan-release, build-and-publish]
+    if: needs.plan-release.outputs.should_release == 'true' && needs.plan-release.outputs.pr_number != ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: Post release summary comment to PR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ needs.plan-release.outputs.pr_number }}
+          TAG: ${{ needs.plan-release.outputs.tag }}
+          RELEASE_BRANCH: ${{ needs.plan-release.outputs.release_branch }}
+        run: |
+          RELEASE_URL="https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}"
+          gh pr comment "$PR_NUMBER" --body "$(cat <<EOF
+          ### Automated Release Published: [\`${TAG}\`](${RELEASE_URL})
+
+          - **Release Branch**: \`${RELEASE_BRANCH}\`
+          - **Tag**: \`${TAG}\`
+          - **Artifacts**: macOS (arm64 DMG), Windows (x64 ZIP), Android (APK), iOS (unsigned IPA & Simulator), \`SHA256SUMS.txt\`
+          EOF
+          )"

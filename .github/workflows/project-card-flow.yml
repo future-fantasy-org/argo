@@ -1,0 +1,39 @@
+name: Project & Feature PR Automation
+
+on:
+  issues:
+    types: [opened, labeled]
+  pull_request:
+    types: [opened, edited, ready_for_review]
+
+permissions:
+  issues: write
+  pull-requests: write
+
+jobs:
+  label-feature-pr:
+    name: Auto-Label Feature PRs & Check Issue Link
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Apply feature label from branch or Conventional Commit title
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          if printf '%s' "$HEAD_REF" | grep -qE '^feat(/|-)' \
+            || printf '%s' "$PR_TITLE" | grep -qE '^feat(\([^)]+\))?!?: '; then
+            gh pr edit "$PR_NUMBER" --add-label "feature" || true
+          fi
+
+  sync-to-project:
+    name: Add Issue/PR to GitHub Project (Optional)
+    if: vars.PROJECT_URL != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/add-to-project@v1
+        with:
+          project-url: ${{ vars.PROJECT_URL }}
+          github-token: ${{ secrets.PROJECT_TOKEN }}

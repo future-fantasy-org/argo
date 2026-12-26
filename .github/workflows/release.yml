@@ -16,6 +16,22 @@ on:
         required: false
         default: false
         type: boolean
+  workflow_call:
+    inputs:
+      tag:
+        description: "Release tag to build and publish (e.g. v0.2.0)"
+        required: true
+        type: string
+      ref:
+        description: "Git ref (tag/branch/SHA) to checkout"
+        required: false
+        default: ""
+        type: string
+      publish_release:
+        description: "Publish GitHub Release"
+        required: false
+        default: true
+        type: boolean
 
 permissions:
   contents: write
@@ -30,6 +46,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.meta.outputs.tag }}
+      checkout_ref: ${{ steps.meta.outputs.checkout_ref }}
       version: ${{ steps.meta.outputs.version }}
       numeric_version: ${{ steps.meta.outputs.numeric_version }}
       build_number: ${{ steps.meta.outputs.build_number }}
@@ -42,14 +59,17 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           REF_NAME: ${{ github.ref_name }}
           INPUT_TAG: ${{ inputs.tag }}
+          INPUT_REF: ${{ inputs.ref }}
           INPUT_PUBLISH: ${{ inputs.publish_release }}
           RUN_NUMBER: ${{ github.run_number }}
         run: |
           if [ "$EVENT_NAME" = "push" ]; then
             TAG="$REF_NAME"
+            CHECKOUT_REF="$REF_NAME"
             SHOULD_PUBLISH="true"
           else
             TAG="$INPUT_TAG"
+            CHECKOUT_REF="${INPUT_REF:-}"
             SHOULD_PUBLISH="$INPUT_PUBLISH"
           fi
 
@@ -68,6 +88,7 @@ jobs:
 
           {
             echo "tag=$TAG"
+            echo "checkout_ref=$CHECKOUT_REF"
             echo "version=$VERSION"
             echo "numeric_version=$NUMERIC_VERSION"
             echo "build_number=$RUN_NUMBER"
@@ -75,7 +96,7 @@ jobs:
             echo "should_publish=$SHOULD_PUBLISH"
           } >> "$GITHUB_OUTPUT"
 
-          echo "Prepared release: tag=$TAG version=$VERSION numeric=$NUMERIC_VERSION build=$RUN_NUMBER prerelease=$IS_PRERELEASE publish=$SHOULD_PUBLISH"
+          echo "Prepared release: tag=$TAG ref=$CHECKOUT_REF version=$VERSION numeric=$NUMERIC_VERSION build=$RUN_NUMBER prerelease=$IS_PRERELEASE publish=$SHOULD_PUBLISH"
 
   build-macos:
     name: Build macOS (arm64 DMG + Embedded Runtime)
@@ -83,6 +104,8 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.checkout_ref }}
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
@@ -125,6 +148,8 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.checkout_ref }}
       - name: Run iOS core tests
         working-directory: ios
         run: swift run ArgoIOSCoreTests
@@ -191,6 +216,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.checkout_ref }}
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -229,6 +256,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.checkout_ref }}
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "8.0.x"
@@ -288,6 +317,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.checkout_ref }}
       - uses: actions/download-artifact@v4
         with:
           path: release-stage
