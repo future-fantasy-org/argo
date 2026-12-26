@@ -59,9 +59,9 @@ jobs:
           path: output/web
           if-no-files-found: warn
 
-  macos-ui-acceptance:
-    name: macOS UI Acceptance (Bundled DSH XCUITest)
-    runs-on: macos-15
+  apple-ui-acceptance:
+    name: Apple UI Acceptance (macOS & iOS XCUITest)
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -79,10 +79,12 @@ jobs:
         run: |
           bash macos/scripts/bundle-app.sh --with-runtime --version 0.2.0 --build-number "${{ github.run_number }}"
           codesign --force --deep --sign - macos/build/Argo.app
-      - name: Generate Acceptance Xcode project and run DesktopUI
+      - name: Install XcodeGen and generate Acceptance Xcode project
         run: |
-          brew install xcodegen
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
           (cd acceptance/apple && xcodegen generate)
+      - name: Run macOS DesktopUI XCUITest
+        run: |
           mkdir -p output/macos .verify-artifacts/ui
           ln -sfn "$PWD/macos/build/Argo.app" .verify-artifacts/ui/Argo.app
           TEST_RUNNER_ARGO_APP_PATH="$PWD/macos/build/Argo.app" xcodebuild test \
@@ -90,26 +92,6 @@ jobs:
             -scheme DesktopUI \
             -destination 'platform=macOS' \
             -resultBundlePath output/macos/DesktopUI.xcresult
-      - name: Upload macOS UI acceptance results
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ui-acceptance-macos
-          path: output/macos
-          if-no-files-found: warn
-
-  ios-ui-acceptance:
-    name: iOS UI Acceptance (Simulator XCUITest)
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "24"
-      - name: Generate Acceptance Xcode project
-        run: |
-          brew install xcodegen
-          (cd acceptance/apple && xcodegen generate)
       - name: Run iOS MobileUI XCUITest against CI HTTP fixture (14310)
         run: |
           node acceptance/fixture-gateway.mjs > /tmp/fixture.log 2>&1 &
@@ -128,12 +110,14 @@ jobs:
             -scheme MobileUI \
             -destination "platform=iOS Simulator,id=${SIM_ID}" \
             -resultBundlePath output/ios/MobileUI.xcresult
-      - name: Upload iOS UI acceptance results
+      - name: Upload Apple UI acceptance results
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ui-acceptance-ios
-          path: output/ios
+          name: ui-acceptance-apple
+          path: |
+            output/macos
+            output/ios
           if-no-files-found: warn
 
   android-ui-acceptance:

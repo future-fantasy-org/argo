@@ -109,7 +109,7 @@ jobs:
   build-apple:
     name: Build Apple (macOS arm64 DMG & iOS IPA)
     needs: prepare
-    runs-on: macos-15
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
         with:
@@ -150,7 +150,7 @@ jobs:
       - name: Install XcodeGen and regenerate project
         working-directory: ios
         run: |
-          brew install xcodegen
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
           xcodegen generate
       - name: Build unsigned iOS device IPA
         working-directory: ios
