@@ -431,8 +431,8 @@ public sealed class SuperAgentWorkbenchControl : UserControl
                     : lang.T("执行受阻：未配置模型 API Key / Base URL 或运行时执行失败，请在设置中完成模型配置后重试。", "Execution blocked: model API key / Base URL missing or runtime execution failed. Configure model settings and retry.");
                 var errBox = new Border
                 {
-                    Background = new SolidColorBrush(Windows.UI.Color.FromArgb(24, 220, 38, 38)),
-                    BorderBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(120, 220, 38, 38)),
+                    Background = ArgoPalette.Brush(0xDC2626, 24),
+                    BorderBrush = ArgoPalette.Brush(0xDC2626, 120),
                     BorderThickness = new Thickness(1),
                     CornerRadius = new CornerRadius(10),
                     Padding = new Thickness(12, 10, 12, 10),
