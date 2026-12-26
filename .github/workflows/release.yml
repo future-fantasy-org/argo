@@ -109,7 +109,7 @@ jobs:
   build-apple:
     name: Build Apple (macOS arm64 DMG & iOS IPA)
     needs: prepare
-    runs-on: macos-15
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
         with:
@@ -136,21 +136,21 @@ jobs:
         env:
           TAG: ${{ needs.prepare.outputs.tag }}
         run: |
-          mkdir -p dist/dmg-stage dist/macos
+          mkdir -p dist/dmg-stage dist/apple
           cp -R macos/build/Argo.app dist/dmg-stage/Argo.app
           ln -s /Applications dist/dmg-stage/Applications
           hdiutil create -volname "Argo" \
             -srcfolder dist/dmg-stage \
             -ov -format UDZO \
-            "dist/macos/Argo-${TAG}-macos-arm64.dmg"
-          ls -lh dist/macos/
+            "dist/apple/Argo-${TAG}-macos-arm64.dmg"
+          ls -lh dist/apple/
       - name: Run iOS core tests
         working-directory: ios
         run: swift run ArgoIOSCoreTests
       - name: Install XcodeGen and regenerate project
         working-directory: ios
         run: |
-          brew install xcodegen
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
           xcodegen generate
       - name: Build unsigned iOS device IPA
         working-directory: ios
@@ -172,9 +172,9 @@ jobs:
             MARKETING_VERSION="$NUMERIC_VERSION" \
             CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
             build
-          mkdir -p ../dist/ios Payload
+          mkdir -p ../dist/apple Payload
           cp -R build-device/Build/Products/Release-iphoneos/ArgoIOS.app Payload/ArgoIOS.app
-          zip -qry "../dist/ios/Argo-${TAG}-ios-unsigned.ipa" Payload
+          zip -qry "../dist/apple/Argo-${TAG}-ios-unsigned.ipa" Payload
           rm -rf Payload
       - name: Build iOS Simulator app archive
         working-directory: ios
@@ -194,15 +194,15 @@ jobs:
             MARKETING_VERSION="$NUMERIC_VERSION" \
             CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
             build
-          (cd build-sim/Build/Products/Release-iphonesimulator && zip -qry "../../../../../dist/ios/Argo-${TAG}-ios-simulator.app.zip" ArgoIOS.app)
-          ls -lh ../dist/ios/
+          (cd build-sim/Build/Products/Release-iphonesimulator && zip -qry "../../../../../dist/apple/Argo-${TAG}-ios-simulator.app.zip" ArgoIOS.app)
+          ls -lh ../dist/apple/
       - uses: actions/upload-artifact@v4
         with:
           name: release-apple
           path: |
-            dist/macos/Argo-*-macos-arm64.dmg
-            dist/ios/Argo-*-ios-unsigned.ipa
-            dist/ios/Argo-*-ios-simulator.app.zip
+            dist/apple/Argo-*-macos-arm64.dmg
+            dist/apple/Argo-*-ios-unsigned.ipa
+            dist/apple/Argo-*-ios-simulator.app.zip
           if-no-files-found: error
 
   build-android:
@@ -322,8 +322,11 @@ jobs:
       - name: Generate SHA256SUMS.txt
         working-directory: release-stage
         run: |
+          find . -mindepth 2 -type f -exec mv -t . -- {} +
+          find . -mindepth 1 -type d -empty -delete
+          rm -f SHA256SUMS.txt
           ls -lh
-          sha256sum * > SHA256SUMS.txt
+          find . -maxdepth 1 -type f ! -name 'SHA256SUMS.txt' -printf '%P\n' | sort | xargs sha256sum > SHA256SUMS.txt
           cat SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:

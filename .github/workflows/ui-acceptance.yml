@@ -1,8 +1,6 @@
 name: UI Acceptance
 
 on:
-  pull_request:
-    branches: [main]
   push:
     branches: [main]
   workflow_dispatch:
@@ -59,9 +57,10 @@ jobs:
           path: output/web
           if-no-files-found: warn
 
-  macos-ui-acceptance:
-    name: macOS UI Acceptance (Bundled DSH XCUITest)
-    runs-on: macos-15
+  apple-ui-acceptance:
+    name: Apple UI Acceptance (macOS & iOS XCUITest)
+    runs-on: macos-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -69,6 +68,13 @@ jobs:
           node-version: "24"
           cache: npm
           cache-dependency-path: runtime/package-lock.json
+      - name: Pre-boot iOS Simulator in background
+        id: sim
+        run: |
+          SIM_ID="$(xcrun simctl list devices available iPhone -j | node -e 'const d=JSON.parse(require("fs").readFileSync(0,"utf8")); const all=Object.values(d.devices).flat().filter(x=>x.isAvailable&&x.name.includes("iPhone")); console.log((all.find(x=>x.name.includes("16"))||all[0]).udid)')"
+          echo "id=$SIM_ID" >> "$GITHUB_OUTPUT"
+          echo "Pre-booting iOS Simulator $SIM_ID in background..."
+          xcrun simctl boot "$SIM_ID" >/dev/null 2>&1 || true
       - name: Build production DSH runtime
         working-directory: runtime
         run: |
@@ -79,38 +85,24 @@ jobs:
         run: |
           bash macos/scripts/bundle-app.sh --with-runtime --version 0.2.0 --build-number "${{ github.run_number }}"
           codesign --force --deep --sign - macos/build/Argo.app
-      - name: Generate Acceptance Xcode project and run DesktopUI
+      - name: Install XcodeGen and generate Acceptance Xcode project
         run: |
-          brew install xcodegen
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
           (cd acceptance/apple && xcodegen generate)
+      - name: Run macOS DesktopUI XCUITest
+        run: |
           mkdir -p output/macos .verify-artifacts/ui
           ln -sfn "$PWD/macos/build/Argo.app" .verify-artifacts/ui/Argo.app
           TEST_RUNNER_ARGO_APP_PATH="$PWD/macos/build/Argo.app" xcodebuild test \
             -project acceptance/apple/ArgoAcceptance.xcodeproj \
             -scheme DesktopUI \
             -destination 'platform=macOS' \
+            -test-timeouts-enabled YES \
+            -default-test-execution-time-allowance 180 \
             -resultBundlePath output/macos/DesktopUI.xcresult
-      - name: Upload macOS UI acceptance results
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ui-acceptance-macos
-          path: output/macos
-          if-no-files-found: warn
-
-  ios-ui-acceptance:
-    name: iOS UI Acceptance (Simulator XCUITest)
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "24"
-      - name: Generate Acceptance Xcode project
-        run: |
-          brew install xcodegen
-          (cd acceptance/apple && xcodegen generate)
       - name: Run iOS MobileUI XCUITest against CI HTTP fixture (14310)
+        env:
+          SIM_ID: ${{ steps.sim.outputs.id }}
         run: |
           node acceptance/fixture-gateway.mjs > /tmp/fixture.log 2>&1 &
           FIXTURE_PID=$!
@@ -121,19 +113,23 @@ jobs:
             sleep 1
           done
 
-          SIM_ID="$(xcrun simctl list devices available iPhone -j | node -e 'const d=JSON.parse(require("fs").readFileSync(0,"utf8")); const all=Object.values(d.devices).flat().filter(x=>x.isAvailable&&x.name.includes("iPhone")); console.log((all.find(x=>x.name.includes("16"))||all[0]).udid)')"
+          xcrun simctl bootstatus "$SIM_ID" -b
           mkdir -p output/ios
           xcodebuild test \
             -project acceptance/apple/ArgoAcceptance.xcodeproj \
             -scheme MobileUI \
             -destination "platform=iOS Simulator,id=${SIM_ID}" \
+            -test-timeouts-enabled YES \
+            -default-test-execution-time-allowance 180 \
             -resultBundlePath output/ios/MobileUI.xcresult
-      - name: Upload iOS UI acceptance results
+      - name: Upload Apple UI acceptance results
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ui-acceptance-ios
-          path: output/ios
+          name: ui-acceptance-apple
+          path: |
+            output/macos
+            output/ios
           if-no-files-found: warn
 
   android-ui-acceptance:
