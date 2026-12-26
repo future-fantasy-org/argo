@@ -136,6 +136,44 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  function buildProviderConfig() {
+    return {
+      configured: true,
+      baseUrl: `http://${host}:${port}`,
+      protocol: 'anthropic',
+      model: 'fixture-deterministic',
+      apiKeySet: false,
+      apiKeyMasked: 'ci-fixture-no-key',
+      availableModels: ['fixture-deterministic'],
+      source: 'ci-fixture',
+    };
+  }
+
+  function buildPoolOverview() {
+    const attentionCount = [...tickets.values()].filter((t) => t.stage === 'awaiting_review' || t.stage === 'blocked').length;
+    const completedCount = [...tickets.values()].filter((t) => t.stage === 'ended' && t.outcome === 'completed').length;
+    return {
+      supervisorId: 'supervisor-fixture',
+      maxWorkers: 3,
+      activeCount: 0,
+      queuedCount: 0,
+      attentionCount,
+      idleCapacity: 3,
+      workers: [],
+      starboat: {
+        state: attentionCount > 0 ? 'needs_attention' : 'idle',
+        activeCount: 0,
+        queuedCount: 0,
+        pendingReviewCount: attentionCount,
+        pendingAnswerCount: 0,
+        pendingApprovalCount: 0,
+        blockedCount: 0,
+        attentionCount,
+        completedCount,
+      },
+    };
+  }
+
   if (req.method === 'POST' && p === '/v1/rpc') {
     const body = await readJson(req);
     const id = body.id ?? 1;
@@ -144,15 +182,7 @@ const server = http.createServer(async (req, res) => {
       sendJson(res, 200, {
         jsonrpc: '2.0',
         id,
-        result: {
-          configured: true,
-          baseUrl: `http://${host}:${port}`,
-          protocol: 'anthropic',
-          model: 'ci-test-fixture',
-          apiKeySet: false,
-          apiKeyMasked: 'ci-fixture-no-key',
-          source: 'ci-fixture',
-        },
+        result: buildProviderConfig(),
       });
       return;
     }
@@ -160,15 +190,7 @@ const server = http.createServer(async (req, res) => {
       sendJson(res, 200, {
         jsonrpc: '2.0',
         id,
-        result: {
-          supervisorId: 'supervisor-fixture',
-          maxWorkers: 3,
-          activeCount: 0,
-          queuedCount: 0,
-          attentionCount: [...tickets.values()].filter((t) => t.stage === 'awaiting_review' || t.stage === 'blocked').length,
-          idleCapacity: 3,
-          starboat: { state: 'idle', activeCount: 0, attentionCount: 0, completedCount: 0 },
-        },
+        result: buildPoolOverview(),
       });
       return;
     }
@@ -176,26 +198,13 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  if (req.method === 'GET' && p === '/v1/provider/config') {
-    sendJson(res, 200, {
-      configured: true,
-      baseUrl: 'http://127.0.0.1:14310',
-      protocol: 'ci-test-fixture',
-      model: 'fixture-deterministic',
-      apiKeySet: false,
-      apiKeyMasked: 'ci-fixture-no-key',
-      source: 'ci-fixture',
-    });
+  if (req.method === 'GET' && (p === '/v1/config' || p === '/v1/provider/config')) {
+    sendJson(res, 200, buildProviderConfig());
     return;
   }
 
   if (req.method === 'GET' && p === '/v1/pool/overview') {
-    sendJson(res, 200, {
-      activeCount: 0,
-      maxWorkers: 3,
-      queuedCount: 0,
-      workers: [],
-    });
+    sendJson(res, 200, buildPoolOverview());
     return;
   }
 
