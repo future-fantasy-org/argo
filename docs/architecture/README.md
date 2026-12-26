@@ -8,5 +8,6 @@
 | --- | --- |
 | [五端统一运行时与独立原生 UI 架构设计](five-platform-architecture.md) | 五层全景架构、`futurefantasy` 命名规范、Node/Embedded 双宿主方案、`Argo Protocol`（`argo-rpc`）、胖运行时投影、Apple 双基准端与分阶段演进路线 |
 | [DSH 运行机制与边界](dsh-runtime-and-boundaries.md) | 任务到文件的完整执行链路、单宿主多 Worker 并发池、会话恢复错误码、BYOK 模型配置、文件截断保护与当前实现边界 |
+| [可升级运行时与插件扩展架构设计](upgradeable-runtime-and-plugins.md) | `argo-embedded.js` 两级加载与签名回滚、L1–L4 插件分层支持矩阵、沙箱权限模型与 `runtime.*` / `plugin.*` / `mcp.*` 协议扩展 |
 
 关联工程文档：[`runtime/README.md`](../../runtime/README.md)
