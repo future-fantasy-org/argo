@@ -13,7 +13,7 @@ import {
   translator,
 } from './model'
 import type { Data, Draft, Job, Lang, Task, Work } from './model'
-import { newOrganization, organizations, organizationOf, orgKey } from './organizations'
+import { newCleanOrganization, organizations, organizationOf, orgKey } from './organizations'
 import type { Organization } from './organizations'
 import { ensureSpaces, canEnter, currentSpace, switchArea, wakeAll, wakeAt } from './workspaces'
 import { normalize, advance, makeRun, hasAdmin, displayRun } from './studio'
@@ -108,7 +108,7 @@ const safeGet = (store: StorageName, k: string) => {
   }
 }
 const getData = (org: Organization) => {
-  const dbKey = orgKey(org, 'argo.workspace.1')
+  const dbKey = orgKey(org, 'argo.workspace.clean.1')
   try {
     const v = JSON.parse(localStorage.getItem(dbKey) || 'null')
     if (v?.schema === 1 && Array.isArray(v?.works)) {
@@ -163,12 +163,12 @@ function route() {
   }
 }
 function useController(org: Organization, switchOrganization: (o: Organization, follow?: boolean) => void) {
-  const dbKey = orgKey(org, 'argo.workspace.1')
+  const dbKey = orgKey(org, 'argo.workspace.clean.1')
   const actorKey = orgKey(org, 'argo.identity')
   const spaceKey = orgKey(org, 'argo.space')
   const lockKey = orgKey(org, 'argo.locked')
   const [targetOrg, setTargetOrg] = useState(() => route().organization)
-  const [db, setData] = useState<Data>(() => getData(org) || newOrganization(org))
+  const [db, setData] = useState<Data>(() => getData(org) || newCleanOrganization(org))
   const [temporary, setTemporary] = useState(false)
   const state = useRef(db)
   const [lang, setLang] = useState<Lang>(() => {
@@ -473,7 +473,7 @@ function useController(org: Organization, switchOrganization: (o: Organization, 
     resetPreviews(org.id)
     update((data) => {
       delete data.areas
-      Object.assign(data, newOrganization(org))
+      Object.assign(data, newCleanOrganization(org))
     })
     save('sessionStorage', spaceKey, org.space)
     lock(false)

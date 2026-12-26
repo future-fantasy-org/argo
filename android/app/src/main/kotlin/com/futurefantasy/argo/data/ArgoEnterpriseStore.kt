@@ -172,8 +172,11 @@ private fun defaultAutomations(): List<AutomationTask> = listOf(
     AutomationTask("auto-2", "yuanfan", "qingyu", "合同与排期风险巡检", "每日 09:30", "Tomorrow 09:30", "项目排期表 v5", true),
 )
 
-class ArgoEnterpriseStore {
-    private val _state = MutableStateFlow(ArgoUiState())
+class ArgoEnterpriseStore(seed: Boolean = true) {
+    private val _state = MutableStateFlow(
+        if (seed) ArgoUiState()
+        else ArgoUiState(docs = emptyList(), platforms = emptyList(), automations = emptyList()),
+    )
     val state: StateFlow<ArgoUiState> = _state.asStateFlow()
 
     private fun ArgoUiState.resetSession() = copy(

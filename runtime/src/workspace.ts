@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { AuthorizedDocInput, WorkspaceArtifact } from './types.js';
+import { ARGO_RPC_ERROR_CODES, ArgoRpcDomainError } from './protocol.js';
+import { computeContentEtag } from './kernel/router.js';
 
 function sanitizeSegment(raw: string): string {
   const cleaned = raw.replace(/[^a-zA-Z0-9._\-\u4e00-\u9fff]+/g, '_').replace(/^_+|_+$/g, '');
@@ -136,7 +138,10 @@ export class WorkspaceMaterializer {
     return results;
   }
 
-  readArtifact(workspacePath: string, relPath: string): { path: string; content: string; sizeBytes: number; truncated: boolean } {
+  readArtifact(
+    workspacePath: string,
+    relPath: string
+  ): { path: string; content: string; etag: string; sizeBytes: number; truncated: boolean } {
     const resolved = path.resolve(workspacePath, relPath);
     const canonical = fs.realpathSync(resolved);
     const rel = path.relative(workspacePath, canonical);
@@ -147,12 +152,48 @@ export class WorkspaceMaterializer {
     const maxBytes = 256 * 1024;
     const raw = fs.readFileSync(canonical);
     const truncated = raw.byteLength > maxBytes;
+    const fullText = raw.toString('utf8');
     const content = (truncated ? raw.subarray(0, maxBytes) : raw).toString('utf8');
     return {
       path: rel.split(path.sep).join('/'),
       content,
+      etag: computeContentEtag(fullText),
       sizeBytes: stat.size,
       truncated,
+    };
+  }
+
+  writeArtifactChecked(
+    workspacePath: string,
+    relPath: string,
+    content: string,
+    options?: { expectedEtag?: string; sourceTruncated?: boolean }
+  ): { path: string; content: string; etag: string; sizeBytes: number; truncated: boolean } {
+    if (options?.sourceTruncated === true) {
+      throw new ArgoRpcDomainError(
+        ARGO_RPC_ERROR_CODES.TRUNCATED_WRITE_FORBIDDEN,
+        'Cannot overwrite a file using truncated preview content'
+      );
+    }
+    const resolved = path.resolve(workspacePath, relPath);
+    if (options?.expectedEtag && fs.existsSync(resolved)) {
+      const currentRaw = fs.readFileSync(resolved, 'utf8');
+      const currentEtag = computeContentEtag(currentRaw);
+      if (currentEtag !== options.expectedEtag) {
+        throw new ArgoRpcDomainError(
+          ARGO_RPC_ERROR_CODES.ETAG_MISMATCH,
+          `ETag mismatch for ${relPath}`,
+          { expectedEtag: options.expectedEtag, currentEtag }
+        );
+      }
+    }
+    const saved = this.writeArtifact(workspacePath, relPath, content);
+    return {
+      path: saved.path,
+      content,
+      etag: computeContentEtag(content),
+      sizeBytes: saved.sizeBytes,
+      truncated: false,
     };
   }
 

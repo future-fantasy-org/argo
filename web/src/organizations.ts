@@ -11,6 +11,22 @@ export type Organization = (typeof organizations)[number]
 export const organizationOf = (id?: string | null) => organizations.find((x) => x.id === id)
 export const orgKey = (org: Organization, key: string) => key + (org.id === 'yuanfan' ? '' : '.' + org.id)
 
+export function newCleanOrganization(org: Organization): Data {
+  const area = emptyArea()
+  const studio = newStudio()
+  studio.active = org.space
+  studio.spaces = [
+    {
+      id: org.space,
+      name: org.id === 'yuanfan' ? '青屿项目' : '设计协作',
+      admin: 'lin',
+      members: org.id === 'yuanfan' ? ['lin', 'zhou', 'chen', 'su', 'xu'] : ['lin', 'su', 'zhou'],
+    },
+  ]
+  studio.defaultDisconnected = true
+  return { schema: 1, ...area.data, studio }
+}
+
 export function newOrganization(org: Organization): Data {
   if (org.id === 'yuanfan') {
     const d = initial()

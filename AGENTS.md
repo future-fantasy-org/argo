@@ -12,6 +12,15 @@ Standalone cross-platform **Super Agent** powered by **DeepSeek Harness (DSH)** 
   - Desktop truth: `macos/` (`SwiftUI + AppKit`) → replicate to `windows/` (`WinUI 3`) and desktop `web/` (`React + TS`).
   - Mobile truth: `ios/` (`SwiftUI`) → replicate to `android/` (`Jetpack Compose`) and mobile `web/`.
 - **`futurefantasy` org naming**: NPM `@futurefantasy/argo-*`, Apple `com.futurefantasy.argo.{macos,ios}` (shared non-UI Swift package `ArgoKit`), Android `com.futurefantasy.argo`, Windows `FutureFantasy.Argo`.
+- **Single runtime host + pooled worker nodes**: Each client runs **1** local DSH runtime host containing **1 Super Agent (Supervisor)** + **N isolated worker nodes** (`1..maxWorkers`) with independent sessions and workspaces—never spawn N separate OS/WebView runtime processes per client.
+
+## Clean Code & Modular Structure
+
+- **Strict layer separation**: Keep protocol contracts (`runtime/src/protocol.ts`), domain/kernel logic (`runtime/src/kernel/*`), host adapters (`host-node` / `host-embedded`), and native UI views cleanly separated. Never import `node:*` modules inside shared kernel or `host-embedded` files.
+- **No monolith files**: Decompose by single responsibility (router, config, pool, llmClient, workspace, store, views). Do not keep growing legacy monolithic files (such as `runtime/src/plugin/index.ts`); extract cohesive modules with clear interfaces instead.
+- **Thin native UIs, fat runtime projection**: Compute session stages, `allowedActions`, humanized step labels, and Starboat aggregates once in `runtime/` and bind declaratively in each platform's UI—never duplicate business state machines across 5 languages.
+- **Small, readable, self-documenting units**: Prefer short pure functions, explicit typed error codes over string matching, and focused view subcomponents (matching the desktop/mobile component parity map).
+- **Zero hardcoded secrets**: Never commit, log, or echo plaintext API keys (`apiKey` is stored in host secret storage and exposed only as masked views).
 
 ### Context Pointers (Read When Needed)
 

@@ -29,6 +29,7 @@ import type { Pref } from './studio'
 import { Avatar, Blank, Modal, Toggle, User } from './ui'
 import { SearchBox } from './Panels'
 import { download } from './Execution'
+import { RuntimeSettingsPane } from './RuntimeSettingsPane'
 export function Theme() {
   const { prefs } = useApp()
   useEffect(() => {
@@ -164,6 +165,7 @@ export function Preferences({ start }: { start?: string }) {
   const [reloading, reload] = useState(false)
   const items = [
     ['general', t('通用与语言', 'General'), Globe2],
+    ['runtime', t('DSH 运行时与模型', 'DSH Runtime & Model'), KeyRound],
     ['start', t('启动与快捷键', 'Shortcuts'), Keyboard],
     ['look', t('外观与阅读', 'Appearance'), Palette],
     ['notify', t('通知提醒', 'Notifications'), Bell],
@@ -185,6 +187,7 @@ export function Preferences({ start }: { start?: string }) {
   }
   const keywords: Record<string, string> = {
     general: '语言 地区 企业 空间 english system language workspace organization',
+    runtime: 'dsh runtime model api key base url byok worker pool 模型 密钥 接口 运行时',
     start: '发送 热键 启动 默认 快捷键 enter shortcuts startup',
     look: '深色 浅色 黑暗 模式 紧凑 放大 动画 dark light theme zoom motion',
     notify: '静音 静默 隐藏 消息 sound quiet alert',
@@ -241,6 +244,7 @@ export function Preferences({ start }: { start?: string }) {
         <div className="pref-page">
           {!page && <Blank title={t('没有匹配设置', 'No settings found')} />}
           <h3>{page?.[1]}</h3>
+          {page?.[0] === 'runtime' && <RuntimeSettingsPane t={t} spaceId={space.id} />}
           {page?.[0] === 'general' && (
             <>
               <button className="team-row" onClick={() => show({ type: 'roles' })}>

@@ -1,0 +1,392 @@
+/**
+ * Argo Protocol (`argo-rpc`) v1.0 — Transport-agnostic JSON-RPC 2.0 + monotonic `seq` event stream.
+ *
+ * Shared readable source of truth across all 5 standalone platforms:
+ * - macOS (`SwiftUI + AppKit`, `argo-host-node`)
+ * - Windows (`WinUI 3`, `argo-host-node`)
+ * - Web (`React + TS`, `argo-host-node` self-hosted or `argo-host-embedded` static Worker)
+ * - iOS (`SwiftUI`, `argo-host-embedded` via Headless WKWebView)
+ * - Android (`Jetpack Compose`, `argo-host-embedded` via Headless WebView)
+ *
+ * Zero Node.js imports — safe to bundle directly into browsers, WKWebView, and Android WebView.
+ */
+
+export const ARGO_PROTOCOL_VERSION = '1.0' as const;
+export const ARGO_RUNTIME_PLUGIN_NAME = 'argo-runtime' as const;
+
+export type HostProfile = 'node' | 'embedded';
+
+export type ArgoCapability =
+  | 'fs.workspace'
+  | 'exec.shell.native'
+  | 'exec.shell.virtual'
+  | 'exec.python'
+  | 'web.fetch'
+  | 'subagent'
+  | 'mcp'
+  | 'background.keepalive'
+  | 'worker_pool'
+  | 'byok.config';
+
+export type LlmWireProtocol = 'anthropic' | 'openai';
+
+// ---------------------------------------------------------------------------
+// JSON-RPC 2.0 Envelopes & Error Codes
+// ---------------------------------------------------------------------------
+
+export const ARGO_RPC_ERROR_CODES = {
+  PARSE_ERROR: -32700,
+  INVALID_REQUEST: -32600,
+  METHOD_NOT_FOUND: -32601,
+  INVALID_PARAMS: -32602,
+  INTERNAL_ERROR: -32603,
+  // Argo domain error codes
+  SESSION_BUSY: -32001,
+  CONTEXT_ISOLATION_REQUIRED: -32002,
+  WORKSPACE_MISSING: -32003,
+  ETAG_MISMATCH: -32004,
+  TRUNCATED_WRITE_FORBIDDEN: -32005,
+  WORKER_NOT_FOUND: -32006,
+  POOL_FULL: -32007,
+  CONFIG_INVALID: -32008,
+  MISSING_CREDENTIAL: -32009,
+  NOT_FOUND: -32010,
+} as const;
+
+export type ArgoRpcErrorCode = (typeof ARGO_RPC_ERROR_CODES)[keyof typeof ARGO_RPC_ERROR_CODES];
+
+export interface ArgoRpcRequest<P = Record<string, unknown>> {
+  jsonrpc: '2.0';
+  id: string | number;
+  method: string;
+  params?: P;
+}
+
+export interface ArgoRpcSuccess<R = unknown> {
+  jsonrpc: '2.0';
+  id: string | number;
+  result: R;
+}
+
+export interface ArgoRpcErrorBody {
+  code: number;
+  message: string;
+  data?: Record<string, unknown>;
+}
+
+export interface ArgoRpcError {
+  jsonrpc: '2.0';
+  id: string | number | null;
+  error: ArgoRpcErrorBody;
+}
+
+export type ArgoRpcResponse<R = unknown> = ArgoRpcSuccess<R> | ArgoRpcError;
+
+export type ArgoStreamEventType =
+  | 'status'
+  | 'text_delta'
+  | 'reasoning_delta'
+  | 'step_card'
+  | 'todo_update'
+  | 'artifacts_update'
+  | 'awaiting_answer'
+  | 'approval_request'
+  | 'permission_denied'
+  | 'pool_update'
+  | 'config_update'
+  | 'usage'
+  | 'completed'
+  | 'stopped'
+  | 'uncertain'
+  | 'failed';
+
+export interface ArgoStreamEvent<P = Record<string, unknown>> {
+  seq: number;
+  type: ArgoStreamEventType;
+  timestamp: string;
+  runId?: string;
+  traceId?: string;
+  workerId?: string;
+  argoSessionId?: string;
+  dshSessionId?: string;
+  payload: P;
+}
+
+export interface ArgoRpcEventEnvelope<P = Record<string, unknown>> {
+  jsonrpc: '2.0';
+  method: 'argo.event';
+  params: ArgoStreamEvent<P>;
+}
+
+export class ArgoRpcDomainError extends Error {
+  readonly code: number;
+  readonly data?: Record<string, unknown>;
+
+  constructor(code: number, message: string, data?: Record<string, unknown>) {
+    super(message);
+    this.name = 'ArgoRpcDomainError';
+    this.code = code;
+    this.data = data;
+  }
+}
+
+export function isRpcRequest(value: unknown): value is ArgoRpcRequest {
+  if (!value || typeof value !== 'object') return false;
+  const obj = value as Record<string, unknown>;
+  return (
+    obj.jsonrpc === '2.0' &&
+    typeof obj.method === 'string' &&
+    (typeof obj.id === 'string' || typeof obj.id === 'number')
+  );
+}
+
+export function makeRpcSuccess<R>(id: string | number, result: R): ArgoRpcSuccess<R> {
+  return { jsonrpc: '2.0', id, result };
+}
+
+export function makeRpcError(
+  id: string | number | null,
+  code: number,
+  message: string,
+  data?: Record<string, unknown>
+): ArgoRpcError {
+  return {
+    jsonrpc: '2.0',
+    id,
+    error: data ? { code, message, data } : { code, message },
+  };
+}
+
+export function makeRpcEvent<P>(event: ArgoStreamEvent<P>): ArgoRpcEventEnvelope<P> {
+  return {
+    jsonrpc: '2.0',
+    method: 'argo.event',
+    params: event,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// BYOK Provider Config (`apiKey` + `baseUrl`, dsh web style)
+// ---------------------------------------------------------------------------
+
+export interface ArgoProviderConfigInput {
+  baseUrl: string;
+  /** Optional on update: omit or leave undefined to preserve the previously saved key. */
+  apiKey?: string;
+  /** Optional default model id (e.g. `deepseek-chat`, `deepseek-reasoner`, `gpt-4.1`). */
+  model?: string;
+  /** Optional explicit wire protocol; auto-detected from `baseUrl` when omitted. */
+  protocol?: LlmWireProtocol;
+  /** Optional extra static headers (never logged in plaintext). */
+  headers?: Record<string, string>;
+}
+
+export interface ArgoProviderConfigView {
+  configured: boolean;
+  baseUrl: string;
+  protocol: LlmWireProtocol;
+  model: string;
+  apiKeySet: boolean;
+  apiKeyMasked: string;
+  availableModels: string[];
+  source: 'stored' | 'env' | 'unconfigured';
+  updatedAt: string;
+}
+
+export interface ArgoProviderTestResult {
+  ok: boolean;
+  status?: number;
+  latencyMs: number;
+  resolvedProtocol: LlmWireProtocol;
+  endpoint: string;
+  models: string[];
+  error?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Runtime Handshake & Capabilities
+// ---------------------------------------------------------------------------
+
+export interface RuntimeHandshakeResult {
+  protocolVersion: typeof ARGO_PROTOCOL_VERSION;
+  pluginName: typeof ARGO_RUNTIME_PLUGIN_NAME;
+  dshVersion: string;
+  hostProfile: HostProfile;
+  runtimeMode: 'superagent' | 'readonly';
+  capabilities: ArgoCapability[];
+  provider: ArgoProviderConfigView;
+  pool: PoolSnapshot;
+  latestSeq: number;
+}
+
+// ---------------------------------------------------------------------------
+// Super-Agent Worker Pool Contracts
+// ---------------------------------------------------------------------------
+
+export type PoolWorkerRole = 'supervisor' | 'worker';
+
+export type PoolWorkerStatus =
+  | 'idle'
+  | 'queued'
+  | 'working'
+  | 'awaiting_answer'
+  | 'awaiting_review'
+  | 'blocked'
+  | 'stopped'
+  | 'completed';
+
+export interface PoolWorkerNode {
+  id: string;
+  role: PoolWorkerRole;
+  spaceId: string;
+  actorId: string;
+  ticketId: string;
+  argoSessionId: string;
+  dshSessionId?: string;
+  dshFingerprint?: string;
+  workspacePath?: string;
+  parentWorkerId?: string;
+  title: string;
+  prompt: string;
+  status: PoolWorkerStatus;
+  activeRunId?: string;
+  modelLabel?: string;
+  currentStepLabel?: string;
+  attentionQuestion?: string;
+  errorDetail?: string;
+  artifactCount: number;
+  contextUsed?: number;
+  contextSize?: number;
+  lastHeartbeatAt: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StarboatAggregate {
+  state: 'idle' | 'working' | 'needs_attention' | 'completed';
+  activeCount: number;
+  queuedCount: number;
+  pendingReviewCount: number;
+  pendingAnswerCount: number;
+  pendingApprovalCount: number;
+  blockedCount: number;
+  bannerLabel: { zh: string; en: string };
+}
+
+export interface PoolSnapshot {
+  supervisorId: string;
+  maxWorkers: number;
+  activeCount: number;
+  queuedCount: number;
+  attentionCount: number;
+  idleCapacity: number;
+  workers: PoolWorkerNode[];
+  starboat: StarboatAggregate;
+}
+
+export interface PoolDispatchParams {
+  spaceId: string;
+  actorId: string;
+  title: string;
+  prompt: string;
+  parentWorkerId?: string;
+  model?: string;
+  docs?: Array<{ id: string; name: string; version: number; body: string }>;
+  language?: 'zh' | 'en';
+}
+
+// ---------------------------------------------------------------------------
+// Workspace Contracts (ETag + Truncation Guard)
+// ---------------------------------------------------------------------------
+
+export interface WorkspaceFileEntry {
+  path: string;
+  name: string;
+  sizeBytes: number;
+  ext: string;
+  isOutput: boolean;
+  updatedAt: string;
+}
+
+export interface WorkspaceReadResult {
+  path: string;
+  content: string;
+  etag: string;
+  sizeBytes: number;
+  truncated: boolean;
+}
+
+export interface WorkspaceWriteParams {
+  argoSessionId: string;
+  path: string;
+  content: string;
+  expectedEtag?: string;
+  /** Must be omitted or false; clients cannot overwrite using a truncated preview. */
+  sourceTruncated?: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Protocol Method Map (6 stable domains)
+// ---------------------------------------------------------------------------
+
+export type ArgoRpcMethod =
+  | 'runtime.handshake'
+  | 'runtime.health'
+  | 'runtime.config.get'
+  | 'runtime.config.set'
+  | 'runtime.config.test'
+  | 'pool.overview'
+  | 'pool.list'
+  | 'pool.dispatch'
+  | 'pool.inspect'
+  | 'pool.send'
+  | 'pool.stop'
+  | 'session.list'
+  | 'session.reconcile'
+  | 'session.close'
+  | 'run.start'
+  | 'run.cancel'
+  | 'run.answer'
+  | 'workspace.tree'
+  | 'workspace.read'
+  | 'workspace.write'
+  | 'approval.resolve'
+  | 'identity.profile'
+  | 'identity.audit.list';
+
+// ---------------------------------------------------------------------------
+// Host Adapter Seam (shared by host-node and host-embedded)
+// ---------------------------------------------------------------------------
+
+export interface HostKvAdapter {
+  get(key: string): Promise<string | undefined>;
+  set(key: string, value: string): Promise<void>;
+  delete(key: string): Promise<void>;
+}
+
+export interface HostSecretAdapter {
+  getSecret(key: string): Promise<string | undefined>;
+  setSecret(key: string, value: string): Promise<void>;
+  deleteSecret(key: string): Promise<void>;
+}
+
+export interface HostFsAdapter {
+  exists(absPath: string): Promise<boolean>;
+  mkdir(absPath: string): Promise<void>;
+  readText(absPath: string): Promise<string>;
+  writeText(absPath: string, content: string): Promise<void>;
+  listDir(absPath: string): Promise<Array<{ name: string; isDir: boolean; sizeBytes: number; updatedAt: string }>>;
+}
+
+export type HostFetch = (url: string, init?: RequestInit) => Promise<Response>;
+
+export interface HostAdapter {
+  profile: HostProfile;
+  capabilities: ArgoCapability[];
+  dataDir: string;
+  kv: HostKvAdapter;
+  secrets: HostSecretAdapter;
+  fs: HostFsAdapter;
+  fetch: HostFetch;
+  env?: Record<string, string | undefined>;
+}
