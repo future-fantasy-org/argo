@@ -16,7 +16,8 @@ import { Enterprise } from './Team'
 import { Platforms } from './Platforms'
 import { Automations } from './Automations'
 import { Execution, Panorama } from './Execution'
-import { Home } from './Home'
+import { SuperAgentPanel } from './SuperAgentPanel'
+import { HomeBar } from './Shell'
 import { Messages } from './Chat'
 import { Panels } from './Panels'
 import './base.css'
@@ -177,7 +178,12 @@ function App() {
         ) : page === 'admin' ? (
           <Admin />
         ) : page === 'home' ? (
-          <Home />
+          <main className="home-page" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+            <HomeBar />
+            <div style={{ flex: 1, minHeight: 0, padding: '8px 16px 16px' }}>
+              <SuperAgentPanel />
+            </div>
+          </main>
         ) : page === 'run' ? (
           <Execution key={workId} />
         ) : page === 'panorama' ? (

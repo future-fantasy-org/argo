@@ -303,6 +303,7 @@ export function SuperAgentPanel() {
   const [llmModel, setLlmModel] = useState('deepseek-chat')
   const [byokStatus, setByokStatus] = useState('')
   const [poolSummary, setPoolSummary] = useState('')
+  const [showByok, setShowByok] = useState(false)
   const [showChats, setShowChats] = useState(false)
   const [showCanvas, setShowCanvas] = useState(true)
   const [showInspector, setShowInspector] = useState(false)
@@ -562,7 +563,15 @@ export function SuperAgentPanel() {
                 </div>
               </div>
             </button>
-            <div style={{ display: 'flex', gap: 4 }}>
+            <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+              <button
+                className="btn"
+                style={{ borderRadius: 999, padding: '3px 9px', fontSize: 11 }}
+                onClick={() => setShowByok((v) => !v)}
+                title={t('配置 Base URL 与 API Key', 'Configure Base URL & API Key')}
+              >
+                ⚙ {t('模型', 'BYOK')}
+              </button>
               <select
                 value={policyMode}
                 onChange={(e) => void updateSuperagentPolicy({ acceptMode: e.target.value as AcceptMode }).then(refresh)}
@@ -574,6 +583,46 @@ export function SuperAgentPanel() {
               </select>
             </div>
           </div>
+
+          {showByok && (
+            <div style={{ padding: '10px 14px', borderBottom: '1px solid var(--line)', background: 'var(--soft)', display: 'grid', gap: 6, fontSize: 12 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <strong>{t('模型接入（Base URL + API Key）', 'Model BYOK (Base URL + API Key)')}</strong>
+                <button style={{ border: 'none', background: 'transparent', cursor: 'pointer' }} onClick={() => setShowByok(false)}>×</button>
+              </div>
+              <input placeholder="Base URL" value={llmBaseUrl} onChange={(e) => setLlmBaseUrl(e.target.value)} style={{ padding: '6px 8px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--paper)' }} />
+              <input type="password" placeholder="API Key (sk-...)" value={llmApiKey} onChange={(e) => setLlmApiKey(e.target.value)} style={{ padding: '6px 8px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--paper)' }} />
+              <div style={{ display: 'flex', gap: 6 }}>
+                <input placeholder="Model" value={llmModel} onChange={(e) => setLlmModel(e.target.value)} style={{ flex: 1, padding: '6px 8px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--paper)' }} />
+                <button
+                  className="btn primary"
+                  style={{ fontSize: 11 }}
+                  onClick={() => {
+                    void (async () => {
+                      try {
+                        const saved = await saveProviderConfig({
+                          baseUrl: llmBaseUrl,
+                          ...(llmApiKey.trim() ? { apiKey: llmApiKey.trim() } : {}),
+                          model: llmModel,
+                        })
+                        setLlmApiKey('')
+                        const check = await testProviderConfig()
+                        setByokStatus(check.ok ? `${check.resolvedProtocol} · ${check.latencyMs}ms · ${saved.apiKeyMasked}` : (check.error || 'Failed'))
+                      } catch (err) {
+                        setByokStatus(err instanceof Error ? err.message : String(err))
+                      }
+                    })()
+                  }}
+                >
+                  {t('保存并测试', 'Save & Test')}
+                </button>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: 'var(--muted)' }}>
+                <span>{byokStatus || t('未配置或待测试', 'Not tested yet')}</span>
+                <span>{poolSummary ? `Pool: ${poolSummary}` : ''}</span>
+              </div>
+            </div>
+          )}
 
           {/* Collapsible Chats Drawer Overlay */}
           {showChats && (
