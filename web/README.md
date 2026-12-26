@@ -1,6 +1,6 @@
 # Argo Web
 
-[产品文档](../产品设计/README.md) · [五端能力对照](../产品设计/04-多平台支持矩阵.md) · [DSH 运行机制](../产品设计/05-DSH运行机制与边界.md)
+[文档中心](../docs/README.md) · [项目现状](../docs/STATUS.md) · [五端能力对照](../docs/verification/platform-matrix.md) · [DSH 运行机制](../docs/architecture/dsh-runtime-and-boundaries.md)
 
 **产品以 Mac 工作台为准，直接在对话里使用 Super Agent。** 当前 Web 构建的首页仍是早期本地示例，DSH 组件尚待合入首页。以下步骤仅用于调试现有构建。
 
@@ -32,7 +32,7 @@ npm run dev
 
 ## 默认工作台的本地示例
 
-在[工作台](http://127.0.0.1:5173/#home)点「生成周报」，确认计划后可查看示例引用。平台连接使用本地快照，写回只更改本地副本，自动化仅在页面打开时运行。事项、消息和管理后台等旧流程见[历史功能核对](功能核对.md)。
+在[工作台](http://127.0.0.1:5173/#home)点「生成周报」，确认计划后可查看示例引用。平台连接使用本地快照，写回只更改本地副本，自动化仅在页面打开时运行。当前 Super Agent 的交付标准见[场景验收](../docs/verification/acceptance-scenarios.md)。
 
 [单文件版](../output/Argo-Web.html)可离线体验本地示例。开发服务和单文件版的浏览器数据各自保存，没有跨设备同步。两种打开方式都需要单独启动运行时才能使用 DSH 面板。
 
@@ -45,7 +45,7 @@ npm run dev
 | `npm run check` | TypeScript 静态检查 |
 | `npm run build` | 检查类型并构建站点到 `dist/` |
 | `npm run export:html` | 构建站点并生成单文件版 |
-| `npm test` | 核对历史文档映射、本地状态、权限、调度与文本整理 |
+| `npm test` | 核对本地状态、权限、调度、预览与文本整理 |
 | `npm run test:browser` | 回归消息、返工、验收和归档 |
 | `npm run test:agent` | 回归工作台、资料、模板、审批和协作示例 |
 | `npm run test:layout -- --both-themes` | 检查中英文、不同尺寸和主题下的布局 |

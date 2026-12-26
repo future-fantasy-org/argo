@@ -26,7 +26,7 @@ Users assign goals in a persistent workspace (**Main chat** / parallel **Side ch
 
 ### Target Architecture Highlights
 
-Full design documentation: [`产品设计/07-五端统一运行时与独立原生UI架构设计.md`](./产品设计/07-五端统一运行时与独立原生UI架构设计.md).
+Full design documentation: [`docs/architecture/five-platform-architecture.md`](./docs/architecture/five-platform-architecture.md) · Project status: [`docs/STATUS.md`](./docs/STATUS.md).
 
 - **One DSH Kernel, One Protocol (`Argo Protocol`)**: Uses the pure-JS Cordis kernel from `@deepseek-ai/dsh` wrapped behind the `argo-runtime` plugin (anti-corruption layer) speaking transport-agnostic JSON-RPC 2.0 + typed event streams (`@futurefantasy/argo-protocol`).
 - **Dual Standalone Local Host Profiles**:
@@ -39,16 +39,17 @@ Full design documentation: [`产品设计/07-五端统一运行时与独立原�
 
 | Path | Description | Current Status |
 | --- | --- | --- |
-| [`runtime/`](./runtime/) | `@futurefantasy/argo-runtime` — DSH Cordis plugin, workspace materializer, humanizer, identity & ticket stores | Active DSH HTTP+SSE runtime |
-| [`macos/`](./macos/) | Native macOS client (`SwiftUI` + `AppKit`, menu bar & quick panel) — desktop reference | Connects to local DSH |
-| [`ios/`](./ios/) | Native iOS client (`SwiftUI`, iOS 17+) — mobile reference | Local demo UI + runtime probe |
-| [`android/`](./android/) | Native Android client (`Kotlin` + `Jetpack Compose`, API 26+) | Local demo UI + runtime probe |
-| [`windows/`](./windows/) | Native Windows client (`C#` + `WinUI 3`, .NET 8) | Snapshot demo + DSH workbench |
-| [`web/`](./web/) | `@futurefantasy/argo-web` (`React` 19 + `TypeScript` + `Vite`) | Local demo + DSH workbench |
+| [`runtime/`](./runtime/) | `@futurefantasy/argo-runtime` — DSH Cordis plugin, `argo-rpc` protocol, BYOK config, worker pool, embedded host core | Active runtime + embedded core |
+| [`macos/`](./macos/) | Native macOS client (`SwiftUI` + `AppKit`, menu bar & quick panel) — desktop reference | Embedded Node 24 + DSH verified |
+| [`ios/`](./ios/) | Native iOS client (`SwiftUI`, iOS 17+) — mobile reference | Gateway delivery verified; embedded host pending |
+| [`android/`](./android/) | Native Android client (`Kotlin` + `Jetpack Compose`, API 26+) | Gateway delivery verified; embedded host pending |
+| [`windows/`](./windows/) | Native Windows client (`C#` + `WinUI 3`, .NET 8) | Embedded Node 24 + DSH; UIA verified |
+| [`web/`](./web/) | `@futurefantasy/argo-web` (`React` 19 + `TypeScript` + `Vite`) | Desktop/mobile gateway verified; Worker pending |
+| [`acceptance/`](./acceptance/) | 5-platform UI acceptance scripts, keyless fixture gateway, and verification results | Active E2E suite |
 | [`assets/`](./assets/) | Shared brand assets | Starboat SVG mark |
-| [`产品设计/`](./产品设计/README.md) | Product specs, multi-platform matrix, DSH boundaries, and target architecture (in Chinese) | Source documentation |
+| [`docs/`](./docs/README.md) | Documentation hub (TOC), project status, architecture, product specs, and verification matrix | Source documentation |
 
-> Note: Mobile clients currently run local demo flows while migrating onto the unified `argo-host-embedded` runtime described in Doc 07. See [`产品设计/04-多平台支持矩阵.md`](./产品设计/04-多平台支持矩阵.md) for the exact per-platform status.
+> Note: See [`docs/STATUS.md`](./docs/STATUS.md) and [`docs/verification/platform-matrix.md`](./docs/verification/platform-matrix.md) for the exact per-platform status.
 
 ### Quick Start & Verification
 
@@ -128,7 +129,7 @@ Licensed under the [Apache License, Version 2.0](./LICENSE). See [`NOTICE`](./NO
 
 ### 目标架构亮点
 
-完整架构方案见 [`产品设计/07-五端统一运行时与独立原生UI架构设计.md`](./产品设计/07-五端统一运行时与独立原生UI架构设计.md)。
+完整架构方案见 [`docs/architecture/five-platform-architecture.md`](./docs/architecture/five-platform-architecture.md)，当前进展见 [`docs/STATUS.md`](./docs/STATUS.md)。
 
 - **同一颗 DSH 内核 + 同一套协议（`Argo Protocol`）**：基于 `@deepseek-ai/dsh` 的纯 JS Cordis 内核，通过 `argo-runtime` 防腐层插件对外暴露传输无关的 JSON-RPC 2.0 + 强类型事件流（`@futurefantasy/argo-protocol`）。
 - **双宿主独立部署形态**：
@@ -141,16 +142,17 @@ Licensed under the [Apache License, Version 2.0](./LICENSE). See [`NOTICE`](./NO
 
 | 目录 | 说明 | 当前状态 |
 | --- | --- | --- |
-| [`runtime/`](./runtime/) | `@futurefantasy/argo-runtime` — DSH Cordis 插件、工作区物化、步骤人性化翻译、身份与任务存储 | 可运行的本机 DSH HTTP+SSE 运行时 |
-| [`macos/`](./macos/) | 原生 macOS 客户端（`SwiftUI` + `AppKit`，含菜单栏与快速面板）— 桌面基准端 | 可连接本机 DSH |
-| [`ios/`](./ios/) | 原生 iOS 客户端（`SwiftUI`，iOS 17+）— 移动基准端 | 本地演示界面 + 服务探测 |
-| [`android/`](./android/) | 原生 Android 客户端（`Kotlin` + `Jetpack Compose`，API 26+） | 本地演示界面 + 服务探测 |
-| [`windows/`](./windows/) | 原生 Windows 客户端（`C#` + `WinUI 3`，.NET 8） | 快照演示 + 独立 DSH 对话组件 |
-| [`web/`](./web/) | `@futurefantasy/argo-web`（`React` 19 + `TypeScript` + `Vite`） | 本地演示 + 独立 DSH 对话组件 |
+| [`runtime/`](./runtime/) | `@futurefantasy/argo-runtime` — DSH Cordis 插件、`argo-rpc` 协议、BYOK 配置、Worker 并发池与嵌入式宿主核心 | 可运行 Node 宿主 + 嵌入式核心 |
+| [`macos/`](./macos/) | 原生 macOS 客户端（`SwiftUI` + `AppKit`，含菜单栏与快速面板）— 桌面基准端 | 已内嵌便携 Node 24 + DSH 并实测通过 |
+| [`ios/`](./ios/) | 原生 iOS 客户端（`SwiftUI`，iOS 17+）— 移动基准端 | 网关闭环已通；端内嵌入式宿主待接入 |
+| [`android/`](./android/) | 原生 Android 客户端（`Kotlin` + `Jetpack Compose`，API 26+） | 网关闭环已通；端内嵌入式宿主待接入 |
+| [`windows/`](./windows/) | 原生 Windows 客户端（`C#` + `WinUI 3`，.NET 8） | 已内嵌便携 Node 24 + DSH，UIA 已验证 |
+| [`web/`](./web/) | `@futurefantasy/argo-web`（`React` 19 + `TypeScript` + `Vite`） | 宽/窄屏网关闭环已通；纯前端 Worker 待接入 |
+| [`acceptance/`](./acceptance/) | 五端 UI 自动化验收脚本、无密钥测试夹具与实测记录 | 活跃验收套件 |
 | [`assets/`](./assets/) | 共享品牌资源 | 星舟 SVG 标识 |
-| [`产品设计/`](./产品设计/README.md) | 产品定位、多端对照、DSH 边界、场景验收与五端目标架构文档 | 核心文档真源 |
+| [`docs/`](./docs/README.md) | 文档中心（TOC）、当前项目现状、架构设计、产品规格与多端验收矩阵 | 核心文档真源 |
 
-> 说明：当前移动端仍以本地演示流程为主，正按文档 07 向统一的 `argo-host-embedded` 运行时演进。各端实际进度见 [`产品设计/04-多平台支持矩阵.md`](./产品设计/04-多平台支持矩阵.md)。
+> 说明：各端真实实现进度、端内独立运行时与网关模式的差异见 [`docs/STATUS.md`](./docs/STATUS.md) 与 [`docs/verification/platform-matrix.md`](./docs/verification/platform-matrix.md)。
 
 ### 快速启动与验证
 
