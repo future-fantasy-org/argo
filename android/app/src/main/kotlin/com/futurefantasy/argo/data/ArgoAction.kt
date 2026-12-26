@@ -30,4 +30,8 @@ internal sealed interface ArgoAction {
     data class SwitchUser(val id: String) : ArgoAction
     data class EditEndpoint(val url: String) : ArgoAction
     data object ProbeRuntime : ArgoAction
+    data class SelectRuntimeMode(val mode: RuntimeMode) : ArgoAction
+    /** `apiKey` is blank to keep the stored key; it is written straight to the Keystore-backed secret store. */
+    data class SaveProviderConfig(val baseUrl: String, val model: String, val apiKey: String?) : ArgoAction
+    data object TestProviderConfig : ArgoAction
 }

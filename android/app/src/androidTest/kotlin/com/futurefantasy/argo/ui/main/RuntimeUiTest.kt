@@ -55,10 +55,18 @@ class RuntimeUiTest {
         ui.onNodeWithContentDescription("发送").assertIsNotEnabled()
         capture("home")
 
-        // 2. Configure runtime endpoint (default 10.0.2.2:14310) and verify health probe.
+        // 2. The on-device runtime is the default and boots from the APK with no gateway.
         ui.onNodeWithContentDescription("打开侧栏").performClick()
         ui.onNodeWithText("设置与空间切换").performClick()
-        ui.onNodeWithContentDescription("运行时地址").performTextReplacement(endpoint)
+        ui.waitUntil(30_000) {
+            ui.onAllNodesWithText("端内运行时就绪", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        ui.onNodeWithText("端内运行时就绪", substring = true).performScrollTo().assertIsDisplayed()
+        capture("ondevice")
+
+        // 3. Opt into the remote gateway (default 10.0.2.2:14310) and verify its health probe.
+        ui.onNodeWithText("远程 DSH 网关").performScrollTo().performClick()
+        ui.onNodeWithContentDescription("运行时地址").performScrollTo().performTextReplacement(endpoint)
         ui.onNodeWithText("检测连接").performScrollTo().performClick()
         ui.waitUntil(15_000) {
             ui.onAllNodesWithText("上次连接检测成功").fetchSemanticsNodes().isNotEmpty()

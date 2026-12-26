@@ -326,6 +326,51 @@ export interface WorkspaceWriteParams {
 }
 
 // ---------------------------------------------------------------------------
+// Mobile Delivery Tickets (start → poll → sign-off, shared by every host profile)
+// ---------------------------------------------------------------------------
+
+/** Person stages (Attention): awaiting_answer, awaiting_review, blocked. Automated: queued, working, waiting. Terminal: ended. */
+export type TicketStage =
+  | 'awaiting_answer'
+  | 'awaiting_review'
+  | 'blocked'
+  | 'queued'
+  | 'working'
+  | 'waiting'
+  | 'ended';
+
+export type TicketOutcome = 'completed' | 'stopped_by_person' | 'dropped' | null;
+
+export interface MobileTurnProjection {
+  stage: TicketStage;
+  outcome: TicketOutcome;
+  statusBadge: { zh: string; en: string };
+  boatState: 'Idle' | 'Working' | 'NeedsAttention' | 'Completed';
+  allowedActions: ('open_canvas' | 'sign_off' | 'link_goal')[];
+  signedOff: boolean;
+}
+
+/** Only the current ticket and its first readable deliverable, projected once for the phone UI. */
+export interface MobileDeliveryView extends MobileTurnProjection {
+  id: string;
+  workerId: string;
+  argoSessionId: string;
+  /** True while the ticket is queued or working, i.e. the client should keep polling. */
+  pending: boolean;
+  responseText: string;
+  stepSummary: string[];
+  artifactTitle: string;
+  artifactExt: string;
+  artifactBody: string;
+  artifactPath: string;
+}
+
+export interface TicketParams {
+  ticketId: string;
+  language: 'zh' | 'en';
+}
+
+// ---------------------------------------------------------------------------
 // Protocol Method Map (6 stable domains)
 // ---------------------------------------------------------------------------
 
@@ -341,6 +386,9 @@ export type ArgoRpcMethod =
   | 'pool.inspect'
   | 'pool.send'
   | 'pool.stop'
+  | 'ticket.start'
+  | 'ticket.get'
+  | 'ticket.approve'
   | 'session.list'
   | 'session.reconcile'
   | 'session.close'

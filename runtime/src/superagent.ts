@@ -1,26 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import type { TicketOutcome, TicketStage } from './protocol.js';
 import type { TodoPlanItem, WorkspaceArtifact } from './types.js';
 
+export type { TicketOutcome, TicketStage };
+
 export type AcceptMode = 'auto' | 'observe' | 'off';
-
-/**
- * DeepSeek Super-Agent Ticket stages ordered by "who is it waiting for" (003-execution.md):
- * - Person stages (Attention): awaiting_answer, awaiting_review, blocked
- * - Automated stages: queued, working, waiting
- * - Terminal stage: ended
- */
-export type TicketStage =
-  | 'awaiting_answer'
-  | 'awaiting_review'
-  | 'blocked'
-  | 'queued'
-  | 'working'
-  | 'waiting'
-  | 'ended';
-
-export type TicketOutcome = 'completed' | 'stopped_by_person' | 'dropped' | null;
 
 export interface TicketMandate {
   policyVersion: number;

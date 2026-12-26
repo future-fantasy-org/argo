@@ -38,35 +38,40 @@ internal interface MobileDeliveryTransport {
     suspend fun approve(endpoint: String, ticketId: String, language: AppLanguage): MobileDelivery
 }
 
-internal object HttpMobileDeliveryTransport : MobileDeliveryTransport {
-    private val validTicketId = Regex("^[A-Za-z0-9_-]+$")
+internal val validTicketId = Regex("^[A-Za-z0-9_-]+$")
 
+/** Ticket creation body shared by the remote gateway and the on-device runtime (same protocol fields). */
+internal fun ticketStartPayload(run: AgentRunItem, docs: List<EnterpriseDoc>, language: AppLanguage): JsonObject =
+    JsonObject().apply {
+        addProperty("spaceId", run.spaceId)
+        addProperty("actorId", run.actorId)
+        addProperty("prompt", run.prompt)
+        addProperty("language", language.name.lowercase())
+        add(
+            "docs",
+            JsonArray().apply {
+                docs.forEach { doc ->
+                    add(
+                        JsonObject().apply {
+                            addProperty("id", doc.id)
+                            addProperty("name", doc.name)
+                            addProperty("version", doc.version)
+                            addProperty("body", doc.body)
+                        },
+                    )
+                }
+            },
+        )
+    }
+
+internal object HttpMobileDeliveryTransport : MobileDeliveryTransport {
     override suspend fun start(
         endpoint: String,
         run: AgentRunItem,
         docs: List<EnterpriseDoc>,
         language: AppLanguage,
     ): String = withContext(Dispatchers.IO) {
-        val docsJson = JsonArray().apply {
-            docs.forEach { doc ->
-                add(
-                    JsonObject().apply {
-                        addProperty("id", doc.id)
-                        addProperty("name", doc.name)
-                        addProperty("version", doc.version)
-                        addProperty("body", doc.body)
-                    },
-                )
-            }
-        }
-        val payload = JsonObject().apply {
-            addProperty("spaceId", run.spaceId)
-            addProperty("actorId", run.actorId)
-            addProperty("prompt", run.prompt)
-            addProperty("language", language.name.lowercase())
-            add("docs", docsJson)
-        }
-        val body = requestJson(endpoint, "/v1/superagent/tickets", payload.toString())
+        val body = requestJson(endpoint, "/v1/superagent/tickets", ticketStartPayload(run, docs, language).toString())
         val ticketId = body.getAsJsonObject("ticket")?.get("id")?.asString
             ?: throw IOException("Missing ticket.id in response")
         if (!validTicketId.matches(ticketId)) {

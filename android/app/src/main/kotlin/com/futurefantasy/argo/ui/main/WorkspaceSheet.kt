@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.sp
 import com.futurefantasy.argo.data.ArgoAction
 import com.futurefantasy.argo.data.ArgoUiState
 import com.futurefantasy.argo.data.RuntimeHealth
+import com.futurefantasy.argo.data.RuntimeMode
 import com.futurefantasy.argo.model.AppLanguage
 import com.futurefantasy.argo.ui.theme.MusePalette
 
@@ -151,38 +152,69 @@ private fun <T> ContextPicker(label: String, current: T, choices: List<T>, name:
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun RuntimeSettings(state: ArgoUiState, onAction: (ArgoAction) -> Unit) {
     val language = state.language
-    val focus = LocalFocusManager.current
-    val address = language.t("运行时地址", "Runtime URL")
     VoyageCard {
         VoyageDetail(
             language.t(
-                "连接本机或企业 DSH 运行时执行对话与签收；外部地址请使用 HTTPS。",
-                "Connect to a local or enterprise DSH runtime for execution and sign-off. Use HTTPS for remote hosts.",
+                "选择执行位置：端内运行时在本机执行任务，不依赖任何网关；也可连接本机或企业 DSH 网关。",
+                "Choose where runs execute: the on-device runtime works without any gateway, or connect to a local or enterprise DSH gateway.",
             ),
         )
-        OutlinedTextField(
-            state.runtimeEndpoint,
-            onValueChange = { onAction(ArgoAction.EditEndpoint(it)) },
-            modifier = Modifier.fillMaxWidth().semantics { contentDescription = address },
-            label = { Text(address) },
-            placeholder = { Text("http://10.0.2.2:4310") },
-            singleLine = true,
-            shape = RoundedCornerShape(10.dp),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
-        )
-        Button(
-            onClick = {
-                focus.clearFocus()
-                onAction(ArgoAction.ProbeRuntime)
-            },
-            enabled = state.runtimeEndpoint.isNotBlank() && state.runtimeHealth != RuntimeHealth.Checking,
-            shape = RoundedCornerShape(10.dp),
-        ) { Text(language.t("检测连接", "Probe Health")) }
-        RuntimeNoticeBanner(state.runtimeHealth, language)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            RuntimeModeChip(
+                language.t("端内运行时", "On-device"),
+                state.runtimeMode == RuntimeMode.Embedded,
+            ) { onAction(ArgoAction.SelectRuntimeMode(RuntimeMode.Embedded)) }
+            RuntimeModeChip(
+                language.t("远程 DSH 网关", "Remote gateway"),
+                state.runtimeMode == RuntimeMode.RemoteGateway,
+            ) { onAction(ArgoAction.SelectRuntimeMode(RuntimeMode.RemoteGateway)) }
+        }
+        when (state.runtimeMode) {
+            RuntimeMode.Embedded -> EmbeddedRuntimeSettings(state, onAction)
+            RuntimeMode.RemoteGateway -> RemoteGatewaySettings(state, onAction)
+        }
     }
+}
+
+@Composable
+private fun RuntimeModeChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    FilterChip(selected = selected, onClick = onClick, label = { Text(label) }, shape = RoundedCornerShape(10.dp))
+}
+
+@Composable
+private fun RemoteGatewaySettings(state: ArgoUiState, onAction: (ArgoAction) -> Unit) {
+    val language = state.language
+    val focus = LocalFocusManager.current
+    val address = language.t("运行时地址", "Runtime URL")
+    VoyageDetail(
+        language.t(
+            "连接本机或企业 DSH 运行时执行对话与签收；外部地址请使用 HTTPS。",
+            "Connect to a local or enterprise DSH runtime for execution and sign-off. Use HTTPS for remote hosts.",
+        ),
+    )
+    OutlinedTextField(
+        state.runtimeEndpoint,
+        onValueChange = { onAction(ArgoAction.EditEndpoint(it)) },
+        modifier = Modifier.fillMaxWidth().semantics { contentDescription = address },
+        label = { Text(address) },
+        placeholder = { Text("http://10.0.2.2:4310") },
+        singleLine = true,
+        shape = RoundedCornerShape(10.dp),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+    )
+    Button(
+        onClick = {
+            focus.clearFocus()
+            onAction(ArgoAction.ProbeRuntime)
+        },
+        enabled = state.runtimeEndpoint.isNotBlank() && state.runtimeHealth != RuntimeHealth.Checking,
+        shape = RoundedCornerShape(10.dp),
+    ) { Text(language.t("检测连接", "Probe Health")) }
+    RuntimeNoticeBanner(state.runtimeHealth, language)
 }
 
 @Composable

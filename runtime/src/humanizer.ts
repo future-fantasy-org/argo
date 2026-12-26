@@ -1,5 +1,3 @@
-import path from 'node:path';
-
 export type StepCategory =
   | 'read'
   | 'write'
@@ -37,8 +35,15 @@ function asRecord(val: unknown): Record<string, unknown> | null {
   return val as Record<string, unknown>;
 }
 
+/** Pure POSIX basename — keeps this module free of `node:*` imports for the embedded host. */
+function basename(rawPath: string): string {
+  const trimmed = rawPath.replace(/\/+$/u, '');
+  const slash = trimmed.lastIndexOf('/');
+  return slash === -1 ? trimmed : trimmed.slice(slash + 1);
+}
+
 function extractFriendlyFilename(rawPath: string): string {
-  const base = path.basename(rawPath.trim());
+  const base = basename(rawPath.trim());
   // Strip materialized doc prefix like "doc-schedule-v5-排期表.md" -> "《排期表》v5"
   const docMatch = base.match(/^(?:doc|platform)-[a-zA-Z0-9_-]+-v(\d+)-(.+?)\.md$/);
   if (docMatch) {

@@ -19,7 +19,7 @@
     "build": "tsc -p tsconfig.json",
     "build:embedded": "node ./scripts/build-embedded.mjs",
     "start": "node ./dist/launcher.js",
-    "test": "npm run build && node --test test/*.test.mjs",
+    "test": "npm run build && npm run build:embedded && node --test test/*.test.mjs",
     "test:live": "node ./test/live-integration.mjs"
   },
   "dependencies": {
@@ -27,6 +27,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.15.0",
+    "esbuild": "0.28.2",
     "typescript": "^5.8.3"
   }
 }
