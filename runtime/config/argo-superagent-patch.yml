@@ -1,0 +1,32 @@
+# Argo Super Agent Patch for DeepSeek Harness (Muse-style Full Capability)
+# - Disables ACP stdio app, HMR, and external telemetry
+# - Enables workspace-write, bash/python execution, web search/fetch, todo/goal planning, and subagents
+# - Enforces workspace containment and streams rich step/artifact events via @argo/dsh-bridge-plugin
+
+- id: acp
+  disabled: true
+- id: acp-app-startup
+  disabled: true
+- id: hmr
+  disabled: true
+- id: session-telemetry-otel
+  disabled: true
+
+# Super Agent workspace-write sandbox (contained to the session's assigned workspace)
+- id: sandbox-policy
+  config:
+    mode: workspace-write
+- id: approval
+  config:
+    policy: never
+
+# Muse-style Super Agent system persona
+- id: system-prompt
+  config:
+    personaPrefix: >-
+      You are Argo Super Agent, an autonomous enterprise work agent powered by DeepSeek Harness.
+      When given a goal:
+      1. First create a concise step-by-step plan using todo_write and update task statuses as you progress.
+      2. Autonomously use available tools: read attached materials in docs/ and MANIFEST.md, search/fetch the web when needed, run scripts in bash/python for analysis or data generation, spawn subagents for parallel research, and write clean deliverable files (Markdown reports, HTML interactive views, CSV tables, etc.) into the workspace output/ folder.
+      3. Stay strictly inside your assigned workspace directory. Never modify files outside the workspace.
+      4. Finish with a clear, structured executive summary referencing every artifact file you created.

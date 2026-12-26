@@ -1,0 +1,31 @@
+{
+  "name": "@futurefantasy/argo-runtime",
+  "version": "0.1.0",
+  "description": "Standalone DeepSeek Harness (DSH) runtime for Argo Super Agent",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/future-fantasy-org/argo.git",
+    "directory": "runtime"
+  },
+  "private": true,
+  "type": "module",
+  "main": "./dist/plugin/index.js",
+  "exports": {
+    ".": "./dist/plugin/index.js",
+    "./plugin": "./dist/plugin/index.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node ./dist/launcher.js",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "test:live": "node ./test/live-integration.mjs"
+  },
+  "dependencies": {
+    "@deepseek-ai/dsh": "0.3.0-rc.4"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "typescript": "^5.8.3"
+  }
+}

@@ -1,0 +1,674 @@
+@media (max-width: 1000px) and (min-width: 781px) {
+  :root {
+    --list: 232px;
+    --rail: 66px;
+    --gutter: 16px;
+  }
+  .nav-item {
+    width: 52px;
+  }
+  .nav-main {
+    gap: 5px;
+  }
+  .chat-row {
+    gap: 8px;
+    padding-inline: 9px;
+  }
+  .conversations {
+    padding-inline: 9px;
+  }
+  .chat-filters {
+    padding-inline: 0;
+    gap: 2px;
+  }
+  .tools {
+    gap: 2px;
+  }
+  .room-head .online {
+    display: none;
+  }
+  .chat-item {
+    gap: 9px;
+  }
+  .assistant .message-wrap {
+    width: calc(100% - 46px);
+  }
+  .chat-item.mine .message-wrap {
+    max-width: calc(100% - 50px);
+  }
+  .en .inbox-btn > span:first-of-type {
+    display: none;
+  }
+  .page-head {
+    padding-inline: 22px;
+  }
+}
+@media (min-width: 781px) and (max-width: 890px) {
+  .en .room-title .ai-mark,
+  .room-head .divider {
+    display: none;
+  }
+  .tools {
+    gap: 0;
+  }
+  .title-click h2 {
+    font-size: 16px;
+  }
+  .thread-link {
+    font-size: 11px;
+  }
+  .actions {
+    gap: 6px;
+  }
+  .actions .btn {
+    font-size: 12px;
+    padding: 6px 10px;
+  }
+}
+@media (max-width: 780px) {
+  :root {
+    --rail: 100%;
+    --list: 100%;
+    --gutter: 16px;
+    --header: 60px;
+    --dock: calc(64px + env(safe-area-inset-bottom));
+  }
+  .app {
+    height: 100dvh;
+    flex-direction: column;
+  }
+  .conversations {
+    height: 100%;
+    padding: 0 12px;
+    background: white;
+    flex-shrink: 1;
+  }
+  .conversations.show-chat,
+  .chat-main.show-list {
+    display: none;
+  }
+  .conversations .list-top {
+    padding-inline: 7px;
+  }
+  .chat-filters {
+    gap: 12px;
+  }
+  .chat-list {
+    padding-top: 3px;
+  }
+  .chat-row {
+    gap: 12px;
+    min-height: 70px;
+  }
+  .row-preview {
+    font-size: 13px;
+  }
+  .chat-main {
+    width: 100%;
+    min-height: 0;
+  }
+  .room-head {
+    padding: 0 13px 0 7px;
+    gap: 3px;
+  }
+  .room-title {
+    gap: 7px;
+    flex: 1;
+  }
+  .title-click {
+    gap: 5px;
+  }
+  .title-click h2 {
+    font-size: 17px;
+  }
+  .inbox-btn {
+    padding: 6px 5px;
+    gap: 3px;
+  }
+  .tools {
+    gap: 2px;
+    margin-right: 0;
+  }
+  .tools .icon-btn {
+    width: 31px;
+    height: 33px;
+  }
+  .room-head .divider {
+    display: none;
+  }
+  .inbox-btn > span:first-of-type {
+    display: none;
+  }
+  .room-title .online {
+    font-size: 0;
+    gap: 0;
+  }
+  .date-line {
+    margin: 16px auto;
+    font-size: 11px;
+  }
+  .chat-item {
+    gap: 9px;
+    margin-bottom: 22px;
+  }
+  .chat-item > .avatar {
+    width: 31px !important;
+    height: 31px !important;
+  }
+  .chat-item.mine .message-wrap,
+  .assistant .message-wrap {
+    width: auto;
+    max-width: calc(100% - 40px);
+  }
+  .assistant .message-wrap {
+    width: calc(100% - 40px);
+  }
+  .bubble {
+    font-size: 14px;
+    line-height: 1.65;
+  }
+  .mine .bubble {
+    padding: 10px 12px;
+  }
+  .attachments {
+    gap: 6px;
+    margin-top: 8px;
+  }
+  .file-button.compact {
+    font-size: 11.5px;
+    padding: 5px 7px;
+  }
+  .work-card {
+    border-radius: 12px;
+    margin-top: 11px;
+  }
+  .voyage {
+    min-height: 75px;
+    padding: 10px 13px;
+    background-size: 188px auto;
+  }
+  .voyage h3 {
+    font-size: 15px;
+    gap: 1px;
+    max-width: 72%;
+  }
+  .voyage .eyebrow {
+    font-size: 11px;
+  }
+  .card-rows {
+    padding: 5px 6px;
+  }
+  .card-rows .task-line {
+    gap: 6px;
+    min-height: 40px;
+    padding: 6px;
+  }
+  .task-line strong {
+    font-size: 13px;
+  }
+  .task-line .status {
+    font-size: 11.5px;
+  }
+  .task-line .task-key {
+    font-size: 11px;
+  }
+  .card-foot {
+    gap: 8px;
+    padding: 10px 12px;
+  }
+  .card-foot .track {
+    width: 54px;
+  }
+  .actions {
+    gap: 6px;
+    margin-top: 12px;
+  }
+  .actions .btn {
+    padding: 6px 10px;
+    min-height: 34px;
+  }
+  .actions .thread-link {
+    margin: 0;
+  }
+  .feedback {
+    font-size: 13px;
+    padding-left: 9px;
+    margin-top: 8px;
+  }
+  .composer-wrap {
+    --gutter: 12px;
+    padding-bottom: calc(12px + env(safe-area-inset-bottom));
+    padding-top: 7px;
+  }
+  .composer {
+    gap: 5px;
+    padding: 10px 12px;
+  }
+  .composer textarea {
+    min-height: 32px;
+    line-height: 22px;
+    font-size: 14px;
+  }
+  .composer-bar {
+    gap: 3px;
+  }
+  .panel {
+    --px: 20px;
+  }
+  .panel-body {
+    padding-bottom: calc(30px + env(safe-area-inset-bottom));
+  }
+  .jump-down {
+    bottom: 127px;
+  }
+  .modal,
+  .modal.wide,
+  .modal.small {
+    width: min(100vw - 20px, 552px);
+    max-height: 92dvh;
+    border-radius: 15px;
+  }
+  .dialog-head {
+    padding: 11px 12px 11px 16px;
+  }
+  .dialog-body {
+    padding: 17px 16px;
+  }
+  .dialog-footer {
+    padding: 12px 14px;
+    gap: 7px;
+  }
+  .dialog-footer .btn {
+    font-size: 13px;
+    padding: 7px 11px;
+  }
+  .dialog-footer > .toggle-line {
+    flex-basis: 100%;
+    margin-bottom: 5px;
+    padding: 4px 0;
+  }
+  .dialog-footer .link {
+    font-size: 12px;
+  }
+  .comparison.split,
+  .doc-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .paper {
+    padding: 18px;
+  }
+  .file-heading h2,
+  .doc-heading h2 {
+    font-size: 17px;
+    min-width: 0;
+  }
+  .doc-heading select {
+    font-size: 12px;
+    flex-shrink: 0;
+  }
+  .form-row {
+    gap: 9px;
+  }
+  .form-group {
+    min-width: 0;
+  }
+  .form-group input,
+  .form-group select {
+    min-width: 0;
+    width: 100%;
+  }
+  .draft-actions {
+    gap: 3px;
+  }
+  .draft-actions button {
+    padding: 6px;
+    gap: 4px;
+    font-size: 12px;
+  }
+  .draft-preview,
+  .edit-list .draft-line {
+    padding: 12px;
+  }
+  .workspace {
+    width: 100%;
+    min-height: 0;
+  }
+  .page-head {
+    padding: 12px 16px;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .page-head h1 {
+    font-size: 19px;
+    max-width: 90%;
+  }
+  .head-tools {
+    gap: 6px;
+    max-width: 100%;
+  }
+  .head-tools .btn {
+    font-size: 12px;
+    padding: 7px 10px;
+  }
+  .head-tools .search-bar {
+    min-width: 0;
+    max-width: 195px;
+    height: 34px;
+  }
+  .workspace-scroll {
+    padding: 18px 14px 32px;
+    scrollbar-gutter: auto;
+  }
+  .today-grid {
+    gap: 0;
+  }
+  .today-hero,
+  .work-summary {
+    padding: 20px;
+    background-size: 230px auto;
+  }
+  .today-hero h1 {
+    font-size: 22px;
+  }
+  .today-hero p {
+    max-width: 60%;
+    font-size: 12px;
+  }
+  .work-summary h1 {
+    font-size: 19px;
+  }
+  .work-summary .sub-info {
+    color: #314364;
+    max-width: 61%;
+  }
+  .block-title {
+    margin-top: 20px;
+  }
+  .box .job-row {
+    padding: 14px;
+  }
+  .recent-work,
+  .table-h {
+    grid-template-columns: 1fr auto auto;
+    gap: 9px;
+    padding: 14px;
+  }
+  .recent-work .progress,
+  .table-h span:nth-child(2) {
+    display: none;
+  }
+  .recent-name {
+    gap: 9px;
+  }
+  .flag {
+    width: 32px;
+    height: 32px;
+  }
+  .filters {
+    gap: 9px;
+  }
+  .filters .search-bar {
+    flex: 1;
+  }
+  .filters .search-bar input {
+    width: auto;
+  }
+  .filters .tabs {
+    gap: 3px;
+    flex-basis: 100%;
+  }
+  .filters .tabs button {
+    padding: 8px 11px;
+  }
+  .library-grid,
+  .people-grid {
+    gap: 11px;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  }
+  .library-grid .file-button,
+  .library-table .deliverable {
+    padding: 15px;
+  }
+  .library-table .deliverable {
+    gap: 9px;
+  }
+  .library-table .deliverable > small {
+    display: none;
+  }
+  .member-card {
+    padding: 14px;
+    gap: 13px;
+  }
+  .detail-task {
+    padding: 14px;
+  }
+  .task-title {
+    gap: 7px;
+  }
+  .session-table button {
+    padding: 14px;
+    gap: 10px;
+  }
+  .personal {
+    flex-direction: column;
+  }
+  .personal aside {
+    width: 100%;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    max-height: 158px;
+    overflow: auto;
+  }
+  .personal-main {
+    padding: 15px;
+  }
+}
+@media (max-width: 500px) {
+  .panel {
+    width: 100%;
+  }
+  .messages-inner {
+    justify-content: flex-start;
+  }
+  .quick-actions {
+    right: 0;
+  }
+  .en .card-rows .task-key {
+    display: none;
+  }
+  .en .card-rows .status {
+    font-size: 10.5px;
+  }
+  .en .room-title .online,
+  .en .room-title .ai-mark {
+    display: none;
+  }
+  .en .title-click h2 {
+    font-size: 15px;
+  }
+  .en .draft-actions button {
+    font-size: 11px;
+  }
+}
+@media (max-width: 380px) {
+  .card-rows .task-key,
+  .tools .inbox-btn .count,
+  .actions .btn svg {
+    display: none;
+  }
+  .card-foot .track {
+    width: 36px;
+  }
+  .card-foot {
+    font-size: 11px;
+  }
+  .feedback .avatar {
+    display: none;
+  }
+  .new-action {
+    font-size: 12px;
+    gap: 4px;
+    padding: 6px;
+  }
+  .draft-actions .btn {
+    flex: 1;
+    white-space: normal;
+  }
+  .card-foot {
+    padding-inline: 9px;
+    gap: 6px;
+  }
+}
+@media (max-width: 780px) and (max-height: 840px) {
+  .messages-inner > div:first-child .date-line {
+    display: none;
+  }
+  .messages-inner {
+    padding-top: 15px;
+    justify-content: safe center;
+  }
+  .chat-item {
+    margin-bottom: 15px;
+  }
+  .chat-item > div {
+    gap: 5px;
+  }
+  .bubble {
+    line-height: 1.55;
+  }
+  .feed .mine .bubble {
+    padding: 9px 11px;
+  }
+  .feed .mine .attachments .file-button {
+    padding: 4px 6px;
+    gap: 5px;
+    font-size: 11px;
+  }
+  .feed .attachments {
+    margin-top: 6px;
+    gap: 4px;
+  }
+  .feed .card-rows .task-line {
+    min-height: 36px;
+    padding-block: 4px;
+  }
+  .feed .work-card {
+    margin-top: 8px;
+  }
+  .voyage {
+    min-height: 68px;
+    padding-block: 9px;
+  }
+  .card-foot {
+    padding-block: 7px;
+  }
+  .actions,
+  .feedback {
+    margin-top: 8px;
+  }
+  .feed {
+    padding-bottom: 0;
+  }
+}
+@media (max-width: 380px) {
+  .inbox-btn {
+    position: relative;
+    margin-right: 4px;
+  }
+  .tools .inbox-btn .count {
+    position: absolute;
+    top: 2px;
+    right: -3px;
+    display: flex;
+    font-size: 9px;
+    height: 14px;
+    min-width: 14px;
+    padding: 0 3px;
+  }
+  .feed .attachments .file-button.compact {
+    flex: 1;
+    min-width: 0;
+    justify-content: flex-start;
+  }
+  .feed .mine .attachments .file-button {
+    padding-inline: 4px;
+    gap: 4px;
+    font-size: 10.5px;
+  }
+  .feed .mine .attachments .file-button:first-child {
+    flex: 1.17;
+  }
+}
+@media (max-width: 780px) and (max-height: 700px) {
+  .feed .chat-item {
+    margin-bottom: 12px;
+  }
+  .feed .byline {
+    min-height: 18px;
+  }
+  .messages-inner {
+    padding-top: 10px;
+  }
+  .composer {
+    gap: 2px;
+    padding-block: 7px;
+  }
+  .composer textarea {
+    min-height: 23px;
+  }
+  .chat-item .feedback {
+    line-height: 1.45;
+  }
+  .feed .actions .btn {
+    min-height: 30px;
+  }
+  .composer-wrap {
+    padding-block: 5px;
+  }
+  .voyage {
+    min-height: 60px;
+    background-size: 164px auto;
+  }
+}
+@media (max-width: 1000px) and (min-width: 781px) and (max-height: 740px) {
+  .messages-inner {
+    padding-top: 13px;
+  }
+  .feed .chat-item {
+    margin-bottom: 11px;
+  }
+  .feed .mine .bubble {
+    font-size: 14px;
+  }
+  .feed .mine .attachments {
+    margin-top: 4px;
+  }
+  .composer textarea {
+    min-height: 23px;
+  }
+  .composer-wrap {
+    padding-bottom: 13px;
+  }
+}
+@media (max-width: 780px) and (max-height: 905px) {
+  .en .messages-inner > div:first-child .date-line {
+    display: none;
+  }
+  .en .messages-inner {
+    padding-top: 14px;
+    justify-content: safe center;
+  }
+  .en .chat-item {
+    margin-bottom: 16px;
+  }
+  .en .chat-item .actions {
+    gap: 5px;
+  }
+  .en .actions .btn {
+    padding-inline: 8px;
+    font-size: 12px;
+  }
+  .en .actions .btn svg {
+    display: none;
+  }
+}

@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80" fill="none">
+<defs>
+  <linearGradient id="bg" x1="10" y1="1" x2="64" y2="80" gradientUnits="userSpaceOnUse"><stop stop-color="#82baff"/><stop offset=".48" stop-color="#507aff"/><stop offset="1" stop-color="#4545e6"/></linearGradient>
+  <linearGradient id="pearl" x2=".23" y2="1"><stop stop-color="#fff"/><stop offset=".5" stop-color="#f9fcff"/><stop offset="1" stop-color="#b8daff"/></linearGradient>
+  <linearGradient id="glass" x1="39" y1="29" x2="39" y2="58" gradientUnits="userSpaceOnUse"><stop stop-color="#223674"/><stop offset=".8" stop-color="#101f56"/><stop offset="1" stop-color="#223683"/></linearGradient>
+  <filter id="s" x="-1" y="-1" width="3" height="3"><feGaussianBlur stdDeviation="3"/></filter>
+</defs>
+<rect width="80" height="80" rx="23" fill="url(#bg)"/>
+<path d="M1 33Q42-6 78 21V40Q44 19 1 54Z" fill="#fff" opacity=".08"/>
+<ellipse cx="40" cy="52" rx="27" ry="18" fill="#1939cd" filter="url(#s)"/>
+<path d="M37 24Q38 16 31 15" stroke="#ecfaff" stroke-linecap="round" stroke-width="3.7"/>
+<circle cx="30" cy="14" r="4.1" fill="url(#pearl)"/>
+<rect x="8" y="38" width="10" height="17" rx="5" fill="#9dccff"/>
+<rect x="62" y="38" width="10" height="17" rx="5" fill="#a6d8ff"/>
+<rect x="13.5" y="21" width="53" height="43" rx="18" fill="url(#pearl)" stroke="#eee"/>
+<path d="M21 44.3C21 36.2 26.1 32 33.6 32H46c8 0 13 4.2 13 12.3v1C59 53 53.3 57 46 57H34c-7.7 0-13-4.2-13-11.7z" fill="url(#glass)"/>
+<path d="M25 40q3-9 24-6" stroke="#5e90df" stroke-width="1.7" stroke-linecap="round" opacity=".6"/>
+<g stroke="#65f5ff" stroke-width="5.3" stroke-linecap="round"><path d="M32 42v6"/><path d="M48 42v6"/></g>
+<path d="m62 8 2.2 6.3L70 16.5l-5.8 2L62 25l-2.2-6.5L54 16.5l5.8-2.2Z" fill="white"/>
+</svg>

@@ -1,0 +1,71 @@
+# Internal research, exported artifacts, and local agent configs
+/mira/
+/output/
+/.agents/
+/.verify-artifacts/
+/产品设计/13-Mira对照与事项闭环交接.md
+
+# Environment variables and secrets
+.env
+.env.*
+*.env
+!.env.example
+.windows-test-server.env
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+
+# OS and editor caches
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Node / Web / Runtime
+node_modules/
+/runtime/dist/
+/web/dist/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+*.tsbuildinfo
+
+# Apple (macOS & iOS)
+.build/
+.build-ios/
+.swiftpm/
+DerivedData/
+/macos/build/
+xcuserdata/
+*.xcuserdata
+*.xcscmblueprint
+*.ipa
+*.app
+*.dSYM
+*.dSYM.zip
+
+# Android
+.gradle/
+.kotlin/
+/android/local.properties
+/android/build/
+/android/app/build/
+captures/
+*.apk
+*.aab
+
+# Windows (.NET / WinUI 3)
+[Bb]in/
+[Oo]bj/
+.vs/
+TestResults/
+AppPackages/
+BundleArtifacts/
+*.user
+*.suo

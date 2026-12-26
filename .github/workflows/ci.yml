@@ -1,0 +1,105 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  hygiene:
+    name: Repository Hygiene & DCO
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check for forbidden tracked files
+        run: |
+          forbidden="$(git ls-files | grep -E '(^|/)\.env($|\.)|windows-test-server\.env$|(^|/)local\.properties$|^mira/|^output/|^\.agents/|^\.verify-artifacts/' || true)"
+          if [ -n "$forbidden" ]; then
+            echo "::error::Forbidden files are tracked in git:"
+            echo "$forbidden"
+            exit 1
+          fi
+      - name: Check DCO Signed-off-by on pull request commits
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          missing=0
+          for sha in $(git rev-list "$BASE_SHA..$HEAD_SHA"); do
+            if ! git log -1 --format=%B "$sha" | grep -qE '^Signed-off-by: .+ <.+@.+>$'; then
+              echo "::error::Commit $sha is missing a DCO Signed-off-by trailer. Run 'git commit --amend -s'."
+              missing=1
+            fi
+          done
+          exit "$missing"
+
+  runtime:
+    name: Runtime (Node 24)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: runtime
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: runtime/package-lock.json
+      - run: npm ci
+      - run: npm test
+
+  web:
+    name: Web (React + TS)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: npm run build
+
+  apple:
+    name: Apple Core (macOS & iOS Swift 6)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test macOS core
+        run: |
+          cd macos
+          swift build
+          swift run ArgoCoreTests
+      - name: Build and test iOS core
+        run: |
+          cd ios
+          swift run ArgoIOSCoreTests
+
+  windows-core:
+    name: Windows Core (.NET 8)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Test Argo.Core
+        run: dotnet test windows/tests/Argo.Core.Tests/Argo.Core.Tests.csproj --configuration Release

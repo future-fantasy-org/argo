@@ -1,0 +1,39 @@
+{
+  "name": "@futurefantasy/argo-web",
+  "version": "0.2.0",
+  "description": "Argo Super Agent Web client",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/future-fantasy-org/argo.git",
+    "directory": "web"
+  },
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5173",
+    "check": "tsc --noEmit",
+    "build": "npm run check && vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 4173",
+    "test": "node --experimental-strip-types --test test/*.test.mjs",
+    "export:html": "npm run build && vite build --mode standalone && node scripts/export.mjs",
+    "test:browser": "node test/browser.mjs",
+    "test:agent": "node test/agent.mjs",
+    "test:layout": "node test/visual.mjs",
+    "format": "prettier --write src scripts test index.html vite.config.ts"
+  },
+  "dependencies": {
+    "lucide-react": "0.523.0",
+    "react": "19.2.8",
+    "react-dom": "19.2.8"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.17",
+    "@types/react-dom": "19.2.3",
+    "@vitejs/plugin-react": "5.2.0",
+    "playwright-core": "1.59.1",
+    "prettier": "3.8.1",
+    "typescript": "5.9.3",
+    "vite": "7.3.6"
+  }
+}

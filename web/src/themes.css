@@ -1,0 +1,729 @@
+.preference-grid {
+  display: grid;
+  grid-template-columns: 176px minmax(0, 1fr);
+  gap: 22px;
+  min-height: min(448px, 68vh);
+}
+.preference-grid aside {
+  border-right: 1px solid var(--line);
+  padding-right: 12px;
+}
+.preference-grid .search-bar {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+.preference-nav {
+  margin-top: 12px;
+}
+.preference-nav .menu-line {
+  padding: 10px;
+}
+.preference-nav .menu-line.active {
+  background: var(--accent-bg);
+  color: var(--accent);
+}
+.pref-page {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 15px;
+}
+.pref-page .toggle-line {
+  text-align: left;
+  justify-content: flex-start;
+}
+.pref-page .language-list {
+  display: flex;
+  flex-wrap: wrap;
+}
+.pref-page .language-list button {
+  padding: 8px;
+  font-size: 13px;
+  min-height: 40px;
+  white-space: nowrap;
+  min-width: 88px;
+}
+.pref-page .menu-line {
+  padding: 7px;
+}
+.pref-page .form-group {
+  margin-block: 0;
+}
+.pref-page p {
+  line-height: 1.75;
+  font-size: 13px;
+  color: var(--secondary);
+}
+.pref-page .team-row .work-label {
+  text-align: left;
+}
+.pref-page .team-row {
+  padding-inline: 6px;
+}
+.pref-page .notice {
+  flex-wrap: wrap;
+}
+.lock-screen {
+  width: 100%;
+  height: 100%;
+  background: radial-gradient(ellipse at 55% 25%, var(--accent-bg), var(--surface) 57%);
+  padding: 22px;
+  color: var(--ink);
+}
+.lock-screen > .btn {
+  display: flex;
+  margin-left: auto;
+}
+.login-card {
+  margin: clamp(35px, 13vh, 150px) auto 10px;
+  width: min(420px, 100%);
+  padding: clamp(20px, 4vw, 40px);
+  background: var(--paper);
+  box-shadow: var(--shadow);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.login-card > .logo-type {
+  margin-bottom: 17px;
+}
+.login-card .btn {
+  min-height: 42px;
+}
+.offline-flag {
+  position: absolute;
+  font-size: 12px;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 7px 14px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--paper);
+  box-shadow: var(--shadow);
+  z-index: 12;
+  pointer-events: none;
+}
+.dialog-body > .notice:not(button),
+.dialog-body > .hint,
+.dialog-body > .snapshot,
+.dialog-body > .control-bank,
+.dialog-body > .stack-list,
+.dialog-body > .line-between,
+.dialog-body > .team-row,
+.dialog-body > .toggle-line,
+.dialog-body > .btn,
+.dialog-body > input[type='file'],
+.dialog-body > .dense-list,
+.dialog-body > .link:not(:last-child) {
+  margin-block: 9px;
+}
+.dialog-body > .line-between.wrap {
+  padding-block: 8px;
+}
+.dialog-body > .toggle-line {
+  justify-content: flex-start;
+}
+.dialog-body > .hint {
+  line-height: 1.7;
+}
+.dialog-body > .section > .stack-list {
+  margin-bottom: 12px;
+}
+.dialog-body > h3 + .snapshot {
+  margin-top: 9px;
+}
+.dialog-body > p {
+  line-height: 1.65;
+}
+.dialog-body > input[type='file'] {
+  max-width: 100%;
+}
+.dialog-body .pref-page .language-list {
+  grid-template-columns: repeat(3, 1fr);
+}
+.dialog-body .job-row {
+  width: 100%;
+  gap: 8px;
+}
+.dialog-body .job-row div {
+  display: none;
+}
+.dialog-body .job-row strong {
+  font-size: 14px;
+}
+.dialog-body .job-row > span {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  color: var(--accent);
+  font-size: 12px;
+  margin-left: auto;
+}
+html[data-scale='1.15']
+  :is(
+    .reading p,
+    .paper p,
+    .bubble,
+    .result-article p,
+    .snapshot,
+    .step-extra p,
+    .run-sheet .intention,
+    .source-sheet p,
+    .turn p,
+    .doc-heading h2
+  ) {
+  font-size: 17px;
+  line-height: 1.95;
+}
+html[data-compact='yes'] :is(.home-row, .run-row-item, .menu-line.padded, .chat-row, .recent-session) {
+  min-height: 44px;
+  padding-block: 7px;
+}
+html[data-motion='reduce'] *,
+html[data-motion='reduce'] *:before,
+html[data-motion='reduce'] *:after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+@media (max-width: 650px) {
+  .preference-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+    min-height: 0;
+  }
+  .preference-grid aside {
+    border: 0;
+    padding: 0;
+  }
+  .preference-nav {
+    display: flex;
+    gap: 5px;
+    flex-wrap: wrap;
+  }
+  .preference-nav .menu-line {
+    width: auto;
+    padding: 6px 9px;
+    font-size: 12px;
+    gap: 5px;
+  }
+  .pref-page {
+    gap: 12px;
+  }
+  .pref-page .language-list button {
+    min-width: 74px;
+  }
+  .modal .dialog-footer > .btn {
+    white-space: normal;
+  }
+  .dialog-body .job-row {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+}
+:root[data-theme='night'] {
+  color-scheme: dark;
+  --ink: #e7ecf4;
+  --secondary: #c3cada;
+  --muted: #929fb5;
+  --sub: #a5b2c8;
+  --icon: #b8c6d9;
+  --border: #3b4353;
+  --line: #303747;
+  --paper: #1e2330;
+  --surface: #191e29;
+  --shade: #303848;
+  --soft: #272f40;
+  --sidenav: #171c28;
+  --accent: #7b9bff;
+  --accent-bg: #2a3b68;
+  --accent-dark: #b6c9ff;
+  --good: #5fd6ac;
+  --bad: #ff9195;
+  --warn: #f4b263;
+  color: var(--ink);
+  background: var(--surface);
+}
+[data-theme='night']
+  :is(
+    .page-head,
+    .chat-main,
+    .room-head,
+    .panel,
+    .dialog-head,
+    .dialog-body,
+    .dialog-footer,
+    .modal,
+    .work-table,
+    .detail-task,
+    .library-table,
+    .session-table,
+    .member-card,
+    .box,
+    .personal,
+    .conversations,
+    .btn,
+    .popover,
+    .compose-menu,
+    .composer,
+    .draft-line,
+    .draft-preview,
+    .composer textarea,
+    .member-end,
+    .search-bar,
+    .chat-main textarea,
+    .paper,
+    .reading,
+    .detail-bar,
+    .comparison .reading,
+    .work-card,
+    .chat-row,
+    .dialog-body .form-group input,
+    .form-group textarea,
+    .file-button.compact,
+    .task-board button,
+    .narrow-top,
+    .filters select,
+    select,
+    .source-chip,
+    .agent-side,
+    .preference-nav button
+  ) {
+  background-color: var(--paper);
+  border-color: var(--line);
+  color: var(--ink);
+}
+[data-theme='night']
+  :is(
+    .agent-side,
+    .conversations,
+    .workspace,
+    .run-output,
+    .personal-main,
+    .panel-overlay,
+    .card-foot,
+    .welcome,
+    .app .workspace-scroll
+  ) {
+  background-color: var(--surface);
+}
+[data-theme='night'] .app .home-page .welcome {
+  background-color: transparent;
+}
+[data-theme='night'] .horizon #haze stop {
+  stop-color: #3e5f9f;
+}
+[data-theme='night'] .horizon #shade stop {
+  stop-color: #3c65ae;
+}
+[data-theme='night'] .agent-side .nav-item em.dot {
+  color: #cdd8fb;
+  background-color: #394158;
+}
+[data-theme='night'] .app .run-pill.plan {
+  background: transparent;
+}
+[data-theme='night'] .run-pill.done svg,
+[data-theme='night'] .app .marker.success {
+  background: #123a33;
+}
+[data-theme='night'] .app .marker.waiting {
+  background: #32394a;
+}
+[data-theme='night'] .app .prompts button svg {
+  filter: saturate(0.8) brightness(1.5);
+}
+[data-theme='night']
+  :is(
+    .home-row,
+    .side-rule,
+    .agent-side .side-actions,
+    .dialog-head,
+    .dialog-footer,
+    .chat-main,
+    .task-line,
+    .control-bank input,
+    .card-rows,
+    .room-head,
+    .goal-box,
+    .draft-line,
+    .page-head,
+    .work-card
+  ) {
+  border-color: var(--border);
+}
+[data-theme='night'] .side-rule {
+  background-color: var(--border);
+}
+[data-theme='night']
+  :is(
+    .agent-side .nav-item,
+    .agent-side .nav-item svg,
+    .recent-link,
+    .side-actions .icon-btn,
+    .greeting p,
+    .table-h,
+    .chat-row .row-preview,
+    .bubble,
+    .run-row,
+    .job-row,
+    .hint,
+    .doc-title,
+    .sub-info,
+    .reading p,
+    .work-brief p,
+    .walk,
+    .form-group,
+    .run-row small,
+    .chat-main .message-wrap,
+    .task-line strong,
+    .panel-body,
+    .search-bar input,
+    .paper,
+    .reference,
+    .file-info strong,
+    .row-main,
+    .row-name,
+    .list-top,
+    .feed,
+    .menu-line
+  ) {
+  color: var(--secondary);
+}
+[data-theme='night']
+  :is(
+    .recent-link:hover,
+    .recent-link.selected,
+    .chat-row:hover,
+    .chat-row.selected,
+    .actor:hover,
+    .agent-side .nav-item:hover,
+    .agent-side .nav-item.current,
+    .btn.primary-soft,
+    .pref-page .language-list button[aria-pressed='true'],
+    .menu-line:hover,
+    .icon-btn:hover,
+    .head-tools .chosen,
+    .toggle-line:hover,
+    .tabs button.active,
+    .primary-read,
+    .notice:not(.warn),
+    .chat-item.mine .bubble,
+    .table-h,
+    .saved-banner,
+    .composer .attachment,
+    .detail-bar,
+    .version,
+    .source-chip:hover,
+    .actions .btn:hover,
+    .task-line:hover,
+    .row-preview:hover,
+    .popover button:hover,
+    .compose-menu button:hover,
+    .personal aside,
+    .session-table button:hover,
+    .reference,
+    .btn:hover
+  ) {
+  background-color: var(--accent-bg);
+  color: var(--accent-dark);
+  border-color: var(--border);
+}
+[data-theme='night']
+  :is(
+    .header-find,
+    .mark-group.stack small,
+    .mode-select,
+    .preview-tools .tabs,
+    .reading.former,
+    .search-bar,
+    .section .menu-line:hover,
+    .run-group:hover,
+    .stage-icon.stopped,
+    .tabs button:not(.active),
+    .work-table > button:hover,
+    .job-row:hover,
+    .library-table .deliverable:hover,
+    .draft-ref,
+    .form-row,
+    .quick-actions,
+    .display-setting
+  ) {
+  background-color: var(--soft);
+  color: var(--secondary);
+}
+[data-theme='night']
+  :is(
+    .btn.primary,
+    .goal-send,
+    .create-goal,
+    .send,
+    .split-select,
+    .toggle-line[aria-checked='true'] > span:first-child
+  ) {
+  background: #4168ef;
+  color: #fff;
+  border-color: transparent;
+}
+[data-theme='night']
+  :is(.btn.danger, .notice.warn, .review-request, .status.revise, .run-pill.plan, .callout.warn) {
+  background: #44362b;
+  color: #ffc67f;
+  border-color: #68462a;
+}
+[data-theme='night'] :is(.work-summary, .today-hero, .voyage) {
+  background-color: #263456;
+  background-blend-mode: soft-light;
+  color: var(--ink);
+  box-shadow: none;
+}
+[data-theme='night'] :is(.work-summary, .today-hero, .voyage) :is(h1, h3, p, span, .flex:not(button)) {
+  color: #d7e3ff;
+}
+[data-theme='night'] .goal-box {
+  box-shadow: 0 6px 30px #090e2166;
+}
+[data-theme='night'] .goal-box:focus-within {
+  border-color: var(--accent);
+}
+[data-theme='night'] .horizon {
+  opacity: 0.85;
+}
+[data-theme='night'] .popover,
+[data-theme='night'] .compose-menu {
+  box-shadow: 0 8px 22px #070c21aa;
+}
+[data-theme='night'] .private-note {
+  color: var(--sub);
+}
+[data-theme='night'] .app-mark {
+  background: white;
+  border-radius: 4px;
+}
+[data-theme='night'] .file-skeleton {
+  opacity: 0.85;
+}
+[data-theme='night'] .app .goal-box .mode-select {
+  background: none;
+}
+
+/* Legacy task cards share the workbench palette across states. */
+[data-theme='night']
+  .app
+  :is(
+    .row-head strong,
+    .fields dd,
+    .event.newest,
+    .reading h4,
+    .task-banner h2,
+    .chat-item .bubble,
+    .chat-item .message-wrap,
+    .room-title,
+    .thread-msg,
+    .deliverable .file-info strong,
+    .file-info strong,
+    .other .bubble
+  ) {
+  color: var(--ink);
+}
+[data-theme='night']
+  .app
+  :is(
+    .inbox-btn,
+    .composer-bar .icon-btn,
+    .card-foot b,
+    .row-preview,
+    .event,
+    .n-files,
+    .new-action,
+    .feedback,
+    .bubble blockquote,
+    .chat-filters button,
+    .eyebrow,
+    .former p,
+    .attachments .file-button,
+    .card-foot,
+    .delivery-line
+  ) {
+  color: var(--secondary);
+}
+[data-theme='night']
+  .app
+  :is(
+    .filters .tabs button.active,
+    .chat-filters button.active,
+    .reactions button.active,
+    .team-row.selected,
+    .box .job-row > span,
+    .inbox-btn.chosen,
+    .language-list button[aria-pressed='true'],
+    .ai-mark,
+    .blank > span,
+    .draft-preview h4 > span,
+    .selected .pin,
+    .thread-link:hover
+  ) {
+  background: var(--accent-bg);
+  color: var(--accent-dark);
+  border-color: var(--border);
+}
+[data-theme='night']
+  .app
+  :is(
+    .deliverable,
+    .other .bubble,
+    .jump-down,
+    .file-button.compact,
+    .attachment,
+    .library-grid .file-button,
+    .page-inner > .section .file-button,
+    .reply-target,
+    .emoji-picker,
+    .reactions button,
+    .callout,
+    .add-chat,
+    .plain-input,
+    .exchange > p,
+    .thread-msg.thread-file,
+    .form-group input,
+    .form-group textarea,
+    .quick-actions,
+    .icon-btn:focus-visible
+  ) {
+  background: var(--soft);
+  color: var(--secondary);
+  border-color: var(--border);
+}
+[data-theme='night'] .app :is(.track, .event:not(:last-child):before, .event > i) {
+  background: var(--shade);
+}
+[data-theme='night'] .app :is(.status.approved, .status.completed, .callout.success, .paper tr:first-child) {
+  background: #163d36;
+  color: #81e3c2;
+  border-color: #315b52;
+}
+[data-theme='night'] .app :is(.status.run, .status.review, .status.complete, .work-summary .status) {
+  background: #354971;
+  color: #dbe4ff;
+}
+[data-theme='night'] .app .status.plain {
+  background: transparent;
+}
+[data-theme='night'] .app :is(.work-summary + .tabs, .panel-body > .tabs, .preview-tools > .tabs) button {
+  background: transparent;
+}
+[data-theme='night']
+  .app
+  :is(.work-summary + .tabs, .panel-body > .tabs, .preview-tools > .tabs)
+  button.active {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+[data-theme='night'] .app .task-banner {
+  background: transparent;
+}
+[data-theme='night']
+  .app
+  :is(
+    .event:not(:last-child),
+    .fields,
+    .section,
+    .dialog-body .form-group,
+    .thread-top,
+    .thread-msg,
+    .work-card .card-foot,
+    .task-line,
+    .card-rows,
+    .panel-body .menu-line,
+    .chat-row,
+    .work-table > button,
+    .dialog-body .line-between,
+    .task-dynamic,
+    .dialog-footer,
+    .reading,
+    .detail-bar
+  ) {
+  border-color: var(--line);
+}
+[data-theme='night'] .app .event.newest > i {
+  background: var(--accent);
+}
+[data-theme='night'] .app :is(.work-summary, .today-hero, .voyage) {
+  background-blend-mode: soft-light;
+}
+[data-theme='night'] .app .agent-side .nav-item.current {
+  color: #d9e5ff;
+}
+[data-theme='night'] .app .agent-side .nav-item.current svg {
+  color: var(--accent);
+}
+[data-theme='night'] .app .gap-fill {
+  background: transparent;
+}
+[data-theme='night'] .app .run-glyph {
+  background: #25375b;
+  color: #94b4ff;
+}
+[data-theme='night'] .app .run-glyph.color-0 {
+  background: #143d35;
+  color: #6fdbb7;
+}
+[data-theme='night'] .app .run-glyph.color-1,
+[data-theme='night'] .app .run-glyph.color-4 {
+  background: #352c53;
+  color: #b491ff;
+}
+[data-theme='night'] .app .run-glyph.color-2 {
+  background: #133c44;
+  color: #51ddd7;
+}
+[data-theme='night'] .app .run-glyph.color-3 {
+  background: #46332a;
+  color: #f7b16e;
+}
+.search-results .found {
+  background: var(--accent-bg);
+  box-shadow: inset 3px 0 var(--accent);
+  border-radius: 6px;
+}
+.search-results .menu-line {
+  overflow-wrap: anywhere;
+}
+.hit-group {
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  margin-bottom: 7px;
+}
+.hit-group summary {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  cursor: pointer;
+  font-weight: 550;
+  padding-block: 4px;
+}
+.hit-group summary::before {
+  content: '›';
+  font-size: 17px;
+  color: var(--muted);
+}
+.hit-group[open] summary::before {
+  transform: rotate(90deg);
+}
+.hit-group summary .version {
+  margin-left: auto;
+}
+.hit-group > .link {
+  margin-block: 6px;
+}
+.hit-group .menu-line small {
+  white-space: nowrap;
+  margin-left: auto;
+}

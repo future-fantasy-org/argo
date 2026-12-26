@@ -1,0 +1,30 @@
+name: Feature Request / 功能建议
+description: Propose a new feature or architectural improvement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Statement / 背景与问题
+      description: What problem does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution / 建议方案
+      description: Describe the expected UX or runtime behavior across affected platforms.
+    validations:
+      required: true
+  - type: checkboxes
+    id: platforms
+    attributes:
+      label: Affected Platforms / 涉及平台
+      options:
+        - label: runtime (DSH)
+        - label: macOS
+        - label: iOS
+        - label: Android
+        - label: Windows
+        - label: Web
