@@ -14,6 +14,39 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: Detect Changed Areas
+    runs-on: ubuntu-latest
+    outputs:
+      apple: ${{ steps.filter.outputs.apple }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: filter
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_AFTER: ${{ github.sha }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            CHANGED="$(git diff --name-only "$PR_BASE" "$PR_HEAD")"
+          elif [ -z "$PUSH_BEFORE" ] || [ "$PUSH_BEFORE" = "0000000000000000000000000000000000000000" ]; then
+            echo "apple=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          else
+            CHANGED="$(git diff --name-only "$PUSH_BEFORE" "$PUSH_AFTER")"
+          fi
+
+          if printf '%s\n' "$CHANGED" | grep -qE '^(macos/|ios/|\.github/workflows/ci\.yml$)'; then
+            echo "apple=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "apple=false" >> "$GITHUB_OUTPUT"
+          fi
+
   hygiene:
     name: Repository Hygiene & DCO
     runs-on: ubuntu-latest
@@ -80,9 +113,19 @@ jobs:
 
   apple:
     name: Apple Core (macOS & iOS Swift 6)
-    runs-on: macos-15
+    needs: changes
+    if: needs.changes.outputs.apple == 'true'
+    runs-on: macos-14
     steps:
       - uses: actions/checkout@v4
+      - name: Select Xcode with Swift 6 support
+        run: |
+          LATEST_XCODE="$(ls -d /Applications/Xcode_16*.app /Applications/Xcode_26*.app /Applications/Xcode.app 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [ -n "$LATEST_XCODE" ]; then
+            sudo xcode-select -s "$LATEST_XCODE/Contents/Developer"
+          fi
+          xcodebuild -version
+          swift --version
       - name: Build and test macOS core
         run: |
           cd macos
