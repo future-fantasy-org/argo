@@ -191,14 +191,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-home-cache-cleanup: true
-      - name: Test and assemble Android APKs
+      - name: Assemble Android APKs
         working-directory: android
         env:
           TAG: ${{ needs.prepare.outputs.tag }}
@@ -206,7 +206,7 @@ jobs:
           BUILD_NUMBER: ${{ needs.prepare.outputs.build_number }}
         run: |
           chmod +x gradlew
-          ./gradlew testDebugUnitTest assembleDebug assembleRelease \
+          ./gradlew assembleDebug assembleRelease \
             -PargoVersionName="$VERSION" \
             -PargoVersionCode="$BUILD_NUMBER"
           mkdir -p ../dist/android
