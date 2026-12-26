@@ -90,7 +90,7 @@ internal fun WorkbenchScreen(
             verticalArrangement = Arrangement.spacedBy(22.dp),
         ) {
             if (runs.isEmpty()) {
-                item(key = "welcome") { Welcome(state, { onAction(ArgoAction.CompareDocuments) }, openVoyage) }
+                item(key = "welcome") { Welcome(state, openVoyage) }
             }
             items(runs, key = { it.id }) { run ->
                 TurnCard(
@@ -157,7 +157,7 @@ private fun StarboatCapsule(state: ArgoUiState, onClick: () -> Unit) {
 }
 
 @Composable
-private fun Welcome(state: ArgoUiState, onCompare: () -> Unit, openVoyage: (VoyageTab) -> Unit) {
+private fun Welcome(state: ArgoUiState, openVoyage: (VoyageTab) -> Unit) {
     val lang = state.language
     val greeting = when (LocalTime.now().hour) {
         in 0..5 -> lang.t("夜深了", "Good evening")
@@ -165,13 +165,14 @@ private fun Welcome(state: ArgoUiState, onCompare: () -> Unit, openVoyage: (Voya
         in 12..17 -> lang.t("下午好", "Good afternoon")
         else -> lang.t("晚上好", "Good evening")
     }
+    val heading = if (state.currentUser.name == "我") greeting else "$greeting，${state.currentUser.name}"
     Column(
         Modifier.fillMaxWidth().padding(top = 86.dp, bottom = 40.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(22.dp),
     ) {
         StarboatMark(state.boatState, 74.dp)
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("$greeting，${state.currentUser.name}", fontWeight = FontWeight.SemiBold, fontSize = 24.sp, color = MusePalette.ink)
+            Text(heading, fontWeight = FontWeight.SemiBold, fontSize = 24.sp, color = MusePalette.ink)
             Text(
                 lang.t("直接说出目标，Argo 会基于授权资料推进并产出可审阅文稿", "Share a goal — Argo works from authorized sources and delivers reviewable outputs"),
                 Modifier.padding(horizontal = 34.dp), textAlign = TextAlign.Center, fontSize = 14.sp, lineHeight = 18.sp, color = MusePalette.secondary,
@@ -186,10 +187,6 @@ private fun Welcome(state: ArgoUiState, onCompare: () -> Unit, openVoyage: (Voya
             Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            if (state.canCompare) {
-                Starter(Glyph.Compare, lang.t("核对青屿合同与排期表差异", "Compare contract & schedule"),
-                    lang.t("引用当前空间已授权文档", "Uses authorized workspace docs"), onCompare)
-            }
             Starter(Glyph.Target, lang.t("查看与管理空间目标（Goals）", "Open workspace Goals"),
                 lang.t("直接关联运行与授权资料，无需先建事项", "Link runs & docs directly")) { openVoyage(VoyageTab.Goals) }
             Starter(Glyph.Sparkles, lang.t("查看有来源的企业建议（Ideas）", "Review sourced Ideas"),

@@ -547,7 +547,7 @@ struct AutomationsView: View {
                                         .font(.system(size: 22, weight: .bold))
                                         .foregroundStyle(ArgoPalette.ink)
                                     ArgoStatusBadge(
-                                        text: lang.t("本地演示计划（非后台常驻调度）", "Local preview schedule"),
+                                        text: lang.t("本地计划（非后台常驻调度）", "Local preview schedule"),
                                         color: ArgoPalette.warn,
                                         systemImage: "info.circle"
                                     )
@@ -701,7 +701,7 @@ struct PlatformsView: View {
                         Text(lang.t("平台连接", "Platform connections"))
                             .font(.system(size: 22, weight: .bold))
                             .foregroundStyle(ArgoPalette.ink)
-                        Text(lang.t("默认仅授权本地只读演示快照；断开平台会自动暂停关联定时计划。", "Read-only local snapshots by default; disconnecting pauses dependent automations."))
+                        Text(lang.t("默认仅授权本地只读快照；断开平台会自动暂停关联定时计划。", "Read-only local snapshots by default; disconnecting pauses dependent automations."))
                             .font(.system(size: 13))
                             .foregroundStyle(ArgoPalette.muted)
                     }
@@ -804,7 +804,7 @@ struct AdminView: View {
                 Text(lang.t("仅企业管理员可访问管理后台", "Enterprise admin access required"))
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(ArgoPalette.ink)
-                Text(lang.t("当前身份「\(store.currentUser.name)」为普通成员。可在左下角切换至管理员身份（如林澄）查看。", "Switch to an admin persona (e.g. Lin) to inspect governance controls."))
+                Text(lang.t("当前身份「\(store.currentUser.name)」为普通成员。可在左下角切换至管理员身份查看。", "Switch to an admin persona to inspect governance controls."))
                     .font(.system(size: 13))
                     .foregroundStyle(ArgoPalette.muted)
             }

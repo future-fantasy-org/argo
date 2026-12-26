@@ -37,6 +37,7 @@ public struct ArgoMobileRootView: View {
     @State private var showDocPicker = false
     @State private var attachedDocIds: Set<String> = []
     @State private var composerText = ""
+    @FocusState private var composing: Bool
     @State private var expandedStepRunIds: Set<String> = []
     @State private var newSideChatMode = false
 
@@ -57,7 +58,9 @@ public struct ArgoMobileRootView: View {
         else if hour < 12 { prefix = store.language.t("早上好", "Good morning") }
         else if hour < 18 { prefix = store.language.t("下午好", "Good afternoon") }
         else { prefix = store.language.t("晚上好", "Good evening") }
-        return "\(prefix)，\(store.currentUser.name)"
+        let name = store.currentUser.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if name.isEmpty || name == "我" { return prefix }
+        return "\(prefix)，\(name)"
     }
 
     public var body: some View {
@@ -134,9 +137,9 @@ public struct ArgoMobileRootView: View {
 
     private var currentBoatState: ArgoStarboatState {
         guard let last = displayedRuns.last else { return .idle }
-        if last.stage == "working" { return .working }
-        if last.stage == "awaiting_review" || last.stage == "blocked" { return .needsAttention }
-        if last.stage == "ended" { return .completed }
+        if last.boatState == "Working" { return .working }
+        if last.boatState == "NeedsAttention" { return .needsAttention }
+        if last.boatState == "Completed" { return .completed }
         return .idle
     }
 
@@ -278,20 +281,6 @@ public struct ArgoMobileRootView: View {
             // Clean Muse-style Starter Pills
             VStack(spacing: 10) {
                 starterPill(
-                    icon: "doc.text.magnifyingglass",
-                    title: store.language.t("核对青屿合同与排期表差异", "Compare contract & schedule"),
-                    subtitle: store.language.t("引用当前空间已授权文档", "Uses authorized workspace docs")
-                ) {
-                    let docIds = store.authorizedDocs.map(\.id)
-                    store.createAgentRun(
-                        prompt: "核对当前空间已授权合同与排期表中的交付日期差异，并整理书面确认清单。",
-                        docIds: docIds,
-                        asSideChat: newSideChatMode
-                    )
-                    newSideChatMode = false
-                }
-
-                starterPill(
                     icon: "target",
                     title: store.language.t("查看与管理空间目标（Goals）", "Open workspace Goals"),
                     subtitle: store.language.t("直接关联运行与授权资料，无需先建事项", "Link runs & docs directly")
@@ -428,7 +417,7 @@ public struct ArgoMobileRootView: View {
 
             // 3. Clean Editorial Assistant Response + Muse Document Deliverable Card
             VStack(alignment: .leading, spacing: 12) {
-                Text(run.responseText)
+                renderedMarkdownText(run.responseText)
                     .font(.system(size: 15))
                     .foregroundStyle(MusePalette.ink)
                     .lineSpacing(4)
@@ -470,7 +459,7 @@ public struct ArgoMobileRootView: View {
 
                 // 4. Stacked Subtle Action Pills
                 HStack(spacing: 8) {
-                    if run.stage == "awaiting_review" {
+                    if run.allowedActions.contains("sign_off") {
                         Button {
                             store.approveRun(id: run.id)
                         } label: {
@@ -484,12 +473,14 @@ public struct ArgoMobileRootView: View {
                                 .clipShape(Capsule())
                         }
                         .buttonStyle(.plain)
-                    } else if run.stage == "ended" {
+                        .accessibilityIdentifier("chat.signOff")
+                    } else if run.signedOff {
                         Label(store.language.t("已签收", "Approved"), systemImage: "checkmark.seal.fill")
                             .font(.system(size: 11.5, weight: .medium))
                             .foregroundStyle(MusePalette.good)
                     }
 
+                    if run.allowedActions.contains("link_goal") {
                     Button {
                         chartInitialPrimary = 1
                         chartInitialSub = 0
@@ -504,6 +495,7 @@ public struct ArgoMobileRootView: View {
                             .clipShape(Capsule())
                     }
                     .buttonStyle(.plain)
+                    }
                 }
             }
         }
@@ -562,6 +554,8 @@ public struct ArgoMobileRootView: View {
                     text: $composerText,
                     axis: .vertical
                 )
+                .focused($composing)
+                .accessibilityIdentifier("chat.input")
                 .lineLimit(1...4)
                 .font(.system(size: 15))
                 .foregroundStyle(MusePalette.ink)
@@ -576,6 +570,7 @@ public struct ArgoMobileRootView: View {
                         docIds: Array(attachedDocIds),
                         asSideChat: newSideChatMode || store.activeSideChatId != nil
                     )
+                    composing = false
                     composerText = ""
                     attachedDocIds.removeAll()
                     newSideChatMode = false
@@ -588,6 +583,8 @@ public struct ArgoMobileRootView: View {
                         .clipShape(Circle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(store.language.t("发送", "Send"))
+                .accessibilityIdentifier("chat.send")
                 .disabled(!canSend)
             }
             .padding(.horizontal, 10)
@@ -786,6 +783,16 @@ private struct MuseSidebarDrawer: View {
 
 // MARK: - Artifact Reader Sheet & Authorized Docs Attachment Sheet
 
+private func renderedMarkdownText(_ raw: String) -> Text {
+    if let attributed = try? AttributedString(
+        markdown: raw,
+        options: AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+    ) {
+        return Text(attributed)
+    }
+    return Text(raw)
+}
+
 private struct ArtifactPreviewSheet: View {
     let run: AgentRunItem
     let language: AppLanguage
@@ -795,11 +802,12 @@ private struct ArtifactPreviewSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    Text(run.artifactBody ?? run.responseText)
+                    renderedMarkdownText(run.artifactBody ?? run.responseText)
                         .font(.system(size: 15))
                         .foregroundStyle(MusePalette.ink)
                         .lineSpacing(5)
                         .textSelection(.enabled)
+                        .accessibilityIdentifier("artifact.preview.body")
                 }
                 .padding(20)
             }
@@ -809,6 +817,7 @@ private struct ArtifactPreviewSheet: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(language.t("完成", "Done")) { dismiss() }
+                        .accessibilityIdentifier("sheet.done")
                 }
             }
         }
@@ -893,7 +902,7 @@ private struct NauticalChartSheet: View {
                                     .frame(width: 7, height: 7)
                                 Text(store.runtimeConnected
                                      ? store.language.t("DSH 运行时已连接", "DSH Connected")
-                                     : store.language.t("本地演示模式 · \(store.activeOrg.name)/\(store.activeSpace.name)", "Local Demo · \(store.activeSpace.name)"))
+                                     : store.language.t("DSH 未连接 · \(store.activeOrg.name)/\(store.activeSpace.name)", "DSH offline · \(store.activeSpace.name)"))
                                     .font(.system(size: 11.5))
                                     .foregroundStyle(MusePalette.secondary)
                             }
@@ -1261,7 +1270,7 @@ private struct PlatformsSheetView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section(store.language.t("本地只读演示快照（未连接真实外部服务）", "Local Read-Only Demo Snapshots")) {
+                Section(store.language.t("平台连接", "Platforms")) {
                     ForEach(store.scopedPlatforms) { p in
                         HStack {
                             VStack(alignment: .leading) {
@@ -1295,12 +1304,13 @@ private struct SettingsSheetView: View {
                     Picker(store.language.t("空间", "Space"), selection: Binding(get: { store.activeSpaceId }, set: { store.switchSpace($0) })) {
                         ForEach(store.orgSpaces) { sp in Text(sp.name).tag(sp.id) }
                     }
-                    Picker(store.language.t("演示身份", "User"), selection: Binding(get: { store.currentUserId }, set: { store.switchUser($0) })) {
+                    Picker(store.language.t("身份", "User"), selection: Binding(get: { store.currentUserId }, set: { store.switchUser($0) })) {
                         ForEach(store.people) { p in Text(p.name).tag(p.id) }
                     }
                 }
                 Section(store.language.t("DSH 运行时连接", "DSH Runtime")) {
                     TextField("http://127.0.0.1:4310", text: $store.runtimeEndpoint)
+                        .accessibilityIdentifier("runtime.address")
                     Button(store.language.t("检测连接", "Probe Health")) { Task { await store.probeRuntime() } }
                     if !store.poolSummary.isEmpty {
                         LabeledContent(store.language.t("Worker 节点池", "Worker Pool"), value: store.poolSummary)
@@ -1325,7 +1335,12 @@ private struct SettingsSheetView: View {
                 }
             }
             .navigationTitle(store.language.t("设置与空间切换", "Settings"))
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button(store.language.t("完成", "Done")) { dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(store.language.t("完成", "Done")) { dismiss() }
+                        .accessibilityIdentifier("sheet.done")
+                }
+            }
         }
     }
 }

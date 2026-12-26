@@ -102,8 +102,8 @@ private fun VoyageRoute(state: ArgoUiState) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     Spacer(Modifier.size(7.dp).background(if (state.runtimeConnected) MusePalette.good else amberDock, CircleShape))
                     VoyageDetail(
-                        if (state.runtimeConnected) language.t("本地演示模式 · DSH 上次检测成功", "Local demo · Last DSH check succeeded")
-                        else language.t("本地演示模式 · ${state.activeOrg.name}/${state.activeSpace.name}", "Local Demo · ${state.activeSpace.name}"),
+                        if (state.runtimeConnected) language.t("DSH 运行时已连接", "DSH runtime connected")
+                        else language.t("本地空间 · ${state.activeOrg.name}/${state.activeSpace.name}", "Local · ${state.activeSpace.name}"),
                     )
                 }
             }

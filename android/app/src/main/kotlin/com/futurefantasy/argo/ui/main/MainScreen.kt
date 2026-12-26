@@ -10,6 +10,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -34,7 +35,7 @@ fun MainScreen(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun MobileShell(state: ArgoUiState, onAction: (ArgoAction) -> Unit, modifier: Modifier) {
+internal fun MobileShell(state: ArgoUiState, onAction: (ArgoAction) -> Unit, modifier: Modifier = Modifier) {
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
@@ -121,7 +122,7 @@ internal fun ArgoSheet(
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     TextButton(
-                        modifier = Modifier.align(Alignment.CenterEnd).padding(end = 6.dp),
+                        modifier = Modifier.align(Alignment.CenterEnd).padding(end = 6.dp).testTag("sheet.done"),
                         onClick = { scope.launch { sheet.hide(); if (!sheet.isVisible) onDismiss() } },
                     ) { Text(LocalLanguage.current.t("完成", "Done")) }
                 }

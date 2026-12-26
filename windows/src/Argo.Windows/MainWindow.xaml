@@ -160,7 +160,7 @@
                 <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
                     <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                         <Ellipse Width="6.5" Height="6.5" Fill="#16A47C"/>
-                        <TextBlock x:Name="PreviewModeText" Text="本地演示" FontSize="12" Foreground="#8A94A6"/>
+                        <TextBlock x:Name="PreviewModeText" Text="本地" FontSize="12" Foreground="#8A94A6"/>
                     </StackPanel>
 
                     <Button x:Name="SearchPillBtn" Click="OnSearchClick"

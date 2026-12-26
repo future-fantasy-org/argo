@@ -32,17 +32,17 @@ public sealed class TodayPage : Page
     private static readonly TemplateChip[] Templates =
     [
         new("weekly", "生成周报", "Weekly report", "chart-column", "accent",
-            "汇总本周青屿项目进展与合同风险，整理一份包含风险和后续行动的周报。",
-            "Summarize this week's Qingyu project progress, risks, and next steps."),
+            "汇总本周当前项目进展与合同风险，整理一份包含风险和后续行动的周报。",
+            "Summarize this week's project project progress, risks, and next steps."),
         new("meeting", "准备会议", "Prep meeting", "calendar", "purple",
             "根据排期表和沟通纪要，准备周五项目评审例会的议程与待确认项。",
             "Prepare Friday's review meeting agenda and open items from the schedule and notes."),
         new("email", "起草邮件", "Draft email", "mail", "good",
-            "基于青屿项目延期说明，起草一封给客户的正式沟通邮件草稿。",
-            "Draft a formal customer update email based on the Qingyu schedule notice."),
+            "基于当前项目延期说明，起草一封给客户的正式沟通邮件草稿。",
+            "Draft a formal customer update email based on the project schedule notice."),
         new("track", "跟进项目", "Follow up", "list-todo", "warn",
-            "梳理当前青屿项目所有待确认与待验收事项，列出负责人与截止时间。",
-            "List all pending approvals and follow-up items for the Qingyu project.")
+            "梳理当前当前项目所有待确认与待验收事项，列出负责人与截止时间。",
+            "List all pending approvals and follow-up items for the project project.")
     ];
 
     public TodayPage(ArgoStore store, Action<string> onNewWork, Action<NavDestination> navigate)

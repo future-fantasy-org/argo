@@ -46,6 +46,12 @@ import { download } from './Execution'
 import { ArgoStarboat } from './ArgoStarboat'
 import type { StarboatState } from './ArgoStarboat'
 import { SuperAgentChatSidebar } from './SuperAgentChatSidebar'
+import {
+  artifactKey,
+  createArtifactPreviewController,
+  visibleArtifactContent,
+} from './artifactPreview'
+import type { ArtifactLoaderState } from './artifactPreview'
 
 function stageLabel(t: (zh: string, en: string) => string, ticket: SuperAgentTicket): string {
   switch (ticket.stage) {
@@ -289,11 +295,12 @@ function CsvTable({ csv }: { csv: string }) {
 }
 
 export function SuperAgentPanel() {
-  const { t, lang, who, space, org, db, say, show } = useApp()
-  const orgId = org?.id || 'yuanfan'
-  const spaceId = space?.id || 'qingyu'
-  const scope = useMemo(() => ({ orgId, spaceId, actorId: who }), [orgId, spaceId, who])
-  const authorizedDocs = useMemo(() => db.docs.filter((f) => canReadDoc(db, f, who)), [db, who])
+  const { t, lang, who, space, org, db, say, show, narrow } = useApp()
+  const orgId = org?.id || 'local'
+  const spaceId = space?.id || 'local'
+  const actorId = who || 'owner'
+  const scope = useMemo(() => ({ orgId, spaceId, actorId }), [orgId, spaceId, actorId])
+  const authorizedDocs = useMemo(() => db.docs.filter((f) => canReadDoc(db, f, actorId)), [db, actorId])
 
   const [health, setHealth] = useState<DshHealth | null>(null)
   const [overview, setOverview] = useState<SuperAgentOverview | null>(null)
@@ -304,9 +311,9 @@ export function SuperAgentPanel() {
   const [llmModel, setLlmModel] = useState('deepseek-chat')
   const [byokStatus, setByokStatus] = useState('')
   const [poolSummary, setPoolSummary] = useState('')
-  const [showChats, setShowChats] = useState(true)
+  const [showChats, setShowChats] = useState(() => !narrow)
   const [creatingNewSideChat, setCreatingNewSideChat] = useState(false)
-  const [showCanvas, setShowCanvas] = useState(true)
+  const [showCanvas, setShowCanvas] = useState(() => !narrow)
   const [showInspector, setShowInspector] = useState(false)
   const [inspectorTab, setInspectorTab] = useState<'activity' | 'goals' | 'approvals' | 'identity' | 'feed'>('activity')
   const [selectedActivityId, setSelectedActivityId] = useState<string | null>(null)
@@ -329,11 +336,31 @@ export function SuperAgentPanel() {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [composer, setComposer] = useState('')
   const [canvasMode, setCanvasMode] = useState<'preview' | 'edit' | 'mandate'>('preview')
-  const [artifactPath, setArtifactPath] = useState<string | null>(null)
-  const [artifactContent, setArtifactContent] = useState<string | null>(null)
+  const [previewState, setPreviewState] = useState<ArtifactLoaderState>({
+    activeSessionId: null,
+    activePath: null,
+    loaded: null,
+    loadingKey: null,
+    error: null,
+  })
   const [editingText, setEditingText] = useState('')
   const [busy, setBusy] = useState(false)
   const unsubRef = useRef<(() => void) | null>(null)
+  const userPickedArtifactRef = useRef<{ sessionId: string; path: string } | null>(null)
+  const previewCtrlRef = useRef<ReturnType<typeof createArtifactPreviewController> | null>(null)
+  if (!previewCtrlRef.current) {
+    previewCtrlRef.current = createArtifactPreviewController(fetchArtifactContent, (next) => {
+      setPreviewState(next)
+      if (next.loaded) setEditingText(next.loaded.content)
+    })
+  }
+  useEffect(() => {
+    if (narrow) {
+      setShowChats(false)
+      setShowCanvas(false)
+    }
+  }, [narrow])
+  useEffect(() => () => previewCtrlRef.current?.dispose(), [])
 
   const refresh = useCallback(async () => {
     const h = await probeDshHealth()
@@ -380,24 +407,53 @@ export function SuperAgentPanel() {
     ? null
     : (tickets.find((tk) => tk.id === selectedId) ?? mainTicket ?? tickets[0] ?? null)
 
-  const openArtifact = useCallback(async (ticket: SuperAgentTicket, art: WorkspaceArtifact) => {
-    setArtifactPath(art.path)
-    try {
-      const res = await fetchArtifactContent(ticket.argoSessionId, art.path)
-      setArtifactContent(res.content)
-      setEditingText(res.content)
-    } catch {
-      setArtifactContent(null)
+  const openArtifact = useCallback(async (ticket: SuperAgentTicket, art: WorkspaceArtifact, userInitiated = false) => {
+    if (userInitiated) {
+      userPickedArtifactRef.current = { sessionId: ticket.argoSessionId, path: art.path }
     }
+    await previewCtrlRef.current?.open(ticket.argoSessionId, art.path)
   }, [])
+
+  const selectedSessionId = selected?.argoSessionId ?? null
+  useEffect(() => {
+    userPickedArtifactRef.current = null
+    previewCtrlRef.current?.setSession(selectedSessionId)
+  }, [selectedSessionId])
 
   useEffect(() => {
     if (!selected) return
     const pref = preferredArtifact(selected)
-    if (pref && !artifactPath) {
-      void openArtifact(selected, pref)
+    if (!pref) return
+    const current = previewCtrlRef.current?.getState()
+    const explicit =
+      userPickedArtifactRef.current?.sessionId === selected.argoSessionId
+        ? selected.artifacts.find((a) => a.path === userPickedArtifactRef.current?.path)
+        : undefined
+    const desired = explicit ?? pref
+
+    if (!current || current.activeSessionId !== selected.argoSessionId) {
+      previewCtrlRef.current?.setSession(selected.argoSessionId)
+      void openArtifact(selected, desired)
+      return
     }
-  }, [selected, artifactPath, openArtifact])
+    // Auto-upgrade from MANIFEST.md / non-output to an output deliverable unless the user explicitly picked another file.
+    const currentArt = selected.artifacts.find((a) => a.path === current.activePath)
+    if (!explicit && (!currentArt || (!currentArt.isOutput && pref.isOutput))) {
+      void openArtifact(selected, pref)
+      return
+    }
+    if (!current.activePath || !currentArt) {
+      void openArtifact(selected, desired)
+      return
+    }
+    const key = artifactKey(selected.argoSessionId, current.activePath)
+    if (
+      current.loadingKey !== key &&
+      (!current.loaded || current.loaded.sessionId !== selected.argoSessionId || current.loaded.path !== current.activePath)
+    ) {
+      void openArtifact(selected, currentArt)
+    }
+  }, [selected, openArtifact])
 
   const attachStream = useCallback(
     (ticketId: string, runId: string) => {
@@ -456,16 +512,16 @@ export function SuperAgentPanel() {
     setComposer('')
     try {
       if (selected && !creatingNewSideChat) {
-        const res = await replySuperagentTicket(selected.id, who, text)
+        const res = await replySuperagentTicket(selected.id, actorId, text)
         await refresh()
         attachStream(selected.id, res.run.runId)
       } else {
-        const res = await createSuperagentTicket({ spaceId, actorId: who, prompt: text, language: lang === 'en' ? 'en' : 'zh' })
+        const res = await createSuperagentTicket({ spaceId, actorId, prompt: text, language: lang === 'en' ? 'en' : 'zh' })
         if (res.accepted && res.ticket) {
           setCreatingNewSideChat(false)
           setSelectedId(res.ticket.id)
-          setArtifactPath(null)
-          setShowCanvas(true)
+          previewCtrlRef.current?.setSession(res.ticket.argoSessionId)
+          if (!narrow) setShowCanvas(true)
           await refresh()
           if (res.run) attachStream(res.ticket.id, res.run.runId)
         } else {
@@ -487,8 +543,8 @@ export function SuperAgentPanel() {
           {t('运行 `cd runtime && npm start` 后点击连接，即可使用与 macOS 一致的 Muse 风格 Super-Agent 现场。', 'Run `cd runtime && npm start` and connect to launch the Muse-style Super-Agent workspace.')}
         </p>
         <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-          <input value={endpointInput} onChange={(e) => setEndpointInput(e.target.value)} style={{ flex: 1, padding: '8px 12px', borderRadius: 10, border: '1px solid var(--border)' }} />
-          <button className="btn primary" onClick={() => { setDshBaseUrl(endpointInput); void refresh() }}>
+          <input data-testid="runtime-endpoint" value={endpointInput} onChange={(e) => setEndpointInput(e.target.value)} style={{ flex: 1, padding: '8px 12px', borderRadius: 10, border: '1px solid var(--border)' }} />
+          <button data-testid="runtime-connect" className="btn primary" onClick={() => { setDshBaseUrl(endpointInput); void refresh() }}>
             {t('连接', 'Connect')}
           </button>
         </div>
@@ -527,7 +583,12 @@ export function SuperAgentPanel() {
     )
   }
 
-  const activeArt = selected?.artifacts.find((a) => a.path === artifactPath) ?? (selected ? preferredArtifact(selected) : undefined)
+  const artifactPath =
+    selected && previewState.activeSessionId === selected.argoSessionId ? previewState.activePath : null
+  const activeArt =
+    selected?.artifacts.find((a) => a.path === artifactPath) ??
+    (selected ? preferredArtifact(selected) : undefined)
+  const artifactContent = visibleArtifactContent(previewState, selected?.argoSessionId, activeArt?.path)
   const ext = (activeArt?.ext || 'md').toLowerCase()
   const isHtml = ext === 'html' || ext === 'htm'
   const isCsv = ext === 'csv'
@@ -544,9 +605,46 @@ export function SuperAgentPanel() {
   const isVoyageTab = inspectorTab === 'activity' || inspectorTab === 'feed'
 
   return (
-    <div style={{ display: 'flex', height: 'calc(100vh - 100px)', border: '1px solid var(--line)', borderRadius: 14, overflow: 'hidden', background: 'var(--paper)' }}>
-      {/* 1. macOS-faithful Left Chat Column (Search + Main chat + Side chats +) */}
+    <div style={{ display: 'flex', height: narrow ? 'calc(100vh - 56px)' : 'calc(100vh - 100px)', border: narrow ? 'none' : '1px solid var(--line)', borderRadius: narrow ? 0 : 14, overflow: 'hidden', background: 'var(--paper)', position: 'relative' }}>
+      {/* 1. macOS-faithful Left Chat Column (slide-over drawer on narrow screens) */}
       {!fullscreen && showChats && (
+        narrow ? (
+          <div style={{ position: 'absolute', inset: 0, zIndex: 30, display: 'flex' }}>
+            <div style={{ position: 'relative', zIndex: 2, display: 'flex', height: '100%' }}>
+              <SuperAgentChatSidebar
+                t={t}
+                mainTicket={mainTicket}
+                sideTickets={sideTickets}
+                selectedId={selected?.id ?? null}
+                creatingNewSideChat={creatingNewSideChat}
+                policyMode={policyMode}
+                onSelectTicket={(id) => {
+                  setCreatingNewSideChat(false)
+                  setSelectedId(id)
+                  setShowSteps(false)
+                  setShowChats(false)
+                }}
+                onStartNewSideChat={() => {
+                  setCreatingNewSideChat(true)
+                  previewCtrlRef.current?.setSession(null)
+                  setShowSteps(false)
+                  setShowChats(false)
+                }}
+                onDeleteSideChat={(id) => {
+                  void deleteSuperagentTicket(id).then(() => {
+                    if (selectedId === id) setSelectedId(mainTicket?.id ?? null)
+                    return refresh()
+                  })
+                }}
+                onChangePolicy={(mode) => {
+                  void updateSuperagentPolicy({ acceptMode: mode }).then(refresh)
+                }}
+                onToggleByok={() => { setShowChats(false); show({ type: 'settings', mode: 'runtime' }) }}
+              />
+            </div>
+            <div style={{ flex: 1, background: 'rgba(0,0,0,0.24)' }} onClick={() => setShowChats(false)} />
+          </div>
+        ) : (
         <SuperAgentChatSidebar
           t={t}
           mainTicket={mainTicket}
@@ -557,12 +655,11 @@ export function SuperAgentPanel() {
           onSelectTicket={(id) => {
             setCreatingNewSideChat(false)
             setSelectedId(id)
-            setArtifactPath(null)
             setShowSteps(false)
           }}
           onStartNewSideChat={() => {
             setCreatingNewSideChat(true)
-            setArtifactPath(null)
+            previewCtrlRef.current?.setSession(null)
             setShowSteps(false)
           }}
           onDeleteSideChat={(id) => {
@@ -576,17 +673,19 @@ export function SuperAgentPanel() {
           }}
           onToggleByok={() => show({ type: 'settings', mode: 'runtime' })}
         />
+        )
       )}
 
       {/* 2. Center Calm Conversational Pane */}
       {!fullscreen && (
-        <div style={{ flex: 1, minWidth: 340, display: 'flex', flexDirection: 'column', borderRight: showCanvas ? '1px solid var(--line)' : 'none', position: 'relative' }}>
+        <div style={{ flex: 1, minWidth: narrow ? 0 : 340, display: 'flex', flexDirection: 'column', borderRight: !narrow && showCanvas ? '1px solid var(--line)' : 'none', position: 'relative' }}>
           {/* 52px Argo Header with Sidebar Toggle + Starboat Trigger */}
           <div style={{ height: 52, padding: '0 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid var(--line)' }}>
-            <button className="btn" style={{ borderRadius: 999, padding: '4px 10px', fontSize: 12 }} onClick={() => setShowChats((v) => !v)}>
-              ≡ {!showChats ? `Chats${(overview?.counts.attention ?? 0) > 0 ? ` · ${overview?.counts.attention}` : ''}` : ''}
+            <button data-testid="toggle-chats" className="btn" style={{ borderRadius: 999, padding: '4px 10px', fontSize: 12 }} onClick={() => setShowChats((v) => !v)}>
+              ≡ {!showChats && !narrow ? `Chats${(overview?.counts.attention ?? 0) > 0 ? ` · ${overview?.counts.attention}` : ''}` : ''}
             </button>
             <button
+              data-testid="open-voyage"
               onClick={() => setShowInspector((v) => !v)}
               style={{ display: 'flex', alignItems: 'center', gap: 8, border: boatState === 'needsAttention' ? '1px solid rgba(245,158,11,0.5)' : '1px solid var(--line)', background: showInspector ? 'var(--soft)' : 'var(--surface)', borderRadius: 999, padding: '3px 12px 3px 6px', cursor: 'pointer', textAlign: 'left' }}
               title={t('打开 Argo 航海图（航程与船舱）', 'Open Argo Nautical Chart')}
@@ -606,7 +705,22 @@ export function SuperAgentPanel() {
               </div>
             </button>
             <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-              {(selected?.artifacts.filter((a) => a.isOutput).length ?? 0) > 0 && (
+              {narrow && (
+                <button
+                  data-testid="chat-new-side"
+                  className="btn"
+                  style={{ borderRadius: 999, padding: '4px 10px', fontSize: 12 }}
+                  title={t('新建 Side chat', 'New side chat')}
+                  onClick={() => {
+                    setCreatingNewSideChat(true)
+                    previewCtrlRef.current?.setSession(null)
+                    setShowSteps(false)
+                  }}
+                >
+                  ＋
+                </button>
+              )}
+              {!narrow && (selected?.artifacts.filter((a) => a.isOutput).length ?? 0) > 0 && (
                 <button
                   className="btn"
                   style={{ borderRadius: 999, padding: '4px 10px', fontSize: 11.5 }}
@@ -641,7 +755,7 @@ export function SuperAgentPanel() {
                       {outputArtifacts.map((art) => (
                         <button
                           key={art.path}
-                          onClick={() => { setShowCanvas(true); setCanvasMode('preview'); void openArtifact(selected, art) }}
+                          onClick={() => { setShowCanvas(true); setCanvasMode('preview'); void openArtifact(selected, art, true) }}
                           style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', border: 'none', borderBottom: '1px solid var(--line)', background: artifactPath === art.path ? 'var(--soft)' : 'transparent', cursor: 'pointer', textAlign: 'left' }}
                         >
                           <span style={{ fontSize: 10, fontWeight: 700, padding: '4px 6px', borderRadius: 6, border: '1px solid var(--border)', background: 'var(--paper)' }}>
@@ -739,14 +853,44 @@ export function SuperAgentPanel() {
                       </button>
                     )}
                     {selected.stage === 'awaiting_review' && (
-                      <button className="btn" style={{ borderRadius: 10 }} onClick={() => void approveSuperagentTicket(selected.id).then(refresh)}>
+                      <button data-testid="chat-signoff" className="btn" style={{ borderRadius: 10 }} onClick={() => void approveSuperagentTicket(selected.id).then(refresh)}>
                         ✓ {t('签收完成本次交付', 'Approve & Complete')}
                       </button>
+                    )}
+                    {selected.stage === 'ended' && selected.outcome === 'completed' && (
+                      <span data-testid="chat-approved" style={{ fontSize: 12, color: '#059669', fontWeight: 500 }}>
+                        ✓ {t('已签收', 'Approved')}
+                      </span>
                     )}
                   </div>
                 </>
               )
-            })() : (
+            })() : narrow ? (
+              <div style={{ margin: 'auto', width: '100%', maxWidth: 420, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14, padding: '24px 8px' }}>
+                <ArgoStarboat state={boatState} size={64} />
+                <div style={{ fontSize: 13, color: 'var(--muted)', textAlign: 'center' }}>
+                  {t('直接说出目标，Argo 会基于授权资料推进并产出可审阅文稿', 'Share a goal — Argo works from authorized sources and delivers reviewable outputs')}
+                </div>
+                <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <button
+                    className="btn"
+                    style={{ width: '100%', textAlign: 'left', padding: '12px 14px', borderRadius: 14 }}
+                    onClick={() => { setInspectorTab('goals'); setShowInspector(true) }}
+                  >
+                    <div style={{ fontWeight: 600, fontSize: 13.5 }}>{t('查看与管理空间目标（Goals）', 'Open workspace Goals')}</div>
+                    <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>{t('直接关联运行与授权资料，无需先建事项', 'Link runs & docs directly')}</div>
+                  </button>
+                  <button
+                    className="btn"
+                    style={{ width: '100%', textAlign: 'left', padding: '12px 14px', borderRadius: 14 }}
+                    onClick={() => { setInspectorTab('feed'); setShowInspector(true) }}
+                  >
+                    <div style={{ fontWeight: 600, fontSize: 13.5 }}>{t('查看有来源的企业建议（Ideas）', 'Review sourced Ideas')}</div>
+                    <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>{t('采纳前先审阅草稿，零自动执行', 'Review draft before running')}</div>
+                  </button>
+                </div>
+              </div>
+            ) : (
               <div style={{ margin: 'auto', textAlign: 'center', color: 'var(--muted)', fontSize: 13 }}>
                 {creatingNewSideChat
                   ? t('新并行会话已就绪，在下方输入目标开始执行。', 'New side chat ready. Send a goal below to start.')
@@ -758,15 +902,16 @@ export function SuperAgentPanel() {
           {/* Floating + Message Pill */}
           <div style={{ padding: '10px 14px', borderTop: '1px solid var(--line)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px', borderRadius: 999, border: '1px solid var(--border)', background: 'var(--surface)' }}>
-              <button style={{ border: 'none', background: 'transparent', cursor: 'pointer', fontSize: 16, color: 'var(--muted)' }} onClick={() => { setSelectedId(null); setArtifactPath(null) }}>+</button>
+              <button data-testid="chat-new-side-inline" style={{ border: 'none', background: 'transparent', cursor: 'pointer', fontSize: 16, color: 'var(--muted)' }} onClick={() => { setCreatingNewSideChat(true); setSelectedId(null); previewCtrlRef.current?.setSession(null) }}>+</button>
               <input
+                data-testid="chat-input"
                 value={composer}
                 onChange={(e) => setComposer(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter') void handleSend() }}
                 placeholder={t('Message…', 'Message…')}
                 style={{ flex: 1, border: 'none', background: 'transparent', outline: 'none', fontSize: 13 }}
               />
-              <button className="btn primary" style={{ borderRadius: 999, padding: '4px 12px', fontSize: 12 }} disabled={busy || !composer.trim()} onClick={() => void handleSend()}>
+              <button data-testid="chat-send" className="btn primary" style={{ borderRadius: 999, padding: '4px 12px', fontSize: 12 }} disabled={busy || !composer.trim()} onClick={() => void handleSend()}>
                 ↑
               </button>
             </div>
@@ -787,7 +932,7 @@ export function SuperAgentPanel() {
                     {t('当前航线：', 'Route: ')}{selected?.title || 'Main chat'} · {selected ? stageLabel(t, selected) : t('待命', 'Ready')}
                   </div>
                   <div style={{ fontSize: 10, color: 'var(--muted)', marginTop: 2 }}>
-                    {t('本地隔离演示（无服务端鉴权）', 'Local demo isolation (no server auth)')} · {org?.name || orgId} / {space?.name || spaceId} · {person(who)?.name || who}
+                    {t('本地空间（无服务端鉴权）', 'Local workspace (no server auth)')} · {org?.name || orgId} / {space?.name || spaceId} · {person(actorId)?.name || actorId}
                   </div>
                 </div>
               </div>
@@ -1378,18 +1523,26 @@ export function SuperAgentPanel() {
         </div>
       )}
 
-      {/* Right Muse Document & Artifact Canvas */}
+      {/* Right Muse Document & Artifact Canvas (full-screen sheet on narrow screens) */}
       {showCanvas && selected && (
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+        <div
+          style={
+            narrow
+              ? { position: 'absolute', inset: 0, zIndex: 40, display: 'flex', flexDirection: 'column', background: 'var(--paper)' }
+              : { flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0 }
+          }
+        >
           <div style={{ height: 48, padding: '0 16px', display: 'flex', alignItems: 'center', gap: 10, borderBottom: '1px solid var(--line)' }}>
-            <button className="btn" style={{ padding: '3px 8px', fontSize: 12 }} onClick={() => setFullscreen((v) => !v)}>
-              {fullscreen ? '◧' : '⤢'}
-            </button>
+            {!narrow && (
+              <button className="btn" style={{ padding: '3px 8px', fontSize: 12 }} onClick={() => setFullscreen((v) => !v)}>
+                {fullscreen ? '◧' : '⤢'}
+              </button>
+            )}
             <select
               value={activeArt?.path || ''}
               onChange={(e) => {
                 const found = selected.artifacts.find((a) => a.path === e.target.value)
-                if (found) { setCanvasMode('preview'); void openArtifact(selected, found) }
+                if (found) { setCanvasMode('preview'); void openArtifact(selected, found, true) }
               }}
               style={{ border: 'none', background: 'transparent', fontWeight: 600, fontSize: 13.5, outline: 'none' }}
             >
@@ -1416,7 +1569,7 @@ export function SuperAgentPanel() {
                 style={{ borderRadius: 999, padding: '4px 14px', fontSize: 12 }}
                 onClick={async () => {
                   await saveArtifactContent(selected.argoSessionId, activeArt.path, editingText)
-                  setArtifactContent(editingText)
+                  previewCtrlRef.current?.updateLoadedContent(selected.argoSessionId, activeArt.path, editingText)
                   say(t('已保存', 'Saved'))
                 }}
               >
@@ -1428,12 +1581,16 @@ export function SuperAgentPanel() {
                 ↓
               </button>
             )}
-            <button style={{ border: 'none', background: 'transparent', cursor: 'pointer', fontSize: 15, color: 'var(--muted)' }} onClick={() => (fullscreen ? setFullscreen(false) : setShowCanvas(false))}>
-              ×
+            <button
+              data-testid="sheet-done"
+              style={{ border: 'none', background: 'transparent', cursor: 'pointer', fontSize: narrow ? 13 : 15, color: narrow ? 'var(--accent, #2563eb)' : 'var(--muted)', fontWeight: narrow ? 600 : 400 }}
+              onClick={() => (fullscreen ? setFullscreen(false) : setShowCanvas(false))}
+            >
+              {narrow ? t('完成', 'Done') : '×'}
             </button>
           </div>
 
-          <div style={{ flex: 1, overflowY: 'auto' }}>
+          <div data-testid="artifact-preview-body" style={{ flex: 1, overflowY: 'auto' }}>
             {canvasMode === 'mandate' ? (
               <div style={{ maxWidth: 680, margin: '28px auto', padding: '0 28px', fontSize: 13 }}>
                 <RichMarkdown text={`## Super-Agent 授权与追踪\n\n| 字段 | 值 |\n| --- | --- |\n| Ticket | ${selected.id} |\n| 阶段 | ${stageLabel(t, selected)} |\n| Worker 会话 | ${selected.argoSessionId} |\n| DSH 指纹 | ${selected.dshFingerprint || 'unverified'} |\n| Policy | v${selected.mandate.policyVersion} (${selected.mandate.acceptMode}) |\n| 授权范围 | ${selected.mandate.scope} |`} />

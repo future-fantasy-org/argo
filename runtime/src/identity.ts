@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 export interface ScopeQuery {
   orgId?: string;
@@ -204,17 +204,9 @@ const DEFAULT_SOUL = `# SOUL — Argo Super-Agent
 - Never leak internal credentials or modify files outside the assigned workspace.
 `;
 
-const DEFAULT_MEMORY = `# MEMORY — Persistent Context
-
-## Workspace Preferences
-- Primary space: 远帆科技 / 青屿项目 (qingyu)
-- Preferred output language: 简体中文（除非任务显式指定英文）
-- Deliverable convention: Markdown reports and interactive HTML dashboards in \`output/\`
-
-## Key Project Facts
-- 青屿项目主合同原定交付日：2026年6月12日
-- 联调阶段新增两轮安全与兼容性核验，拟顺延至 2026年6月19日（需双方书面确认）
-`;
+const DEFAULT_MEMORY = '';
+// Recognize only the byte-for-byte original seed. Never overwrite an edited MEMORY.md.
+const legacyMemoryDigest = '1da3f4ed5d0c0a02bf9734179c87a3d869bd40b0c259851fae5f290433a60581';
 
 export class AgentIdentityStore {
   private readonly profileFile: string;
@@ -247,81 +239,58 @@ export class AgentIdentityStore {
       soulUpdatedAt: now,
       memoryUpdatedAt: now,
       activities: [],
-      approvals: [
-        {
-          id: 'apr-init-1',
-          title: '写入产物 · output/',
-          action: '写入产物',
-          target: '会话隔离工作区 output/',
-          purpose: '保存助手生成的 Markdown 报告、CSV 台账与交互式 HTML 看板。',
-          detail: '保存助手生成的 Markdown 报告、CSV 台账与交互式 HTML 看板。',
-          scope: 'always_allowed',
-          kind: 'workspace',
-          isolationScope: 'legacy_unscoped',
-          timestamp: now,
-        },
-        {
-          id: 'apr-init-2',
-          title: '读取资料 · 授权资料快照',
-          action: '读取资料',
-          target: '当前空间授权资料快照',
-          purpose: '交叉核对合同、排期表与跨平台快照并标注引用来源。',
-          detail: '交叉核对合同、排期表与跨平台快照并标注引用来源。',
-          scope: 'always_allowed',
-          kind: 'workspace',
-          isolationScope: 'legacy_unscoped',
-          timestamp: now,
-        },
-      ],
-      scheduledTasks: [
-        {
-          id: 'sch-1',
-          title: '青屿跨平台进展周报',
-          scheduleLabel: 'Tomorrow 11:00 AM',
-          cadence: 'Daily',
-          enabled: true,
-          isolationScope: 'legacy_unscoped',
-        },
-        {
-          id: 'sch-2',
-          title: '合同与排期风险巡检',
-          scheduleLabel: 'Fri 15:30',
-          cadence: 'Weekly',
-          enabled: true,
-          isolationScope: 'legacy_unscoped',
-        },
-      ],
+      approvals: [],
+      scheduledTasks: [],
       inboxMessages: [],
-      goals: [
-        {
-          id: 'goal-qingyu-delivery',
-          title: '青屿项目 6 月里程碑顺利交付',
-          description: '对齐飞书、Notion、GitHub 与 Jira 的进度口径，完成两轮安全核验并向客户提交书面延期确认稿。',
-          category: '项目交付',
-          status: 'active',
-          linkedDocs: [
-            { name: '《排期表》v5', path: 'doc-schedule', status: 'ACTIVE' },
-            { name: '《青屿项目主合同》v3', path: 'doc-contract', status: 'ACTIVE' },
-          ],
-          isolationScope: 'legacy_unscoped',
-          updatedAt: now,
-        },
-        {
-          id: 'goal-weekly-cadence',
-          title: '建立跨平台每周自动汇总机制',
-          description: '每周五自动汇总研发、产品与客户侧进展，减少人工来回复制粘贴。',
-          category: '团队协作',
-          status: 'active',
-          linkedDocs: [
-            { name: 'SOUL.md', path: 'SOUL.md', status: 'ACTIVE' },
-          ],
-          isolationScope: 'legacy_unscoped',
-          updatedAt: now,
-        },
-      ],
+      goals: [],
     };
 
     this.load();
+    // Remove only untouched legacy bootstrap entries. Never delete records edited by a user.
+    const untouchedApprovals: Record<string, string> = {
+      'apr-init-1': '写入产物 · output/',
+      'apr-init-2': '读取资料 · 授权资料快照',
+    };
+    this.state.approvals = this.state.approvals.filter(
+      (a) => !(untouchedApprovals[a.id] === a.title && a.scope === 'always_allowed' && a.isolationScope === 'legacy_unscoped'),
+    );
+    const untouchedTasks: Record<string, { title: string; scheduleLabel: string; cadence: string }> = {
+      'sch-1': { title: '青屿跨平台进展周报', scheduleLabel: 'Tomorrow 11:00 AM', cadence: 'Daily' },
+      'sch-2': { title: '合同与排期风险巡检', scheduleLabel: 'Fri 15:30', cadence: 'Weekly' },
+    };
+    this.state.scheduledTasks = this.state.scheduledTasks.filter((t) => {
+      const seed = untouchedTasks[t.id];
+      return !(
+        seed &&
+        t.title === seed.title &&
+        t.scheduleLabel === seed.scheduleLabel &&
+        t.cadence === seed.cadence &&
+        t.enabled === true &&
+        t.isolationScope === 'legacy_unscoped'
+      );
+    });
+    const untouchedGoals: Record<string, { title: string; description: string }> = {
+      'goal-qingyu-delivery': {
+        title: '青屿项目 6 月里程碑顺利交付',
+        description: '对齐飞书、Notion、GitHub 与 Jira 的进度口径，完成两轮安全核验并向客户提交书面延期确认稿。',
+      },
+      'goal-weekly-cadence': {
+        title: '建立跨平台每周自动汇总机制',
+        description: '每周五自动汇总研发、产品与客户侧进展，减少人工来回复制粘贴。',
+      },
+    };
+    this.state.goals = (this.state.goals ?? []).filter((g) => {
+      const seed = untouchedGoals[g.id];
+      return !(
+        seed &&
+        g.title === seed.title &&
+        g.description === seed.description &&
+        g.isolationScope === 'legacy_unscoped' &&
+        g.status === 'active' &&
+        !g.subGoals?.length &&
+        !g.discussions?.length
+      );
+    });
   }
 
   private load(): void {
@@ -418,7 +387,8 @@ export class AgentIdentityStore {
       return { content: '', updatedAt: '', scope: 'scoped' };
     }
     const content = fs.existsSync(this.memoryFile) ? fs.readFileSync(this.memoryFile, 'utf8') : DEFAULT_MEMORY;
-    return { content, updatedAt: this.state.memoryUpdatedAt, scope: 'legacy_unscoped' };
+    const untouched = createHash('sha256').update(content).digest('hex') === legacyMemoryDigest;
+    return { content: untouched ? '' : content, updatedAt: this.state.memoryUpdatedAt, scope: 'legacy_unscoped' };
   }
 
   setMemory(content: string, query?: ScopeQuery): { content: string; updatedAt: string; scope: IsolationScope } {
@@ -511,7 +481,7 @@ export class AgentIdentityStore {
   addInboxMessage(from: string, subject: string, preview: string): AgentInboxMessage {
     const msg: AgentInboxMessage = {
       id: `inb-${randomUUID().slice(0, 6)}`,
-      from: from.trim() || 'teammate@yuanfan.example',
+      from: from.trim() || '',
       subject: subject.trim(),
       preview: preview.trim(),
       receivedAt: new Date().toISOString(),

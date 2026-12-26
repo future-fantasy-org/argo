@@ -2,13 +2,18 @@ package com.futurefantasy.argo.ui.main
 
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import com.futurefantasy.argo.MainActivity
+import androidx.compose.ui.test.junit4.createComposeRule
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
 class VoyageTest {
-    @get:Rule val ui = createAndroidComposeRule<MainActivity>()
+    @get:Rule val ui = createComposeRule()
+
+    @Before
+    fun setup() {
+        ui.setSeededReplayContent()
+    }
 
     private fun openTab(name: String) {
         ui.onNodeWithContentDescription("航海图").performClick()
@@ -47,7 +52,7 @@ class VoyageTest {
         inPanel(hasContentDescription("编辑草稿")).performTextReplacement("暂不执行")
         inPanel(hasText("取消")).performClick()
         ui.onNodeWithText("完成").performClick()
-        ui.onNodeWithText("核对青屿合同与排期表差异").assertIsDisplayed()
+        ui.onNodeWithText("查看与管理空间目标（Goals）").assertIsDisplayed()
         ui.onNodeWithText("签收完成").assertDoesNotExist()
 
         openTab("企业建议")

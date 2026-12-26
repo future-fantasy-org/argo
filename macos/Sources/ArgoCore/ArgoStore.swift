@@ -62,10 +62,22 @@ public final class ArgoStore {
 
     private let persistenceURL: URL?
 
-    public init(persistenceURL: URL? = nil, seed: Bool = true) {
+    public init(persistenceURL: URL? = nil, seed: Bool = false) {
         self.persistenceURL = persistenceURL
-        self.people = SeedData.people
-        self.spaces = SeedData.spaces
+        self.people = seed ? SeedData.people : [
+            Person(id: "owner", name: "我", roleZh: "本机用户", roleEn: "Local user", teamZh: "个人", teamEn: "Personal", isAdmin: true)
+        ]
+        self.spaces = seed ? SeedData.spaces : [
+            WorkspaceSpace(id: "local", orgId: "local", orgName: "本机", name: "个人空间", adminId: "owner", memberIds: ["owner"])
+        ]
+        if !seed {
+            currentUserId = "owner"
+            activeSpaceId = "local"
+            selectedWorkId = nil
+            selectedTaskId = nil
+            selectedRoomId = nil
+            selectedDocId = nil
+        }
         self.docs = seed ? SeedData.docs : []
         self.works = seed ? SeedData.works : []
         self.rooms = seed ? SeedData.rooms : []

@@ -76,9 +76,9 @@ internal fun WorkspaceSheet(
                 }
                 WorkspaceTool.Platforms -> {
                     val platforms = state.scopedPlatforms
-                    item { VoyageHeading(language.t("本地只读演示快照（未连接真实外部服务）", "Local Read-Only Demo Snapshots")) }
+                    item { VoyageHeading(language.t("平台连接", "Platforms")) }
                     if (platforms.isEmpty()) {
-                        item { VoyageCard { VoyageDetail(language.t("当前组织暂无平台快照。", "No snapshots in this organization.")) } }
+                        item { VoyageCard { VoyageDetail(language.t("当前空间暂无已连接平台。", "No connected platforms in this space.")) } }
                     }
                     items(platforms, key = { it.id }) { platform ->
                         VoyageCard {
@@ -103,7 +103,7 @@ internal fun WorkspaceSheet(
                                 onAction(ArgoAction.SwitchSpace(it.id))
                             }
                             HorizontalDivider(color = MusePalette.line)
-                            ContextPicker(language.t("演示身份", "User"), state.currentUser, state.spaceMembers, { it.name }) {
+                            ContextPicker(language.t("当前身份", "User"), state.currentUser, state.spaceMembers, { it.name }) {
                                 onAction(ArgoAction.SwitchUser(it.id))
                             }
                         }
@@ -159,8 +159,8 @@ private fun RuntimeSettings(state: ArgoUiState, onAction: (ArgoAction) -> Unit) 
     VoyageCard {
         VoyageDetail(
             language.t(
-                "仅检测运行时连接，对话和建议仍为本地演示。外部地址请使用 HTTPS。",
-                "This only checks connectivity. Chats and ideas remain local demos. Use HTTPS for remote hosts.",
+                "连接本机或企业 DSH 运行时执行对话与签收；外部地址请使用 HTTPS。",
+                "Connect to a local or enterprise DSH runtime for execution and sign-off. Use HTTPS for remote hosts.",
             ),
         )
         OutlinedTextField(

@@ -1,3 +1,4 @@
+import { mobileTicket } from '../mobileTicket.js';
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -1566,14 +1567,14 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
           return;
         }
         const worker = await dispatchPoolTicket({
-          spaceId: body.spaceId || 'qingyu',
-          actorId: body.actorId || 'lin',
+          spaceId: body.spaceId || 'local',
+          actorId: body.actorId || 'owner',
           title: body.title || body.prompt.slice(0, 48),
           prompt: body.prompt,
           docs: body.docs,
           language: body.language,
         });
-        sendJson(res, 200, { worker, pool: workerPool.snapshot(body.spaceId || 'qingyu') });
+        sendJson(res, 200, { worker, pool: workerPool.snapshot(body.spaceId || 'local') });
         return;
       }
 
@@ -1646,8 +1647,8 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
           docs?: AuthorizedDocInput[];
         }>(req);
         const scope = queryScope(body);
-        const spaceId = scope.spaceId || 'qingyu';
-        const actorId = scope.actorId || 'lin';
+        const spaceId = scope.spaceId || 'local';
+        const actorId = scope.actorId || 'owner';
         const docs = body.docs ?? [];
         const instructions = identity.getFeedInstructions(scope);
         const scopedGoals = identity.listGoals(scope).filter((g) => g.status !== 'completed');
@@ -1975,8 +1976,8 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
           return;
         }
         const body = await readJsonBody<{ spaceId?: string; actorId?: string }>(req);
-        const spaceId = body.spaceId || 'qingyu';
-        const actorId = body.actorId || 'lin';
+        const spaceId = body.spaceId || 'local';
+        const actorId = body.actorId || 'owner';
         const evalDecision = superagent.evaluateTrigger({
           sourceKind: 'automation',
           actorId,
@@ -2040,15 +2041,15 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
       // POST /v1/superagent/main-chat — ensure Main chat exists for space
       if (req.method === 'POST' && pathname === '/v1/superagent/main-chat') {
         const body = await readJsonBody<{ spaceId?: string; actorId?: string }>(req);
-        const mainTicket = superagent.ensureMainChat(body.spaceId || 'qingyu', body.actorId || 'lin');
+        const mainTicket = superagent.ensureMainChat(body.spaceId || 'local', body.actorId || 'owner');
         sendJson(res, 200, mainTicket);
         return;
       }
 
       // GET /v1/superagent/overview — DeepSeek Super-Agent Panel (Attention + Slots + Tickets + Evals)
       if (req.method === 'GET' && pathname === '/v1/superagent/overview') {
-        const spaceId = url.searchParams.get('spaceId') || 'qingyu';
-        superagent.ensureMainChat(spaceId, 'lin');
+        const spaceId = url.searchParams.get('spaceId') || 'local';
+        superagent.ensureMainChat(spaceId, 'owner');
         const { route } = await discoverModels();
         const overview = superagent.overview(spaceId);
         sendJson(res, 200, {
@@ -2095,8 +2096,8 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
           return;
         }
         const sourceKind = body.sourceKind ?? 'workbench';
-        const actorId = body.actorId || 'lin';
-        const spaceId = body.spaceId || 'qingyu';
+        const actorId = body.actorId || 'owner';
+        const spaceId = body.spaceId || 'local';
         const docs = body.docs ?? [];
         const language = body.language ?? 'zh';
 
@@ -2169,6 +2170,17 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
         const ticket = superagent.getTicket(ticketId);
         if (!ticket) {
           sendJson(res, 404, { error: 'Ticket not found' });
+          return;
+        }
+        if (url.searchParams.get('view') === 'mobile') {
+          const view = mobileTicket(ticket, path => {
+            const session = store.get(ticket.argoSessionId);
+            if (!session) throw new Error('WORKSPACE_MISSING');
+            const file = materializer.readArtifact(session.workspacePath, path);
+            if (file.truncated) throw new Error('ARTIFACT_TOO_LARGE');
+            return file.content;
+          });
+          sendJson(res, 200, view);
           return;
         }
         sendJson(res, 200, ticket);

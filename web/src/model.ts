@@ -31,7 +31,16 @@ export const people = [
   { id: 'song', name: '宋月', role: '品牌设计师', title: 'Brand designer', team: '设计部', dept: 'Design' },
   { id: 'yang', name: '杨帆', role: '研发工程师', title: 'Developer', team: '研发部', dept: 'Engineering' },
 ]
-export const person = (id: string) => people.find((p) => p.id === id)!
+export const localOwner = {
+  id: 'owner',
+  name: '我',
+  role: '本机用户',
+  title: 'Local user',
+  team: '本机',
+  dept: 'Local',
+}
+export const person = (id: string) =>
+  id === 'owner' ? localOwner : people.find((p) => p.id === id)!
 export const channels = [
   { id: 'island', name: '青屿项目组', color: 'teal', detail: '项目进展、交付计划和客户反馈。' },
   { id: 'product', name: '产品与设计', color: 'violet', detail: '产品需求、设计评审和版本计划。' },

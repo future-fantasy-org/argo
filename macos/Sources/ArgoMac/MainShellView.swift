@@ -260,7 +260,7 @@ struct MainShellView: View {
             .padding(.vertical, 6)
             .popover(isPresented: $showPersonaPopover, arrowEdge: .trailing) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(lang.t("切换本地演示身份", "Switch demo persona"))
+                    Text(lang.t("切换本地身份", "Switch profile"))
                         .font(.system(size: 11.5, weight: .semibold))
                         .foregroundStyle(ArgoPalette.muted)
                         .padding(.horizontal, 8)
@@ -418,7 +418,7 @@ struct MainShellView: View {
                 Text(
                     isLiveConnected
                         ? lang.t("DSH 在线", "DSH Live")
-                        : (store.executionMode == .live ? lang.t("DSH 连接中", "Connecting DSH") : lang.t("本地演示", "Local preview"))
+                        : (store.executionMode == .live ? lang.t("DSH 连接中", "Connecting DSH") : lang.t("本地", "Local preview"))
                 )
                 .font(.system(size: 12))
                 .foregroundStyle(ArgoPalette.muted)

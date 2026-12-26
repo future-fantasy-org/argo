@@ -761,8 +761,8 @@ struct SuperAgentWorkbenchView: View {
                 .frame(maxWidth: 300)
 
             VStack(spacing: 8) {
-                museActionPill(lang.t("整理青屿项目本周进展并生成交互 HTML 看板", "Build Qingyu HTML progress dashboard"), icon: "sparkles", tint: ArgoPalette.ink) {
-                    composerText = lang.t("整理青屿项目本周进展，在 output/ 中生成带表格的 Markdown 风险周报和交互 HTML 看板。", "Summarize Qingyu progress and generate a Markdown report and interactive HTML dashboard in output/.")
+                museActionPill(lang.t("整理当前项目本周进展并生成交互 HTML 看板", "Build project HTML progress dashboard"), icon: "sparkles", tint: ArgoPalette.ink) {
+                    composerText = lang.t("整理当前项目本周进展，在 output/ 中生成带表格的 Markdown 风险周报和交互 HTML 看板。", "Summarize project progress and generate a Markdown report and interactive HTML dashboard in output/.")
                     submitComposer()
                 }
                 museActionPill(lang.t("核对排期与合同冲突并起草客户说明", "Audit schedule vs contract and draft client note"), icon: "doc.text", tint: ArgoPalette.ink) {

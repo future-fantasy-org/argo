@@ -173,8 +173,8 @@ struct AgentInspectorDrawer: View {
                     }
 
                     Text(lang.t(
-                        "本地隔离演示（无服务端鉴权）· \(store.activeSpace.name) · \(store.currentUser.name)",
-                        "Local demo isolation (no server auth) · \(store.activeSpace.name) · \(store.currentUser.name)"
+                        "本地空间（无服务端鉴权）· \(store.activeSpace.name) · \(store.currentUser.name)",
+                        "Local workspace (no server auth) · \(store.activeSpace.name) · \(store.currentUser.name)"
                     ))
                     .font(.system(size: 10))
                     .foregroundStyle(ArgoPalette.muted)

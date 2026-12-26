@@ -1,12 +1,25 @@
 package com.futurefantasy.argo.data
 
 import com.futurefantasy.argo.model.*
+import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
 enum class RuntimeHealth { Unchecked, Checking, Connected, Unavailable }
+
+internal fun defaultLocalOrganizations() = listOf(
+    EnterpriseOrg("local", "本机", "", "local"),
+)
+
+internal fun defaultLocalSpaces() = listOf(
+    EnterpriseSpace("local", "local", "个人空间", "owner", listOf("owner")),
+)
+
+internal fun defaultLocalPeople() = listOf(
+    EnterprisePerson("owner", "我", "本机用户", "Local user"),
+)
 
 data class ArgoUiState(
     val runtimeHealth: RuntimeHealth = RuntimeHealth.Unchecked,
@@ -15,12 +28,15 @@ data class ArgoUiState(
     val linkRunId: String? = null,
     val language: AppLanguage = AppLanguage.ZH,
     val runtimeEndpoint: String = "http://10.0.2.2:4310",
-    val activeOrgId: String = "yuanfan",
-    val activeSpaceId: String = "qingyu",
-    val currentUserId: String = "lin",
-    val docs: List<EnterpriseDoc> = defaultDocs(),
-    val platforms: List<PlatformSnapshot> = defaultPlatforms(),
-    val automations: List<AutomationTask> = defaultAutomations(),
+    val activeOrgId: String = "local",
+    val activeSpaceId: String = "local",
+    val currentUserId: String = "owner",
+    val organizations: List<EnterpriseOrg> = defaultLocalOrganizations(),
+    val spaces: List<EnterpriseSpace> = defaultLocalSpaces(),
+    val people: List<EnterprisePerson> = defaultLocalPeople(),
+    val docs: List<EnterpriseDoc> = emptyList(),
+    val platforms: List<PlatformSnapshot> = emptyList(),
+    val automations: List<AutomationTask> = emptyList(),
     val goals: List<EnterpriseGoal> = emptyList(),
     val ideas: List<EnterpriseIdea> = emptyList(),
     val runs: List<AgentRunItem> = emptyList(),
@@ -52,31 +68,9 @@ data class ArgoUiState(
         else -> displayedRuns.firstOrNull()?.title.orEmpty()
     }
     val routeTitle get() = displayedRuns.lastOrNull()?.title ?: chatTitle
-    val canCompare get() = authorizedDocs.map { it.id }.containsAll(listOf("contract", "plan"))
 
     fun canLinkGoal(goal: EnterpriseGoal) = linkRunId != null && linkRunId !in goal.linkedRunIds &&
         scopedRuns.any { it.id == linkRunId && it.canLink } && goal in scopedGoals
-
-    val organizations: List<EnterpriseOrg>
-        get() = listOf(
-            EnterpriseOrg("yuanfan", "远帆科技", "yuanfan.example", "qingyu"),
-            EnterpriseOrg("yunqi", "云栖设计", "yunqi.example", "design"),
-        )
-
-    val spaces: List<EnterpriseSpace>
-        get() = listOf(
-            EnterpriseSpace("qingyu", "yuanfan", "青屿项目", "lin", listOf("lin", "zhou", "chen", "su")),
-            EnterpriseSpace("studio", "yuanfan", "产品与设计", "lin", listOf("lin", "zhou", "su")),
-            EnterpriseSpace("design", "yunqi", "设计协作", "lin", listOf("lin", "su", "zhou")),
-        )
-
-    val people: List<EnterprisePerson>
-        get() = listOf(
-            EnterprisePerson("lin", "林澄", "项目经理", "Project Manager"),
-            EnterprisePerson("zhou", "周宁", "交付负责人", "Delivery Lead"),
-            EnterprisePerson("chen", "陈嘉", "产品经理", "Product Manager"),
-            EnterprisePerson("su", "苏晴", "产品设计师", "Product Designer"),
-        )
 
     val activeOrg: EnterpriseOrg get() = organizations.firstOrNull { it.id == activeOrgId } ?: organizations.first()
     private val memberSpaces get() = spaces.filter { currentUserId in it.memberIds }
@@ -87,7 +81,7 @@ data class ArgoUiState(
     val currentUser: EnterprisePerson get() = people.firstOrNull { it.id == currentUserId } ?: people.first()
 
     val isolationNotice: String
-        get() = language.t("本地隔离演示（无服务端鉴权）", "Local demo isolation (no server auth)")
+        get() = language.t("本地空间（无服务端鉴权）", "Local workspace (no server auth)")
 
     val authorizedDocs: List<EnterpriseDoc>
         get() = docs.filter { it.orgId == activeOrgId && it.spaceId == activeSpaceId && it.canRead(currentUserId) }
@@ -134,49 +128,8 @@ data class ArgoUiState(
     }
 }
 
-private fun defaultDocs(): List<EnterpriseDoc> = listOf(
-    EnterpriseDoc(
-        id = "contract",
-        orgId = "yuanfan",
-        spaceId = "qingyu",
-        name = "青屿项目合同节选.pdf",
-        kind = "pdf",
-        version = 3,
-        sizeLabel = "1.2 MB",
-        body = "第四条 交付与验收：原定交付日期为 6 月 12 日；交付时间变更需双方书面确认。",
-        ownerId = "lin",
-        restrictedUserIds = setOf("chen"),
-    ),
-    EnterpriseDoc(
-        id = "plan",
-        orgId = "yuanfan",
-        spaceId = "qingyu",
-        name = "项目排期表.xlsx",
-        kind = "sheet",
-        version = 5,
-        sizeLabel = "428 KB",
-        body = "联调阶段增加两轮安全核验，拟顺延至 6 月 19 日（待客户书面确认）。",
-        ownerId = "lin",
-    ),
-)
-
-private fun defaultPlatforms(): List<PlatformSnapshot> = listOf(
-    PlatformSnapshot("feishu", "yuanfan", "飞书", "Feishu", "青屿项目组 · 本地只读快照", "Qingyu · Local read-only snapshot", true),
-    PlatformSnapshot("github", "yuanfan", "GitHub", "GitHub", "argo-team/workspace · 本地快照", "argo-team/workspace · Local snapshot", true),
-    PlatformSnapshot("jira", "yuanfan", "Jira", "Jira", "ARGO Sprint 24 · 本地快照", "ARGO Sprint 24 · Local snapshot", true),
-    PlatformSnapshot("notion", "yuanfan", "Notion", "Notion", "产品空间 · 本地快照", "Product · Local snapshot", false),
-)
-
-private fun defaultAutomations(): List<AutomationTask> = listOf(
-    AutomationTask("auto-1", "yuanfan", "qingyu", "青屿跨平台进展周报", "每周五 15:30", "Fri 15:30", "GitHub · Jira · 飞书（快照）", true),
-    AutomationTask("auto-2", "yuanfan", "qingyu", "合同与排期风险巡检", "每日 09:30", "Tomorrow 09:30", "项目排期表 v5", true),
-)
-
-class ArgoEnterpriseStore(seed: Boolean = true) {
-    private val _state = MutableStateFlow(
-        if (seed) ArgoUiState()
-        else ArgoUiState(docs = emptyList(), platforms = emptyList(), automations = emptyList()),
-    )
+class ArgoEnterpriseStore(initialState: ArgoUiState = ArgoUiState()) {
+    private val _state = MutableStateFlow(initialState)
     val state: StateFlow<ArgoUiState> = _state.asStateFlow()
 
     private fun ArgoUiState.resetSession() = copy(
@@ -237,19 +190,6 @@ class ArgoEnterpriseStore(seed: Boolean = true) {
     internal fun toggleGoal(goalId: String) {
         val goal = state.value.scopedGoals.firstOrNull { it.id == goalId } ?: return
         updateGoalStatus(goalId, if (goal.completed) "active" else "completed")
-    }
-
-    internal fun send(prompt: String, docIds: Set<String>) {
-        if (prompt.isBlank()) return
-        createAgentRun(prompt, docIds, !state.value.isMainChat)
-    }
-
-    internal fun compareDocuments() {
-        val current = state.value
-        if (current.canCompare) send(
-            "核对当前空间已授权合同与排期表中的交付日期差异，并整理书面确认清单。",
-            current.authorizedDocs.map { it.id }.toSet(),
-        )
     }
 
     fun saveOrgSoul(content: String) {
@@ -424,15 +364,17 @@ class ArgoEnterpriseStore(seed: Boolean = true) {
         _state.update { it.copy(reviewingIdea = null, reviewingDraftPrompt = "") }
     }
 
-    /** Only executes when user explicitly confirms the reviewed draft. */
-    fun confirmIdeaDraft(): AgentRunItem? {
-        var confirmed: AgentRunItem? = null
+    /** Only creates a pending run when user explicitly confirms the reviewed draft. */
+    fun confirmIdeaDraft(): Pair<AgentRunItem, List<EnterpriseDoc>>? {
+        var confirmed: Pair<AgentRunItem, List<EnterpriseDoc>>? = null
         _state.update { s ->
             confirmed = null
             val idea = s.scopedIdeas.firstOrNull { it.id == s.reviewingIdea?.id } ?: return@update s
             val prompt = s.reviewingDraftPrompt.trim().ifEmpty { return@update s }
-            val run = ReplayTransport.start(s, prompt, idea.sources.filter { it.kind == "doc" }.map { it.id }, false)
-            confirmed = run
+            val docIds = idea.sources.filter { it.kind == "doc" }.map { it.id }
+            val pickedDocs = s.authorizedDocs.filter { it.id in docIds }
+            val run = buildPendingRun(s, prompt, pickedDocs, asSideChat = false)
+            confirmed = run to pickedDocs
             s.record(run).copy(
                 ideas = s.ideas.map { if (it.id == idea.id) it.copy(adoptionState = "adopted", adoptedRunId = run.id) else it },
                 reviewingIdea = null,
@@ -442,15 +384,112 @@ class ArgoEnterpriseStore(seed: Boolean = true) {
         return confirmed
     }
 
-    fun createAgentRun(prompt: String, docIds: Collection<String> = emptyList(), asSideChat: Boolean = false): AgentRunItem {
+    fun createAgentRun(
+        prompt: String,
+        docIds: Collection<String> = emptyList(),
+        asSideChat: Boolean = false,
+    ): Pair<AgentRunItem, List<EnterpriseDoc>> {
         val trimmed = prompt.trim()
         require(trimmed.isNotEmpty())
-        lateinit var created: AgentRunItem
+        lateinit var created: Pair<AgentRunItem, List<EnterpriseDoc>>
         _state.update { s ->
-            created = ReplayTransport.start(s, trimmed, docIds, asSideChat)
-            s.record(created)
+            val pickedDocs = s.authorizedDocs.filter { it.id in docIds }
+            val run = buildPendingRun(s, trimmed, pickedDocs, asSideChat)
+            created = run to pickedDocs
+            s.record(run)
         }
         return created
+    }
+
+    private fun buildPendingRun(
+        s: ArgoUiState,
+        prompt: String,
+        pickedDocs: List<EnterpriseDoc>,
+        asSideChat: Boolean,
+    ): AgentRunItem {
+        val title = prompt.substring(0, prompt.offsetByCodePoints(0, minOf(28, prompt.codePointCount(0, prompt.length))))
+        return AgentRunItem(
+            runtimeUrl = s.runtimeEndpoint,
+            orgId = s.activeOrgId,
+            spaceId = s.activeSpaceId,
+            actorId = s.currentUserId,
+            title = title,
+            prompt = prompt,
+            sideChatId = if (asSideChat) s.activeSideChatId ?: UUID.randomUUID().toString() else null,
+            projection = TurnProjection(
+                stage = "working",
+                outcome = null,
+                statusBadge = s.language.t("处理中", "Working"),
+                boatState = StarboatState.Working,
+                allowedActions = emptySet(),
+                signedOff = false,
+            ),
+            responseText = s.language.t("正在连接 DSH…", "Connecting to DSH…"),
+            stepSummary = emptyList(),
+            attachedDocNames = pickedDocs.map { "${it.name} v${it.version}" },
+            artifactTitle = "",
+            artifactExt = "",
+            artifactBody = "",
+        )
+    }
+
+    internal fun applyDelivery(runId: String, endpoint: String, delivery: MobileDelivery) {
+        _state.update { s ->
+            s.copy(
+                runs = s.runs.map { run ->
+                    if (run.id != runId) run
+                    else {
+                        val canOpen = "open_canvas" in delivery.projection.allowedActions
+                        run.copy(
+                            ticketId = delivery.id,
+                            runtimeUrl = endpoint,
+                            projection = delivery.projection,
+                            responseText = delivery.responseText,
+                            stepSummary = delivery.stepSummary,
+                            artifactTitle = if (canOpen) delivery.artifactTitle else run.artifactTitle,
+                            artifactExt = if (canOpen) delivery.artifactExt else run.artifactExt,
+                            artifactBody = if (canOpen) delivery.artifactBody else run.artifactBody,
+                        )
+                    }
+                },
+            )
+        }
+    }
+
+    internal fun markRunBlocked(runId: String, message: String) {
+        _state.update { s ->
+            s.copy(
+                runs = s.runs.map { run ->
+                    if (run.id != runId) run
+                    else run.copy(
+                        projection = TurnProjection(
+                            stage = "blocked",
+                            outcome = null,
+                            statusBadge = s.language.t("连接失败", "Blocked"),
+                            boatState = StarboatState.NeedsAttention,
+                            allowedActions = emptySet(),
+                            signedOff = false,
+                        ),
+                        responseText = message,
+                    )
+                },
+            )
+        }
+    }
+
+    internal fun appendSignOffError(runId: String, message: String) {
+        _state.update { s ->
+            s.copy(
+                runs = s.runs.map { run ->
+                    if (run.id != runId) run
+                    else {
+                        val nextText = if (run.responseText.endsWith(message)) run.responseText
+                        else "${run.responseText}\n$message"
+                        run.copy(responseText = nextText)
+                    }
+                },
+            )
+        }
     }
 
     private fun ArgoUiState.record(run: AgentRunItem): ArgoUiState {
@@ -472,12 +511,5 @@ class ArgoEnterpriseStore(seed: Boolean = true) {
             newSideChat = false,
             linkRunId = null,
         )
-    }
-
-    fun approveRun(id: String) {
-        _state.update { s ->
-            val target = s.displayedRuns.firstOrNull { it.id == id && it.canSignOff } ?: return@update s
-            s.copy(runs = s.runs.map { if (it == target) ReplayTransport.signOff(it, s.language) else it })
-        }
     }
 }

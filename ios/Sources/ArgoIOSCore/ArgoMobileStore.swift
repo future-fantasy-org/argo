@@ -5,7 +5,9 @@ import Observation
 @MainActor
 public final class ArgoMobileStore {
     public var language: AppLanguage = .zh
-    public var runtimeEndpoint: String = "http://127.0.0.1:4310"
+    public var runtimeEndpoint: String = "http://127.0.0.1:4310" {
+        didSet { runtimeConnected = false; poolSummary = ""; providerStatus = "" }
+    }
     public var runtimeConnected: Bool = false
     public var llmBaseUrl: String = "https://api.deepseek.com/anthropic"
     public var llmApiKey: String = ""
@@ -13,23 +15,11 @@ public final class ArgoMobileStore {
     public var providerStatus: String = ""
     public var poolSummary: String = ""
 
-    public let organizations: [EnterpriseOrg] = [
-        EnterpriseOrg(id: "yuanfan", name: "远帆科技", domain: "yuanfan.example", defaultSpaceId: "qingyu"),
-        EnterpriseOrg(id: "yunqi", name: "云栖设计", domain: "yunqi.example", defaultSpaceId: "design")
-    ]
+    public let organizations: [EnterpriseOrg]
 
-    public let spaces: [EnterpriseSpace] = [
-        EnterpriseSpace(id: "qingyu", orgId: "yuanfan", name: "青屿项目", adminId: "lin", memberIds: ["lin", "zhou", "chen", "su", "xu"]),
-        EnterpriseSpace(id: "studio", orgId: "yuanfan", name: "产品与设计", adminId: "lin", memberIds: ["lin", "zhou", "su"]),
-        EnterpriseSpace(id: "design", orgId: "yunqi", name: "设计协作", adminId: "lin", memberIds: ["lin", "su", "zhou"])
-    ]
+    public let spaces: [EnterpriseSpace]
 
-    public let people: [EnterprisePerson] = [
-        EnterprisePerson(id: "lin", name: "林澄", roleZh: "项目经理", roleEn: "Project Manager"),
-        EnterprisePerson(id: "zhou", name: "周宁", roleZh: "交付负责人", roleEn: "Delivery Lead"),
-        EnterprisePerson(id: "chen", name: "陈嘉", roleZh: "产品经理", roleEn: "Product Manager"),
-        EnterprisePerson(id: "su", name: "苏晴", roleZh: "产品设计师", roleEn: "Product Designer")
-    ]
+    public let people: [EnterprisePerson]
 
     public var activeOrgId: String = "yuanfan"
     public var activeSpaceId: String = "qingyu"
@@ -56,16 +46,37 @@ public final class ArgoMobileStore {
     public var reviewingDraftPrompt: String = ""
 
     public var isolationNotice: String {
-        language.t("本地隔离演示（无服务端鉴权）", "Local demo isolation (no server auth)")
+        language.t("本地空间（无服务端鉴权）", "Local workspace (no server auth)")
     }
 
-    public init(seed: Bool = true) {
+    public init(seed: Bool = false) {
         if !seed {
+            self.organizations = [EnterpriseOrg(id: "local", name: "本机", domain: "", defaultSpaceId: "local")]
+            self.spaces = [EnterpriseSpace(id: "local", orgId: "local", name: "个人空间", adminId: "owner", memberIds: ["owner"])]
+            self.people = [EnterprisePerson(id: "owner", name: "我", roleZh: "本机用户", roleEn: "Local user")]
+            activeOrgId = "local"
+            activeSpaceId = "local"
+            currentUserId = "owner"
             self.docs = []
             self.platforms = []
             self.automations = []
             return
         }
+        self.organizations = [
+        EnterpriseOrg(id: "yuanfan", name: "远帆科技", domain: "yuanfan.example", defaultSpaceId: "qingyu"),
+        EnterpriseOrg(id: "yunqi", name: "云栖设计", domain: "yunqi.example", defaultSpaceId: "design")
+    ]
+        self.spaces = [
+        EnterpriseSpace(id: "qingyu", orgId: "yuanfan", name: "青屿项目", adminId: "lin", memberIds: ["lin", "zhou", "chen", "su", "xu"]),
+        EnterpriseSpace(id: "studio", orgId: "yuanfan", name: "产品与设计", adminId: "lin", memberIds: ["lin", "zhou", "su"]),
+        EnterpriseSpace(id: "design", orgId: "yunqi", name: "设计协作", adminId: "lin", memberIds: ["lin", "su", "zhou"])
+    ]
+        self.people = [
+        EnterprisePerson(id: "lin", name: "林澄", roleZh: "项目经理", roleEn: "Project Manager"),
+        EnterprisePerson(id: "zhou", name: "周宁", roleZh: "交付负责人", roleEn: "Delivery Lead"),
+        EnterprisePerson(id: "chen", name: "陈嘉", roleZh: "产品经理", roleEn: "Product Manager"),
+        EnterprisePerson(id: "su", name: "苏晴", roleZh: "产品设计师", roleEn: "Product Designer")
+    ]
         self.docs = [
             EnterpriseDoc(
                 id: "contract",
@@ -388,73 +399,29 @@ public final class ArgoMobileStore {
         let title = String(trimmed.prefix(28))
         let pickedDocs = authorizedDocs.filter { docIds.contains($0.id) }
         let docNames = pickedDocs.map { "\($0.name) v\($0.version)" }
-        let citedLine = docNames.isEmpty
-            ? "未附加额外文档，仅基于当前空间上下文整理。"
-            : "已核对授权资料：\(docNames.joined(separator: "、"))。"
-        let artifactName = "\(title.isEmpty ? "交付简报" : title).md"
-        let artifactBody = """
-        # \(title.isEmpty ? "Argo 执行简报" : title)
-
-        - **工作空间**：\(activeOrg.name) / \(activeSpace.name)
-        - **发起人**：\(currentUser.name)
-        - **来源依据**：\(docNames.isEmpty ? "用户输入" : docNames.joined(separator: "、"))
-
-        ## 核心结论
-        已按你的要求完成初步梳理（本地演示输出）。如需连接真实 DSH 运行时获取深度联网检索与多步执行，请在设置中配置本地或企业运行时地址。
-
-        ## 下一步建议
-        1. 复核关键条款与截止窗口；
-        2. 确认后可将此结论直接关联到空间目标（Goals）。
-        """
         let run = AgentRunItem(
-            chatKind: asSideChat ? "side" : "main",
-            orgId: activeOrgId,
-            spaceId: activeSpaceId,
-            actorId: currentUserId,
-            title: title.isEmpty ? "Agent 运行" : title,
-            prompt: trimmed,
-            stage: "awaiting_review",
-            outcome: "completed",
-            responseText: "\(citedLine)\n\n已整理完成初步结论与核对清单，完整文稿已生成在下方交付卡片中，点击即可全屏预览或关联到目标。",
-            stepSummary: [
-                docNames.isEmpty ? "已解析当前工作空间目标与上下文" : "已阅读授权资料（\(docNames.count) 份）",
-                "已生成结构化交付简报 \(artifactName)"
-            ],
-            attachedDocNames: docNames,
-            artifactTitle: artifactName,
-            artifactExt: "MD",
-            artifactBody: artifactBody
+            chatKind: asSideChat ? "side" : "main", orgId: activeOrgId, spaceId: activeSpaceId,
+            actorId: currentUserId, title: title, prompt: trimmed, stage: "working",
+            responseText: language.t("正在连接 DSH…", "Connecting to DSH…"), attachedDocNames: docNames
         )
         runs.insert(run, at: 0)
-        if asSideChat {
-            activeSideChatId = run.id
-        }
-        approvals.insert(
-            AgentApprovalEntry(
-                orgId: activeOrgId,
-                spaceId: activeSpaceId,
-                actorId: currentUserId,
-                ticketId: run.id,
-                action: "读取授权资料",
-                target: "\(activeSpace.name) 已授权文档",
-                purpose: "仅在当前空间权限范围内读取资料生成草稿",
-                scope: "allowed_once",
-                technicalDetail: "spaceId=\(activeSpaceId) actorId=\(currentUserId) docs=\(docNames.count)"
-            ),
-            at: 0
-        )
+        if asSideChat { activeSideChatId = run.id }
+        if activeOrgId == "local" { follow(run, docs: pickedDocs) }
         return run
     }
 
     public func approveRun(id: String) {
-        guard let idx = runs.firstIndex(where: { $0.id == id && $0.orgId == activeOrgId && $0.spaceId == activeSpaceId }) else { return }
-        runs[idx].stage = "ended"
-        runs[idx].outcome = "completed"
+        guard let run = scopedRuns.first(where: { $0.id == id && $0.allowedActions.contains("sign_off") }) else { return }
+        follow(run, docs: [], approve: true)
     }
 
     public func probeRuntime() async {
         let client = ArgoRuntimeClient(baseURLString: runtimeEndpoint)
+        let endpoint = runtimeEndpoint
         let health = await client.probeHealth()
+        guard endpoint == runtimeEndpoint else { return }
+        poolSummary = ""
+        providerStatus = health?.ok == true ? "" : "DSH 连接失败"
         runtimeConnected = health?.ok == true
         if runtimeConnected {
             if let cfg = try? await client.getProviderConfig() {

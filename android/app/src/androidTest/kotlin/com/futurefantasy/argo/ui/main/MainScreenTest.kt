@@ -1,13 +1,18 @@
 package com.futurefantasy.argo.ui.main
 
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import com.futurefantasy.argo.MainActivity
+import androidx.compose.ui.test.junit4.createComposeRule
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
 class MainScreenTest {
-    @get:Rule val ui = createAndroidComposeRule<MainActivity>()
+    @get:Rule val ui = createComposeRule()
+
+    @Before
+    fun setup() {
+        ui.setSeededReplayContent()
+    }
 
     private fun tap(label: String) = ui.onNodeWithContentDescription(label).performClick()
     private fun send(text: String) {
@@ -41,7 +46,7 @@ class MainScreenTest {
 
     @Test
     fun creatingAGoalFromTheDeliverableLinksThisTurn() {
-        ui.onNodeWithText("核对青屿合同与排期表差异").performClick()
+        send("核对合同与排期表差异")
         ui.onNodeWithText("关联到目标").performClick()
         ui.onNodeWithContentDescription("目标标题…").performTextInput("交付窗口")
         ui.onNodeWithText("创建目标").performScrollTo().performClick()
@@ -77,11 +82,10 @@ class MainScreenTest {
         ui.onNodeWithText("产品与设计").performClick()
         ui.onNodeWithText("空间").performClick()
         ui.onNodeWithText("青屿项目").performClick()
-        ui.onNodeWithText("演示身份").performClick()
+        ui.onNodeWithText("当前身份").performClick()
         ui.onNodeWithText("陈嘉").performClick()
         ui.onNodeWithText("完成").performClick()
         ui.onNodeWithText("林澄的草稿").assertDoesNotExist()
-        ui.onNodeWithText("核对青屿合同与排期表差异").assertDoesNotExist()
         tap("附加授权资料")
         ui.onNodeWithText("青屿项目合同节选.pdf · v3").assertDoesNotExist()
         ui.onNodeWithText("项目排期表.xlsx · v5").assertIsDisplayed()

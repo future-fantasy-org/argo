@@ -620,7 +620,7 @@ struct MembersView: View {
                                 }
                                 Spacer()
                                 if member.id != store.currentUserId {
-                                    Button(lang.t("切换身份演示", "Switch persona")) {
+                                    Button(lang.t("切换身份", "Switch persona")) {
                                         store.switchUser(to: member.id)
                                     }
                                     .buttonStyle(ArgoSecondaryButtonStyle())
