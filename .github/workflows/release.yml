@@ -1,6 +1,9 @@
 name: Release
 
 on:
+  release:
+    types:
+      - published
   push:
     tags:
       - "v*"
@@ -37,8 +40,8 @@ permissions:
   contents: write
 
 concurrency:
-  group: release-${{ github.ref }}
-  cancel-in-progress: false
+  group: release-${{ github.event.release.tag_name || inputs.tag || github.ref_name }}
+  cancel-in-progress: true
 
 jobs:
   prepare:
@@ -58,12 +61,17 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           REF_NAME: ${{ github.ref_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
           INPUT_TAG: ${{ inputs.tag }}
           INPUT_REF: ${{ inputs.ref }}
           INPUT_PUBLISH: ${{ inputs.publish_release }}
           RUN_NUMBER: ${{ github.run_number }}
         run: |
-          if [ "$EVENT_NAME" = "push" ]; then
+          if [ "$EVENT_NAME" = "release" ]; then
+            TAG="$RELEASE_TAG"
+            CHECKOUT_REF="$RELEASE_TAG"
+            SHOULD_PUBLISH="true"
+          elif [ "$EVENT_NAME" = "push" ]; then
             TAG="$REF_NAME"
             CHECKOUT_REF="$REF_NAME"
             SHOULD_PUBLISH="true"
