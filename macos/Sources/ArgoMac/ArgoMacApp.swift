@@ -4,7 +4,7 @@ import ArgoCore
 
 @main
 struct ArgoMacApp: App {
-    @State private var store = ArgoStore()
+    @State private var store = ArgoStore(seed: false)
     @State private var showSearchSheet = false
     @State private var showNewWorkSheet = false
     @State private var pendingDraftPrefill = WorkDraftPrefill()

@@ -19,7 +19,9 @@ const port = Number(process.env.ARGO_RUNTIME_PORT || '4310');
 const token = process.env.ARGO_RUNTIME_TOKEN || '';
 const dataDir = process.env.ARGO_RUNTIME_DATA_DIR || path.join(os.homedir(), '.argo-runtime');
 const provider = process.env.ARGO_DSH_PROVIDER || '';
-const model = process.env.ARGO_DSH_MODEL || '';
+const model = process.env.ARGO_DSH_MODEL || process.env.ARGO_LLM_MODEL || '';
+const llmBaseUrl = process.env.ARGO_LLM_BASE_URL || process.env.DEEPSEEK_BASE_URL || process.env.OPENAI_BASE_URL || '';
+const llmProtocol = process.env.ARGO_LLM_PROTOCOL || '';
 
 fs.mkdirSync(dataDir, { recursive: true });
 const pluginPatchPath = path.join(dataDir, 'argo-plugin.patch.yml');
@@ -47,6 +49,9 @@ const child = spawn(
     stdio: 'inherit',
     env: {
       ...process.env,
+      ...(llmBaseUrl ? { ARGO_LLM_BASE_URL: llmBaseUrl } : {}),
+      ...(llmProtocol ? { ARGO_LLM_PROTOCOL: llmProtocol } : {}),
+      ...(model ? { ARGO_LLM_MODEL: model } : {}),
       DSH_PERMISSION_MODE: mode === 'readonly' ? 'read-only' : 'workspace-write',
     },
   }

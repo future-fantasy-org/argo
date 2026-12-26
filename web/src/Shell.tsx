@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import {
   Blocks,
   BookOpen,
@@ -27,7 +27,6 @@ import {
   UsersRound,
   X,
   Zap,
-  PanelsTopLeft,
   ListTodo,
   Dot,
   ArrowUpRight,
@@ -40,6 +39,7 @@ import { Avatar, IconButton, Modal, Section, Blank } from './ui'
 import { JobRow } from './Panels'
 import { RunPill } from './Marks'
 import { moveRun } from './studio'
+import { probeDshHealth, type DshHealth } from './dshRuntime'
 
 const mac = /Mac|iPhone|iPad/.test(navigator.platform)
 export function Sidebar() {
@@ -63,11 +63,10 @@ export function Sidebar() {
     lang,
     changeLang,
   } = useApp()
-  const active = accessible ? runs.filter((r) => ['running', 'queue'].includes(r.status)) : []
   const labels = navTitles(t)
+  // Align primary navigation order with macOS benchmark (no standalone panorama/live-runs item)
   const main: [Page, LucideIcon, number?][] = [
     ['home', House],
-    ['panorama', PanelsTopLeft, active.length],
     ['work', SquareCheckBig],
     ['sessions', Clock3],
     ['automations', Zap],
@@ -145,7 +144,7 @@ export function Sidebar() {
             {(accessible ? main : [['enterprise', Building2] as [Page, LucideIcon, number?]]).map(
               ([id, Icon, count], i) => (
                 <div key={id}>
-                  {i === 5 && <div className="side-rule" />}
+                  {i === 4 && <div className="side-rule" />}
                   <button
                     className={'nav-item ' + (page === id ? 'current' : '')}
                     title={labels[id]}
@@ -266,6 +265,25 @@ export function Sidebar() {
 }
 export function HomeBar() {
   const { t, go, show, narrow, attentionCount, space, org } = useApp()
+  const [dshHealth, setDshHealth] = useState<DshHealth | null>(null)
+
+  useEffect(() => {
+    let alive = true
+    const check = () => {
+      void probeDshHealth().then((h) => {
+        if (alive) setDshHealth(h)
+      })
+    }
+    check()
+    const timer = window.setInterval(check, 15000)
+    return () => {
+      alive = false
+      window.clearInterval(timer)
+    }
+  }, [])
+
+  const shortModel = dshHealth?.defaultModel?.split('/').pop() || 'DSH'
+
   return (
     <header className="home-bar">
       <button onClick={() => go('enterprise')} className="org-path">
@@ -280,9 +298,19 @@ export function HomeBar() {
         <ChevronDown size={13} />
       </button>
       <div className="top-actions">
-        <button className="is-local" onClick={() => show({ type: 'help' })}>
-          <span />
-          {t('本地演示', 'Local demo')}
+        <button
+          className="is-local"
+          onClick={() => show({ type: 'settings', mode: 'runtime' })}
+          title={
+            dshHealth?.ok
+              ? `DSH ${dshHealth.dshVersion ?? ''} · ${dshHealth.defaultModel ?? ''}`
+              : t('点击配置 DSH 运行时与模型', 'Configure DSH runtime and model')
+          }
+        >
+          <span style={{ background: dshHealth?.ok ? '#16a34a' : '#d97706' }} />
+          {dshHealth?.ok
+            ? `DSH Super-Agent · ${shortModel}`
+            : t('DSH 未连接', 'DSH Offline')}
         </button>
         {!narrow && (
           <>

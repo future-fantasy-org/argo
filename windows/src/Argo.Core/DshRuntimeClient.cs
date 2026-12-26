@@ -298,6 +298,47 @@ public sealed class DshRuntimeClient
         }
     }
 
+    public async Task<ArgoProviderConfigView> GetProviderConfigAsync(CancellationToken ct = default)
+    {
+        var resp = await _http.GetAsync($"{BaseUrl}/v1/config", ct);
+        resp.EnsureSuccessStatusCode();
+        var json = await resp.Content.ReadAsStringAsync(ct);
+        return JsonSerializer.Deserialize<ArgoProviderConfigView>(json, JsonOpts)!;
+    }
+
+    public async Task<ArgoProviderConfigView> SaveProviderConfigAsync(string baseUrl, string? apiKey = null, string? model = null, string? protocol = null, CancellationToken ct = default)
+    {
+        var payload = new Dictionary<string, object?> { ["baseUrl"] = baseUrl };
+        if (apiKey is not null) payload["apiKey"] = apiKey;
+        if (!string.IsNullOrWhiteSpace(model)) payload["model"] = model;
+        if (!string.IsNullOrWhiteSpace(protocol)) payload["protocol"] = protocol;
+        using var content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+        var resp = await _http.PutAsync($"{BaseUrl}/v1/config", content, ct);
+        resp.EnsureSuccessStatusCode();
+        var json = await resp.Content.ReadAsStringAsync(ct);
+        return JsonSerializer.Deserialize<ArgoProviderConfigView>(json, JsonOpts)!;
+    }
+
+    public async Task<ArgoProviderTestResult> TestProviderConfigAsync(string? baseUrl = null, string? apiKey = null, CancellationToken ct = default)
+    {
+        var payload = new Dictionary<string, object?>();
+        if (!string.IsNullOrWhiteSpace(baseUrl)) payload["baseUrl"] = baseUrl;
+        if (!string.IsNullOrWhiteSpace(apiKey)) payload["apiKey"] = apiKey;
+        using var content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+        var resp = await _http.PostAsync($"{BaseUrl}/v1/config/test", content, ct);
+        var json = await resp.Content.ReadAsStringAsync(ct);
+        return JsonSerializer.Deserialize<ArgoProviderTestResult>(json, JsonOpts)!;
+    }
+
+    public async Task<ArgoPoolSnapshot> FetchPoolOverviewAsync(string? spaceId = null, CancellationToken ct = default)
+    {
+        var qs = string.IsNullOrWhiteSpace(spaceId) ? "" : $"?spaceId={Uri.EscapeDataString(spaceId)}";
+        var resp = await _http.GetAsync($"{BaseUrl}/v1/pool/overview{qs}", ct);
+        resp.EnsureSuccessStatusCode();
+        var json = await resp.Content.ReadAsStringAsync(ct);
+        return JsonSerializer.Deserialize<ArgoPoolSnapshot>(json, JsonOpts)!;
+    }
+
     public async Task<SuperAgentOverviewResponse> GetOverviewAsync(string spaceId, CancellationToken ct = default)
     {
         var resp = await _http.GetAsync($"{BaseUrl}/v1/superagent/overview?spaceId={Uri.EscapeDataString(spaceId)}", ct);
@@ -603,3 +644,40 @@ public sealed class DshRuntimeSupervisor : IDisposable
         Client = null;
     }
 }
+
+public sealed record ArgoProviderConfigView(
+    [property: JsonPropertyName("configured")] bool Configured,
+    [property: JsonPropertyName("baseUrl")] string BaseUrl,
+    [property: JsonPropertyName("protocol")] string Protocol,
+    [property: JsonPropertyName("model")] string Model,
+    [property: JsonPropertyName("apiKeySet")] bool ApiKeySet,
+    [property: JsonPropertyName("apiKeyMasked")] string ApiKeyMasked,
+    [property: JsonPropertyName("availableModels")] List<string>? AvailableModels,
+    [property: JsonPropertyName("source")] string Source);
+
+public sealed record ArgoProviderTestResult(
+    [property: JsonPropertyName("ok")] bool Ok,
+    [property: JsonPropertyName("status")] int? Status,
+    [property: JsonPropertyName("latencyMs")] int LatencyMs,
+    [property: JsonPropertyName("resolvedProtocol")] string ResolvedProtocol,
+    [property: JsonPropertyName("endpoint")] string Endpoint,
+    [property: JsonPropertyName("models")] List<string>? Models,
+    [property: JsonPropertyName("error")] string? Error);
+
+public sealed record ArgoStarboatAggregate(
+    [property: JsonPropertyName("state")] string State,
+    [property: JsonPropertyName("activeCount")] int ActiveCount,
+    [property: JsonPropertyName("queuedCount")] int QueuedCount,
+    [property: JsonPropertyName("pendingReviewCount")] int PendingReviewCount,
+    [property: JsonPropertyName("pendingAnswerCount")] int PendingAnswerCount,
+    [property: JsonPropertyName("pendingApprovalCount")] int PendingApprovalCount,
+    [property: JsonPropertyName("blockedCount")] int BlockedCount);
+
+public sealed record ArgoPoolSnapshot(
+    [property: JsonPropertyName("supervisorId")] string SupervisorId,
+    [property: JsonPropertyName("maxWorkers")] int MaxWorkers,
+    [property: JsonPropertyName("activeCount")] int ActiveCount,
+    [property: JsonPropertyName("queuedCount")] int QueuedCount,
+    [property: JsonPropertyName("attentionCount")] int AttentionCount,
+    [property: JsonPropertyName("idleCapacity")] int IdleCapacity,
+    [property: JsonPropertyName("starboat")] ArgoStarboatAggregate Starboat);

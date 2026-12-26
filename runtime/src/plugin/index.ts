@@ -27,6 +27,20 @@ import {
   type TicketMandate,
 } from '../superagent.js';
 import { WorkspaceMaterializer } from '../workspace.js';
+import {
+  ARGO_PROTOCOL_VERSION,
+  ARGO_RPC_ERROR_CODES,
+  ARGO_RUNTIME_PLUGIN_NAME,
+  ArgoRpcDomainError,
+  type ArgoCapability,
+  type ArgoProviderConfigInput,
+  type PoolWorkerNode,
+  type PoolWorkerStatus,
+} from '../protocol.js';
+import { ArgoProviderConfigStore } from '../kernel/config.js';
+import { WorkerPoolManager } from '../kernel/pool.js';
+import { ArgoProtocolRouter } from '../kernel/router.js';
+import { createNodeKvAdapter, createNodeSecretAdapter } from '../kernel/nodeAdapters.js';
 import type {
   AskSessionRequest,
   AuthorizedDocInput,
@@ -290,7 +304,85 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
   const identity = new AgentIdentityStore(dataDir);
   const superagent = new SuperAgentStateStore(dataDir);
   const materializer = new WorkspaceMaterializer(dataDir);
+  const providerConfig = new ArgoProviderConfigStore({
+    kv: createNodeKvAdapter(dataDir),
+    secrets: createNodeSecretAdapter(dataDir),
+    env: process.env,
+  });
   const queuedTicketDocs = new Map<string, { docs: AuthorizedDocInput[]; language: 'zh' | 'en' }>();
+
+  const nodeCapabilities: ArgoCapability[] =
+    runtimeMode === 'readonly'
+      ? ['fs.workspace', 'worker_pool', 'byok.config']
+      : [
+          'fs.workspace',
+          'exec.shell.native',
+          'exec.python',
+          'web.fetch',
+          'subagent',
+          'mcp',
+          'worker_pool',
+          'byok.config',
+        ];
+
+  function mapTicketStageToPoolStatus(ticket: SuperAgentTicket): PoolWorkerStatus {
+    if (ticket.stage === 'ended') {
+      return ticket.outcome === 'stopped_by_person' ? 'stopped' : 'completed';
+    }
+    if (ticket.stage === 'waiting') return 'idle';
+    return ticket.stage;
+  }
+
+  function ticketToPoolNode(ticket: SuperAgentTicket): PoolWorkerNode {
+    const isMain = ticket.chatKind === 'main' || ticket.id.startsWith('MAIN-');
+    const latestStep = ticket.toolSteps[ticket.toolSteps.length - 1];
+    return {
+      id: ticket.id,
+      role: isMain ? 'supervisor' : 'worker',
+      spaceId: ticket.spaceId,
+      actorId: ticket.mandate.actorId,
+      ticketId: ticket.id,
+      argoSessionId: ticket.argoSessionId,
+      dshSessionId: ticket.dshSessionId,
+      dshFingerprint: ticket.dshFingerprint,
+      workspacePath: ticket.workspacePath,
+      title: ticket.title,
+      prompt: ticket.prompt,
+      status: mapTicketStageToPoolStatus(ticket),
+      activeRunId: ticket.activeRunId,
+      modelLabel: ticket.modelLabel,
+      currentStepLabel: latestStep?.userLabelZh || latestStep?.name,
+      attentionQuestion: ticket.attentionQuestion,
+      errorDetail: ticket.errorDetail,
+      artifactCount: ticket.artifacts.length,
+      contextUsed: ticket.contextUsed,
+      contextSize: ticket.contextSize,
+      lastHeartbeatAt: ticket.updatedAt,
+      createdAt: ticket.createdAt,
+      updatedAt: ticket.updatedAt,
+    };
+  }
+
+  let argoRouter!: ArgoProtocolRouter;
+  const workerPool = new WorkerPoolManager({
+    maxWorkers: superagent.getPolicy().maxConcurrency,
+    onChange: (snapshot, changed) => {
+      if (argoRouter) {
+        argoRouter.emit(
+          'pool_update',
+          { pool: snapshot, worker: changed },
+          { workerId: changed?.id, argoSessionId: changed?.argoSessionId }
+        );
+      }
+    },
+  });
+
+  function syncPoolFromTickets(spaceId?: string): void {
+    for (const tk of superagent.listTickets(spaceId)) {
+      workerPool.syncNode(ticketToPoolNode(tk));
+    }
+  }
+  syncPoolFromTickets();
 
   const liveByArgoId = new Map<string, LiveSessionEntry>();
   const liveByDshId = new Map<string, LiveSessionEntry>();
@@ -365,6 +457,16 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
       } catch {
         run.subscribers.delete(res);
       }
+    }
+    if (argoRouter) {
+      const mappedType =
+        type === 'tool' ? 'step_card' : type;
+      argoRouter.emit(mappedType, payload, {
+        runId: run.runId,
+        traceId: run.traceId,
+        argoSessionId: run.argoSessionId,
+        dshSessionId: run.dshSessionId,
+      });
     }
   }
 
@@ -585,6 +687,7 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
         });
       }
       superagent.upsertTicket(ticket);
+      workerPool.syncNode(ticketToPoolNode(ticket));
       void drainTicketQueue();
     }
 
@@ -1126,8 +1229,207 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
   }
 
   // ---------------------------------------------------------------------------
-  // 5. HTTP + SSE Server
+  // 5. Unified Argo Protocol (`argo-rpc`) Router + HTTP/SSE Server
   // ---------------------------------------------------------------------------
+  async function dispatchPoolTicket(params: {
+    spaceId: string;
+    actorId: string;
+    title: string;
+    prompt: string;
+    docs?: AuthorizedDocInput[];
+    language?: 'zh' | 'en';
+  }): Promise<PoolWorkerNode> {
+    const evalDecision = superagent.evaluateTrigger({
+      sourceKind: 'workbench',
+      actorId: params.actorId,
+      prompt: params.prompt,
+      explicitMention: true,
+    });
+    const policy = superagent.getPolicy();
+    workerPool.setMaxWorkers(policy.maxConcurrency);
+    const hasSlot = superagent.activeWorkingCount() < policy.maxConcurrency;
+    const ticket = superagent.createTicket({
+      spaceId: params.spaceId,
+      actorId: params.actorId,
+      title: params.title,
+      prompt: params.prompt,
+      sourceKind: 'workbench',
+      evalDecision,
+      initialStage: hasSlot ? 'working' : 'queued',
+      chatKind: 'side',
+    });
+    const docs = params.docs ?? [];
+    const language = params.language ?? 'zh';
+    if (hasSlot) {
+      const promptText = buildSuperAgentPrompt(
+        {
+          argoSessionId: ticket.argoSessionId,
+          spaceId: ticket.spaceId,
+          actorId: params.actorId,
+          title: ticket.title,
+          prompt: ticket.prompt,
+          docs,
+          language,
+        },
+        docs
+      );
+      try {
+        await dispatchTicketWorker(ticket, promptText, docs);
+      } catch (err) {
+        ticket.stage = 'blocked';
+        ticket.errorDetail = err instanceof Error ? err.message : String(err);
+        superagent.upsertTicket(ticket);
+      }
+    } else {
+      queuedTicketDocs.set(ticket.id, { docs, language });
+    }
+    const node = ticketToPoolNode(superagent.getTicket(ticket.id) ?? ticket);
+    workerPool.syncNode(node);
+    return node;
+  }
+
+  argoRouter = new ArgoProtocolRouter({
+    handshake: async () => {
+      syncPoolFromTickets();
+      const provider = await providerConfig.getView();
+      return {
+        protocolVersion: ARGO_PROTOCOL_VERSION,
+        pluginName: ARGO_RUNTIME_PLUGIN_NAME,
+        dshVersion: '0.3.0-rc.4',
+        hostProfile: 'node',
+        runtimeMode,
+        capabilities: nodeCapabilities,
+        provider,
+        pool: workerPool.snapshot(),
+        latestSeq: argoRouter.latestSeq,
+      };
+    },
+    health: async () => {
+      syncPoolFromTickets();
+      const { route, models } = await discoverModels();
+      const provider = await providerConfig.getView();
+      const poolSnap = workerPool.snapshot();
+      return {
+        ok: true,
+        mode: 'native-cordis-plugin',
+        protocolVersion: ARGO_PROTOCOL_VERSION,
+        hostProfile: 'node',
+        runtimeMode,
+        dshVersion: '0.3.0-rc.4',
+        permissionMode: runtimeMode === 'readonly' ? 'read-only' : 'workspace-write',
+        providerConfigured: provider.configured || models.length > 0,
+        capabilities: nodeCapabilities,
+        defaultModel: provider.configured ? `${provider.protocol}/${provider.model}` : `${route[0]}/${route[1]}`,
+        availableModels: models,
+        activeSessions: liveByArgoId.size,
+        workerPool: {
+          active: poolSnap.activeCount,
+          max: poolSnap.maxWorkers,
+          queued: poolSnap.queuedCount,
+          attention: poolSnap.attentionCount,
+        },
+      };
+    },
+    configGet: () => providerConfig.getView(),
+    configSet: (input) => providerConfig.update(input),
+    configTest: (override) => providerConfig.testConnection(globalThis.fetch, override),
+    poolOverview: async (spaceId) => {
+      syncPoolFromTickets(spaceId);
+      return workerPool.snapshot(spaceId);
+    },
+    poolList: async (spaceId) => {
+      syncPoolFromTickets(spaceId);
+      return workerPool.list(spaceId);
+    },
+    poolDispatch: (params) => dispatchPoolTicket(params),
+    poolInspect: async (workerId) => {
+      const tk = superagent.getTicket(workerId);
+      if (tk) {
+        const node = ticketToPoolNode(tk);
+        workerPool.syncNode(node);
+        return node;
+      }
+      const existing = workerPool.get(workerId);
+      if (!existing) throw new Error(`Unknown workerId: ${workerId}`);
+      return existing;
+    },
+    poolSend: async ({ workerId, message, actorId }) => {
+      const tk = superagent.getTicket(workerId);
+      if (!tk) throw new Error(`Unknown workerId: ${workerId}`);
+      tk.messages.push({
+        id: `msg-${randomUUID().slice(0, 8)}`,
+        role: 'user',
+        actorId: actorId || tk.mandate.actorId,
+        text: message,
+        timestamp: new Date().toISOString(),
+      });
+      superagent.upsertTicket(tk);
+      const start = await dispatchTicketWorker(tk, message, []);
+      workerPool.syncNode(ticketToPoolNode(superagent.getTicket(tk.id) ?? tk));
+      return { ok: true, workerId, run: start };
+    },
+    poolStop: async ({ workerId, reason }) => {
+      const tk = superagent.getTicket(workerId);
+      if (!tk) throw new Error(`Unknown workerId: ${workerId}`);
+      if (tk.activeRunId) {
+        const run = runsById.get(tk.activeRunId);
+        if (run) {
+          run.cancelRequested = true;
+          liveByDshId.get(run.dshSessionId)?.handle.agent.cancel({ kind: 'user' });
+        }
+      }
+      tk.stage = 'ended';
+      tk.outcome = 'stopped_by_person';
+      tk.errorDetail = reason || 'Stopped by user';
+      tk.activeRunId = undefined;
+      tk.mandate.withdrawnAt = new Date().toISOString();
+      superagent.upsertTicket(tk);
+      void drainTicketQueue();
+      const node = ticketToPoolNode(tk);
+      workerPool.syncNode(node);
+      return node;
+    },
+    sessionList: async (spaceId) =>
+      superagent.listTickets(spaceId).map((t) => ({
+        argoSessionId: t.argoSessionId,
+        dshSessionId: t.dshSessionId,
+        ticketId: t.id,
+        spaceId: t.spaceId,
+        title: t.title,
+        stage: t.stage,
+      })),
+    workspaceTree: async (argoSessionId) => {
+      const rec = store.get(argoSessionId);
+      if (!rec) throw new Error(`WORKSPACE_MISSING: Session ${argoSessionId} not found`);
+      return {
+        argoSessionId,
+        artifacts: materializer.listArtifacts(rec.workspacePath),
+      };
+    },
+    workspaceRead: async ({ argoSessionId, path: relPath }) => {
+      const rec = store.get(argoSessionId);
+      if (!rec) throw new Error(`WORKSPACE_MISSING: Session ${argoSessionId} not found`);
+      return materializer.readArtifact(rec.workspacePath, relPath);
+    },
+    workspaceWrite: async ({ argoSessionId, path: relPath, content, expectedEtag, sourceTruncated }) => {
+      const rec = store.get(argoSessionId);
+      if (!rec) throw new Error(`WORKSPACE_MISSING: Session ${argoSessionId} not found`);
+      const saved = materializer.writeArtifactChecked(rec.workspacePath, relPath, content, {
+        expectedEtag,
+        sourceTruncated,
+      });
+      const tk = superagent.findTicketBySessionId(argoSessionId);
+      if (tk) {
+        tk.artifacts = materializer.listArtifacts(rec.workspacePath);
+        superagent.upsertTicket(tk);
+        workerPool.syncNode(ticketToPoolNode(tk));
+      }
+      return saved;
+    },
+    identityProfile: async (query) => identity.getProfile(query as ScopeQuery) as unknown as Record<string, unknown>,
+    identityAuditList: async (limit = 50) => store.recentAudit(limit),
+  });
+
   const server = http.createServer(async (req, res) => {
     if (req.method === 'OPTIONS') {
       res.writeHead(204, {
@@ -1155,20 +1457,123 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
       // GET /v1/health
       if (req.method === 'GET' && pathname === '/v1/health') {
         const { route, models } = await discoverModels();
+        const providerView = await providerConfig.getView();
+        syncPoolFromTickets();
+        const poolSnap = workerPool.snapshot();
         sendJson(res, 200, {
           ok: true,
           mode: 'native-cordis-plugin',
+          protocolVersion: ARGO_PROTOCOL_VERSION,
+          hostProfile: 'node',
           runtimeMode,
           dshVersion: '0.3.0-rc.4',
           permissionMode: runtimeMode === 'readonly' ? 'read-only' : 'workspace-write',
+          providerConfigured: providerView.configured || models.length > 0,
           capabilities:
             runtimeMode === 'readonly'
               ? ['read']
-              : ['workspace-write', 'bash', 'web', 'todo', 'subagent', 'artifacts'],
+              : ['workspace-write', 'bash', 'web', 'todo', 'subagent', 'artifacts', 'worker_pool', 'byok.config'],
           defaultModel: `${route[0]}/${route[1]}`,
           availableModels: models,
           activeSessions: liveByArgoId.size,
+          workerPool: {
+            active: poolSnap.activeCount,
+            max: poolSnap.maxWorkers,
+            queued: poolSnap.queuedCount,
+            attention: poolSnap.attentionCount,
+          },
         });
+        return;
+      }
+
+      // POST /v1/rpc — Unified Argo Protocol (JSON-RPC 2.0) endpoint
+      if (req.method === 'POST' && pathname === '/v1/rpc') {
+        const rpcBody = await readJsonBody<unknown>(req);
+        const rpcResp = await argoRouter.dispatch(rpcBody);
+        sendJson(res, 200, rpcResp);
+        return;
+      }
+
+      // GET /v1/rpc/events?fromSeq=<n> — monotonic seq SSE stream for Argo Protocol
+      if (req.method === 'GET' && pathname === '/v1/rpc/events') {
+        const fromSeq = Number(url.searchParams.get('fromSeq') || '0');
+        res.writeHead(200, {
+          'Content-Type': 'text/event-stream; charset=utf-8',
+          'Cache-Control': 'no-cache, no-transform',
+          Connection: 'keep-alive',
+          'Access-Control-Allow-Origin': '*',
+        });
+        const unsubscribe = argoRouter.subscribe(
+          (ev) => {
+            try {
+              res.write(`id: ${ev.seq}\ndata: ${JSON.stringify({ jsonrpc: '2.0', method: 'argo.event', params: ev })}\n\n`);
+            } catch {
+              unsubscribe();
+            }
+          },
+          Number.isFinite(fromSeq) ? fromSeq : 0
+        );
+        req.on('close', () => {
+          unsubscribe();
+        });
+        return;
+      }
+
+      // GET/PUT /v1/config — BYOK apiKey + baseUrl config (dsh web style)
+      if (pathname === '/v1/config' && (req.method === 'GET' || req.method === 'PUT')) {
+        if (req.method === 'PUT') {
+          const body = await readJsonBody<ArgoProviderConfigInput>(req);
+          const updated = await providerConfig.update(body);
+          argoRouter.emit('config_update', { provider: updated });
+          sendJson(res, 200, updated);
+          return;
+        }
+        sendJson(res, 200, await providerConfig.getView());
+        return;
+      }
+
+      // POST /v1/config/test — probe configured (or candidate) apiKey + baseUrl against /models
+      if (req.method === 'POST' && pathname === '/v1/config/test') {
+        const body = await readJsonBody<Partial<ArgoProviderConfigInput>>(req);
+        const result = await providerConfig.testConnection(
+          globalThis.fetch,
+          Object.keys(body).length > 0 ? body : undefined
+        );
+        sendJson(res, result.ok ? 200 : 400, result);
+        return;
+      }
+
+      // GET /v1/pool/overview — Super-Agent worker pool snapshot + Starboat aggregate
+      if (req.method === 'GET' && pathname === '/v1/pool/overview') {
+        const spaceId = url.searchParams.get('spaceId') || undefined;
+        syncPoolFromTickets(spaceId);
+        sendJson(res, 200, workerPool.snapshot(spaceId));
+        return;
+      }
+
+      // POST /v1/pool/dispatch — Dispatch an isolated worker node into the pool
+      if (req.method === 'POST' && pathname === '/v1/pool/dispatch') {
+        const body = await readJsonBody<{
+          spaceId?: string;
+          actorId?: string;
+          title?: string;
+          prompt?: string;
+          docs?: AuthorizedDocInput[];
+          language?: 'zh' | 'en';
+        }>(req);
+        if (!body.prompt?.trim()) {
+          sendJson(res, 400, { error: 'prompt is required' });
+          return;
+        }
+        const worker = await dispatchPoolTicket({
+          spaceId: body.spaceId || 'qingyu',
+          actorId: body.actorId || 'lin',
+          title: body.title || body.prompt.slice(0, 48),
+          prompt: body.prompt,
+          docs: body.docs,
+          language: body.language,
+        });
+        sendJson(res, 200, { worker, pool: workerPool.snapshot(body.spaceId || 'qingyu') });
         return;
       }
 
@@ -2116,6 +2521,18 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
 
       sendJson(res, 404, { error: 'Not found' });
     } catch (err) {
+      if (err instanceof ArgoRpcDomainError) {
+        const status =
+          err.code === ARGO_RPC_ERROR_CODES.CONFIG_INVALID ||
+          err.code === ARGO_RPC_ERROR_CODES.INVALID_PARAMS
+            ? 400
+            : err.code === ARGO_RPC_ERROR_CODES.NOT_FOUND ||
+                err.code === ARGO_RPC_ERROR_CODES.WORKER_NOT_FOUND
+              ? 404
+              : 409;
+        sendJson(res, status, { code: err.code, error: err.message, data: err.data });
+        return;
+      }
       const code = (err as NodeJS.ErrnoException)?.code;
       const message = err instanceof Error ? err.message : String(err);
       if (
@@ -2135,6 +2552,8 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
     const actualPort = typeof addr === 'object' && addr ? addr.port : port;
     const handshake = {
       type: 'argo-runtime-ready',
+      protocolVersion: ARGO_PROTOCOL_VERSION,
+      hostProfile: 'node',
       host,
       port: actualPort,
       token: authToken,

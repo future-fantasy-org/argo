@@ -6,29 +6,33 @@ import {
   approveSuperagentTicket,
   createAgentGoal,
   createSuperagentTicket,
+  deleteSuperagentTicket,
   fetchAgentProfile,
   fetchArtifactContent,
+  fetchPoolOverview,
   fetchSuperagentOverview,
   generateFeedAndIdeas,
   getDshBaseUrl,
+  getProviderConfig,
   probeDshHealth,
   replySuperagentTicket,
   saveAgentMemory,
   saveAgentSoul,
   saveArtifactContent,
   saveFeedInstructions,
+  saveProviderConfig,
   sendFeedFeedback,
   setDshBaseUrl,
   setFeedAdoption,
   stepDisplayLabel,
   stopSuperagentTicket,
   subscribeRunEvents,
+  testProviderConfig,
   toggleFeedLike,
   updateAgentGoal,
   updateSuperagentPolicy,
 } from './dshRuntime'
 import type {
-  AcceptMode,
   AgentFeedItem,
   AgentGoalItem,
   AgentProfileState,
@@ -41,6 +45,7 @@ import type {
 import { download } from './Execution'
 import { ArgoStarboat } from './ArgoStarboat'
 import type { StarboatState } from './ArgoStarboat'
+import { SuperAgentChatSidebar } from './SuperAgentChatSidebar'
 
 function stageLabel(t: (zh: string, en: string) => string, ticket: SuperAgentTicket): string {
   switch (ticket.stage) {
@@ -284,7 +289,7 @@ function CsvTable({ csv }: { csv: string }) {
 }
 
 export function SuperAgentPanel() {
-  const { t, lang, who, space, org, db, say } = useApp()
+  const { t, lang, who, space, org, db, say, show } = useApp()
   const orgId = org?.id || 'yuanfan'
   const spaceId = space?.id || 'qingyu'
   const scope = useMemo(() => ({ orgId, spaceId, actorId: who }), [orgId, spaceId, who])
@@ -294,7 +299,13 @@ export function SuperAgentPanel() {
   const [overview, setOverview] = useState<SuperAgentOverview | null>(null)
   const [profile, setProfile] = useState<AgentProfileState | null>(null)
   const [endpointInput, setEndpointInput] = useState(getDshBaseUrl())
-  const [showChats, setShowChats] = useState(false)
+  const [llmBaseUrl, setLlmBaseUrl] = useState('https://api.deepseek.com/anthropic')
+  const [llmApiKey, setLlmApiKey] = useState('')
+  const [llmModel, setLlmModel] = useState('deepseek-chat')
+  const [byokStatus, setByokStatus] = useState('')
+  const [poolSummary, setPoolSummary] = useState('')
+  const [showChats, setShowChats] = useState(true)
+  const [creatingNewSideChat, setCreatingNewSideChat] = useState(false)
   const [showCanvas, setShowCanvas] = useState(true)
   const [showInspector, setShowInspector] = useState(false)
   const [inspectorTab, setInspectorTab] = useState<'activity' | 'goals' | 'approvals' | 'identity' | 'feed'>('activity')
@@ -329,11 +340,24 @@ export function SuperAgentPanel() {
     setHealth(h)
     if (!h?.ok) return
     try {
-      const [ov, prof] = await Promise.all([fetchSuperagentOverview(spaceId), fetchAgentProfile(scope)])
+      const [ov, prof, cfg, pool] = await Promise.all([
+        fetchSuperagentOverview(spaceId),
+        fetchAgentProfile(scope),
+        getProviderConfig().catch(() => null),
+        fetchPoolOverview(spaceId).catch(() => null),
+      ])
       setOverview(ov)
       setProfile(prof)
       setFeedInstDraft(prof.feedInstructions || '')
       setSelectedId((prev) => prev || ov.tickets[0]?.id || null)
+      if (cfg) {
+        setLlmBaseUrl(cfg.baseUrl)
+        setLlmModel(cfg.model)
+        setByokStatus(cfg.configured ? `${cfg.protocol} · ${cfg.apiKeyMasked}` : '')
+      }
+      if (pool) {
+        setPoolSummary(`${pool.activeCount}/${pool.maxWorkers} active · ${pool.queuedCount} queued`)
+      }
     } catch {
       // ignore
     }
@@ -347,7 +371,14 @@ export function SuperAgentPanel() {
   }, [refresh])
 
   const tickets = overview?.tickets ?? []
-  const selected = tickets.find((tk) => tk.id === selectedId) ?? tickets[0] ?? null
+  const mainTicket =
+    tickets.find((tk) => tk.chatKind === 'main' || tk.id.startsWith('MAIN-')) ?? null
+  const sideTickets = tickets.filter(
+    (tk) => tk.chatKind !== 'main' && !tk.id.startsWith('MAIN-'),
+  )
+  const selected = creatingNewSideChat
+    ? null
+    : (tickets.find((tk) => tk.id === selectedId) ?? mainTicket ?? tickets[0] ?? null)
 
   const openArtifact = useCallback(async (ticket: SuperAgentTicket, art: WorkspaceArtifact) => {
     setArtifactPath(art.path)
@@ -424,13 +455,14 @@ export function SuperAgentPanel() {
     setBusy(true)
     setComposer('')
     try {
-      if (selected) {
+      if (selected && !creatingNewSideChat) {
         const res = await replySuperagentTicket(selected.id, who, text)
         await refresh()
         attachStream(selected.id, res.run.runId)
       } else {
         const res = await createSuperagentTicket({ spaceId, actorId: who, prompt: text, language: lang === 'en' ? 'en' : 'zh' })
         if (res.accepted && res.ticket) {
+          setCreatingNewSideChat(false)
           setSelectedId(res.ticket.id)
           setArtifactPath(null)
           setShowCanvas(true)
@@ -460,6 +492,37 @@ export function SuperAgentPanel() {
             {t('连接', 'Connect')}
           </button>
         </div>
+        <div style={{ marginTop: 16, paddingTop: 14, borderTop: '1px solid var(--line)', display: 'grid', gap: 8 }}>
+          <div style={{ fontSize: 12, fontWeight: 600 }}>{t('模型接入（仅需 Base URL + API Key）', 'Model BYOK (Base URL + API Key)')}</div>
+          <input placeholder="Base URL (e.g. https://api.deepseek.com/anthropic)" value={llmBaseUrl} onChange={(e) => setLlmBaseUrl(e.target.value)} style={{ padding: '7px 10px', borderRadius: 8, border: '1px solid var(--border)' }} />
+          <input type="password" placeholder="API Key (sk-...)" value={llmApiKey} onChange={(e) => setLlmApiKey(e.target.value)} style={{ padding: '7px 10px', borderRadius: 8, border: '1px solid var(--border)' }} />
+          <div style={{ display: 'flex', gap: 8 }}>
+            <input placeholder="Model (optional)" value={llmModel} onChange={(e) => setLlmModel(e.target.value)} style={{ flex: 1, padding: '7px 10px', borderRadius: 8, border: '1px solid var(--border)' }} />
+            <button
+              className="btn"
+              onClick={() => {
+                void (async () => {
+                  try {
+                    const saved = await saveProviderConfig({
+                      baseUrl: llmBaseUrl,
+                      ...(llmApiKey.trim() ? { apiKey: llmApiKey.trim() } : {}),
+                      model: llmModel,
+                    })
+                    setLlmApiKey('')
+                    const check = await testProviderConfig()
+                    setByokStatus(check.ok ? `${check.resolvedProtocol} · ${check.latencyMs}ms · ${saved.apiKeyMasked}` : (check.error || 'Failed'))
+                  } catch (err) {
+                    setByokStatus(err instanceof Error ? err.message : String(err))
+                  }
+                })()
+              }}
+            >
+              {t('保存并测试', 'Save & Test')}
+            </button>
+          </div>
+          {byokStatus && <div style={{ fontSize: 12, color: 'var(--muted)' }}>{byokStatus}</div>}
+          {poolSummary && <div style={{ fontSize: 12, color: 'var(--muted)' }}>Worker Pool: {poolSummary}</div>}
+        </div>
       </div>
     )
   }
@@ -482,13 +545,46 @@ export function SuperAgentPanel() {
 
   return (
     <div style={{ display: 'flex', height: 'calc(100vh - 100px)', border: '1px solid var(--line)', borderRadius: 14, overflow: 'hidden', background: 'var(--paper)' }}>
-      {/* Left Calm Conversational Pane */}
+      {/* 1. macOS-faithful Left Chat Column (Search + Main chat + Side chats +) */}
+      {!fullscreen && showChats && (
+        <SuperAgentChatSidebar
+          t={t}
+          mainTicket={mainTicket}
+          sideTickets={sideTickets}
+          selectedId={selected?.id ?? null}
+          creatingNewSideChat={creatingNewSideChat}
+          policyMode={policyMode}
+          onSelectTicket={(id) => {
+            setCreatingNewSideChat(false)
+            setSelectedId(id)
+            setArtifactPath(null)
+            setShowSteps(false)
+          }}
+          onStartNewSideChat={() => {
+            setCreatingNewSideChat(true)
+            setArtifactPath(null)
+            setShowSteps(false)
+          }}
+          onDeleteSideChat={(id) => {
+            void deleteSuperagentTicket(id).then(() => {
+              if (selectedId === id) setSelectedId(mainTicket?.id ?? null)
+              return refresh()
+            })
+          }}
+          onChangePolicy={(mode) => {
+            void updateSuperagentPolicy({ acceptMode: mode }).then(refresh)
+          }}
+          onToggleByok={() => show({ type: 'settings', mode: 'runtime' })}
+        />
+      )}
+
+      {/* 2. Center Calm Conversational Pane */}
       {!fullscreen && (
-        <div style={{ width: showCanvas ? 390 : '100%', minWidth: 330, display: 'flex', flexDirection: 'column', borderRight: showCanvas ? '1px solid var(--line)' : 'none', position: 'relative' }}>
-          {/* 52px Argo Header with Starboat Trigger */}
+        <div style={{ flex: 1, minWidth: 340, display: 'flex', flexDirection: 'column', borderRight: showCanvas ? '1px solid var(--line)' : 'none', position: 'relative' }}>
+          {/* 52px Argo Header with Sidebar Toggle + Starboat Trigger */}
           <div style={{ height: 52, padding: '0 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid var(--line)' }}>
-            <button className="btn" style={{ borderRadius: 999, padding: '4px 12px', fontSize: 12 }} onClick={() => setShowChats((v) => !v)}>
-              ≡ Chats {(overview?.counts.attention ?? 0) > 0 ? `· ${overview?.counts.attention}` : ''}
+            <button className="btn" style={{ borderRadius: 999, padding: '4px 10px', fontSize: 12 }} onClick={() => setShowChats((v) => !v)}>
+              ≡ {!showChats ? `Chats${(overview?.counts.attention ?? 0) > 0 ? ` · ${overview?.counts.attention}` : ''}` : ''}
             </button>
             <button
               onClick={() => setShowInspector((v) => !v)}
@@ -509,130 +605,152 @@ export function SuperAgentPanel() {
                 </div>
               </div>
             </button>
-            <div style={{ display: 'flex', gap: 4 }}>
-              <select
-                value={policyMode}
-                onChange={(e) => void updateSuperagentPolicy({ acceptMode: e.target.value as AcceptMode }).then(refresh)}
-                style={{ fontSize: 11, borderRadius: 999, padding: '3px 8px', border: '1px solid var(--border)', background: 'var(--soft)' }}
-              >
-                <option value="auto">AUTO</option>
-                <option value="observe">OBSERVE</option>
-                <option value="off">OFF</option>
-              </select>
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+              {(selected?.artifacts.filter((a) => a.isOutput).length ?? 0) > 0 && (
+                <button
+                  className="btn"
+                  style={{ borderRadius: 999, padding: '4px 10px', fontSize: 11.5 }}
+                  onClick={() => setShowCanvas((v) => !v)}
+                >
+                  {t(
+                    `右侧预览 (${selected?.artifacts.filter((a) => a.isOutput).length ?? 0})`,
+                    `Preview (${selected?.artifacts.filter((a) => a.isOutput).length ?? 0})`,
+                  )}
+                </button>
+              )}
             </div>
           </div>
 
-          {/* Collapsible Chats Drawer Overlay */}
-          {showChats && (
-            <div style={{ position: 'absolute', top: 52, left: 12, width: 280, maxHeight: 340, overflowY: 'auto', zIndex: 20, background: 'var(--paper)', border: '1px solid var(--border)', borderRadius: 12, boxShadow: '0 12px 32px rgba(0,0,0,0.16)', padding: 8, display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <button className="btn primary" style={{ fontSize: 12, marginBottom: 4 }} onClick={() => { setSelectedId(null); setArtifactPath(null); setShowChats(false) }}>
-                + {t('新建 Super-Agent 任务', 'New Mission')}
-              </button>
-              {tickets.map((tk) => (
-                <button
-                  key={tk.id}
-                  onClick={() => { setSelectedId(tk.id); setArtifactPath(null); setShowChats(false) }}
-                  style={{ textAlign: 'left', padding: '8px 10px', borderRadius: 8, border: 'none', background: tk.id === selected?.id ? 'var(--soft)' : 'transparent', cursor: 'pointer' }}
-                >
-                  <div style={{ fontSize: 12.5, fontWeight: 600 }}>{tk.title}</div>
-                  <div style={{ fontSize: 11, color: 'var(--muted)' }}>{tk.id} · {stageLabel(t, tk)} · {tk.artifacts.filter((a) => a.isOutput).length} outputs</div>
-                </button>
-              ))}
-            </div>
-          )}
-
-          {/* Stream Body */}
+          {/* Full Multi-Turn Stream Body (aligned 1:1 with macOS SuperAgentChatView) */}
           <div style={{ flex: 1, overflowY: 'auto', padding: 16, display: 'flex', flexDirection: 'column', gap: 14 }}>
-            {selected ? (
-              <>
-                <div style={{ alignSelf: 'flex-end', maxWidth: '88%', padding: '9px 14px', borderRadius: 16, background: 'var(--soft)', fontSize: 13 }}>
-                  {selected.prompt}
-                </div>
+            {selected && (selected.prompt || (selected.messages && selected.messages.length > 0) || selected.responseText) ? (() => {
+              const history = selected.messages ?? []
+              const lastAssistantId = [...history].reverse().find((m) => m.role !== 'user')?.id
+              const outputArtifacts = selected.artifacts.filter((a) => a.isOutput)
+              const hasStreamingTail =
+                Boolean(selected.responseText) &&
+                history[history.length - 1]?.text !== selected.responseText
 
-                {/* Collapsible Execution Pill (Natural Language by default, opt-in Technical Details) */}
-                <button
-                  onClick={() => setShowSteps((v) => !v)}
-                  style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 12px', borderRadius: 10, border: 'none', background: 'var(--soft)', fontSize: 12, color: 'var(--muted)', cursor: 'pointer' }}
-                >
-                  <span>
-                    {selected.stage === 'working'
-                      ? (selected.toolSteps.filter((s) => s.status === 'in_progress').at(-1)
-                          ? stepDisplayLabel(selected.toolSteps.filter((s) => s.status === 'in_progress').at(-1)!, lang)
-                          : t('正在处理中…', 'Working…'))
-                      : selected.outcome === 'stopped_by_person'
-                        ? t(`已中断 · 已完成 ${selected.toolSteps.filter((s) => s.status === 'completed').length}/${selected.toolSteps.length} 项，产出 ${selected.artifacts.filter((a) => a.isOutput).length} 个文件`, `Interrupted · ${selected.toolSteps.filter((s) => s.status === 'completed').length}/${selected.toolSteps.length} done`)
-                        : selected.stage === 'blocked'
-                          ? t(`执行未完成 · ${selected.toolSteps.filter((s) => s.status === 'completed').length}/${selected.toolSteps.length} 项完成`, `Incomplete · ${selected.toolSteps.filter((s) => s.status === 'completed').length}/${selected.toolSteps.length} done`)
-                          : t(`已完成 ${selected.toolSteps.filter((s) => s.status === 'completed').length} 项处理 · 产出 ${selected.artifacts.filter((a) => a.isOutput).length} 个文件`, `Completed ${selected.toolSteps.filter((s) => s.status === 'completed').length} steps · ${selected.artifacts.filter((a) => a.isOutput).length} outputs`)}
-                  </span>
-                  <span>{showSteps ? '▴' : '▾'}</span>
-                </button>
-                {showSteps && (
-                  <div style={{ padding: 10, borderRadius: 10, border: '1px solid var(--line)', fontSize: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
-                    {selected.toolSteps.map((s) => (
-                      <div key={s.id} style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, color: s.status === 'denied' ? '#dc2626' : 'inherit' }}>
-                          <span>{s.status === 'completed' ? '✓' : s.status === 'denied' ? '✕' : '⋯'} {stepDisplayLabel(s, lang)}</span>
-                        </div>
-                        {s.errorMessage && (
-                          <div style={{ fontSize: 11, color: '#dc2626', paddingLeft: 16 }}>{s.errorMessage}</div>
-                        )}
-                        <details style={{ paddingLeft: 16, fontSize: 11, color: 'var(--muted)' }}>
-                          <summary style={{ cursor: 'pointer' }}>{t('技术详情', 'Technical details')}</summary>
-                          <pre style={{ margin: '4px 0 0', padding: 6, borderRadius: 6, background: 'var(--soft)', whiteSpace: 'pre-wrap', fontSize: 10.5 }}>
-                            {s.technicalDetail || `${s.name}\n${s.inputPreview}`}
-                          </pre>
-                        </details>
-                      </div>
-                    ))}
+              const renderDeliverableCard = (text: string, attachOutputs: boolean) => (
+                <div style={{ borderRadius: 16, border: '1px solid var(--line)', background: 'var(--surface)', overflow: 'hidden' }}>
+                  <div style={{ padding: 16 }}>
+                    <RichMarkdown text={text} compact />
                   </div>
-                )}
-
-                {/* Muse-style Deliverable Card with Rendered Markdown + File Footer */}
-                {selected.responseText && (
-                  <div style={{ borderRadius: 16, border: '1px solid var(--line)', background: 'var(--surface)', overflow: 'hidden' }}>
-                    <div style={{ padding: 16 }}>
-                      <RichMarkdown text={selected.responseText} compact />
+                  {attachOutputs && outputArtifacts.length > 0 && (
+                    <div style={{ borderTop: '1px solid var(--line)' }}>
+                      {outputArtifacts.map((art) => (
+                        <button
+                          key={art.path}
+                          onClick={() => { setShowCanvas(true); setCanvasMode('preview'); void openArtifact(selected, art) }}
+                          style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', border: 'none', borderBottom: '1px solid var(--line)', background: artifactPath === art.path ? 'var(--soft)' : 'transparent', cursor: 'pointer', textAlign: 'left' }}
+                        >
+                          <span style={{ fontSize: 10, fontWeight: 700, padding: '4px 6px', borderRadius: 6, border: '1px solid var(--border)', background: 'var(--paper)' }}>
+                            {(art.ext || 'DOC').toUpperCase()}
+                          </span>
+                          <span style={{ flex: 1, fontSize: 12.5, fontWeight: 600 }}>{art.name}</span>
+                          <span style={{ fontSize: 11, color: 'var(--muted)' }}>›</span>
+                        </button>
+                      ))}
                     </div>
-                    {selected.artifacts.filter((a) => a.isOutput).length > 0 && (
-                      <div style={{ borderTop: '1px solid var(--line)' }}>
-                        {selected.artifacts
-                          .filter((a) => a.isOutput)
-                          .map((art) => (
-                            <button
-                              key={art.path}
-                              onClick={() => { setShowCanvas(true); setCanvasMode('preview'); void openArtifact(selected, art) }}
-                              style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', border: 'none', borderBottom: '1px solid var(--line)', background: artifactPath === art.path ? 'var(--soft)' : 'transparent', cursor: 'pointer', textAlign: 'left' }}
-                            >
-                              <span style={{ fontSize: 10, fontWeight: 700, padding: '4px 6px', borderRadius: 6, border: '1px solid var(--border)', background: 'var(--paper)' }}>
-                                {(art.ext || 'DOC').toUpperCase()}
-                              </span>
-                              <span style={{ flex: 1, fontSize: 12.5, fontWeight: 600 }}>{art.name}</span>
-                              <span style={{ fontSize: 11, color: 'var(--muted)' }}>›</span>
-                            </button>
+                  )}
+                </div>
+              )
+
+              return (
+                <>
+                  {history.length > 0 ? (
+                    history.map((msg) =>
+                      msg.role === 'user' ? (
+                        <div
+                          key={msg.id}
+                          style={{ alignSelf: 'flex-end', maxWidth: '88%', padding: '9px 14px', borderRadius: 16, background: 'var(--soft)', fontSize: 13, whiteSpace: 'pre-wrap' }}
+                        >
+                          {msg.text}
+                        </div>
+                      ) : (
+                        <div key={msg.id}>
+                          {renderDeliverableCard(msg.text, !hasStreamingTail && msg.id === lastAssistantId)}
+                        </div>
+                      ),
+                    )
+                  ) : selected.prompt ? (
+                    <div style={{ alignSelf: 'flex-end', maxWidth: '88%', padding: '9px 14px', borderRadius: 16, background: 'var(--soft)', fontSize: 13, whiteSpace: 'pre-wrap' }}>
+                      {selected.prompt}
+                    </div>
+                  ) : null}
+
+                  {/* Collapsible Execution Pill (Natural Language by default, opt-in Technical Details) */}
+                  {(selected.toolSteps.length > 0 || selected.stage === 'working') && (
+                    <>
+                      <button
+                        onClick={() => setShowSteps((v) => !v)}
+                        style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 12px', borderRadius: 10, border: 'none', background: 'var(--soft)', fontSize: 12, color: 'var(--muted)', cursor: 'pointer' }}
+                      >
+                        <span>
+                          {selected.stage === 'working'
+                            ? (selected.toolSteps.filter((s) => s.status === 'in_progress').at(-1)
+                                ? stepDisplayLabel(selected.toolSteps.filter((s) => s.status === 'in_progress').at(-1)!, lang)
+                                : t('正在处理中…', 'Working…'))
+                            : selected.outcome === 'stopped_by_person'
+                              ? t(`已中断 · 已完成 ${selected.toolSteps.filter((s) => s.status === 'completed').length}/${selected.toolSteps.length} 项，产出 ${outputArtifacts.length} 个文件`, `Interrupted · ${selected.toolSteps.filter((s) => s.status === 'completed').length}/${selected.toolSteps.length} done`)
+                              : selected.stage === 'blocked'
+                                ? t(`执行未完成 · ${selected.toolSteps.filter((s) => s.status === 'completed').length}/${selected.toolSteps.length} 项完成`, `Incomplete · ${selected.toolSteps.filter((s) => s.status === 'completed').length}/${selected.toolSteps.length} done`)
+                                : t(`已完成 ${selected.toolSteps.filter((s) => s.status === 'completed').length} 项处理 · 产出 ${outputArtifacts.length} 个文件`, `Completed ${selected.toolSteps.filter((s) => s.status === 'completed').length} steps · ${outputArtifacts.length} outputs`)}
+                        </span>
+                        <span>{showSteps ? '▴' : '▾'}</span>
+                      </button>
+                      {showSteps && (
+                        <div style={{ padding: 10, borderRadius: 10, border: '1px solid var(--line)', fontSize: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                          {selected.toolSteps.map((s) => (
+                            <div key={s.id} style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, color: s.status === 'denied' ? '#dc2626' : 'inherit' }}>
+                                <span>{s.status === 'completed' ? '✓' : s.status === 'denied' ? '✕' : '⋯'} {stepDisplayLabel(s, lang)}</span>
+                              </div>
+                              {s.errorMessage && (
+                                <div style={{ fontSize: 11, color: '#dc2626', paddingLeft: 16 }}>{s.errorMessage}</div>
+                              )}
+                              <details style={{ paddingLeft: 16, fontSize: 11, color: 'var(--muted)' }}>
+                                <summary style={{ cursor: 'pointer' }}>{t('技术详情', 'Technical details')}</summary>
+                                <pre style={{ margin: '4px 0 0', padding: 6, borderRadius: 6, background: 'var(--soft)', whiteSpace: 'pre-wrap', fontSize: 10.5 }}>
+                                  {s.technicalDetail || `${s.name}\n${s.inputPreview}`}
+                                </pre>
+                              </details>
+                            </div>
                           ))}
-                      </div>
+                        </div>
+                      )}
+                    </>
+                  )}
+
+                  {/* Live streaming response not yet committed into selected.messages */}
+                  {hasStreamingTail && renderDeliverableCard(selected.responseText, true)}
+
+                  {selected.errorDetail && (
+                    <div style={{ padding: 10, borderRadius: 10, background: 'rgba(220,38,38,0.08)', color: '#dc2626', fontSize: 12 }}>
+                      {selected.errorDetail}
+                    </div>
+                  )}
+
+                  {/* Stacked Action Pills */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'flex-start' }}>
+                    {selected.stage === 'working' && (
+                      <button className="btn" style={{ borderRadius: 10 }} onClick={() => void stopSuperagentTicket(selected.id).then(refresh)}>
+                        {t('停止当前 Worker', 'Stop Worker')}
+                      </button>
+                    )}
+                    {selected.stage === 'awaiting_review' && (
+                      <button className="btn" style={{ borderRadius: 10 }} onClick={() => void approveSuperagentTicket(selected.id).then(refresh)}>
+                        ✓ {t('签收完成本次交付', 'Approve & Complete')}
+                      </button>
                     )}
                   </div>
-                )}
-
-                {/* Stacked Action Pills */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'flex-start' }}>
-                  {selected.stage === 'working' && (
-                    <button className="btn" style={{ borderRadius: 10 }} onClick={() => void stopSuperagentTicket(selected.id).then(refresh)}>
-                      {t('停止当前 Worker', 'Stop Worker')}
-                    </button>
-                  )}
-                  {selected.stage === 'awaiting_review' && (
-                    <button className="btn" style={{ borderRadius: 10 }} onClick={() => void approveSuperagentTicket(selected.id).then(refresh)}>
-                      ✓ {t('签收完成本次交付', 'Approve & Complete')}
-                    </button>
-                  )}
-                </div>
-              </>
-            ) : (
+                </>
+              )
+            })() : (
               <div style={{ margin: 'auto', textAlign: 'center', color: 'var(--muted)', fontSize: 13 }}>
-                {t('在下方输入目标，Worker 将在右侧实时生成可预览、可编辑的报告与页面。', 'Send a goal below to generate live previewable artifacts.')}
+                {creatingNewSideChat
+                  ? t('新并行会话已就绪，在下方输入目标开始执行。', 'New side chat ready. Send a goal below to start.')
+                  : t('在下方输入目标，Worker 将在右侧实时生成可预览、可编辑的报告与页面。', 'Send a goal below to generate live previewable artifacts.')}
               </div>
             )}
           </div>

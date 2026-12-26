@@ -1,5 +1,7 @@
 export type AcceptMode = 'auto' | 'observe' | 'off'
 
+export type TicketOutcome = 'completed' | 'stopped_by_person' | 'dropped'
+
 export type TicketStage =
   | 'awaiting_answer'
   | 'awaiting_review'
@@ -85,14 +87,23 @@ export interface EvalDecision {
   createdAt: string
 }
 
+export interface TicketMessage {
+  id: string
+  role: 'user' | 'assistant' | 'system'
+  actorId: string
+  text: string
+  timestamp: string
+}
+
 export interface SuperAgentTicket {
   id: string
+  chatKind?: 'main' | 'side'
   spaceId: string
   argoSessionId: string
   title: string
   prompt: string
   stage: TicketStage
-  outcome: string | null
+  outcome: TicketOutcome | null
   mandate: TicketMandate
   evalDecisionId: string
   dshSessionId?: string
@@ -105,7 +116,9 @@ export interface SuperAgentTicket {
   toolSteps: TicketToolStep[]
   thinkingText: string
   responseText: string
+  messages?: TicketMessage[]
   artifacts: WorkspaceArtifact[]
+  attentionQuestion?: string
   errorDetail?: string
   contextUsed?: number
   contextSize?: number
@@ -296,6 +309,15 @@ export async function stopSuperagentTicket(ticketId: string): Promise<SuperAgent
   })
   if (!res.ok) throw new Error(`HTTP ${res.status}`)
   return (await res.json()) as SuperAgentTicket
+}
+
+export async function deleteSuperagentTicket(ticketId: string): Promise<{ deleted: boolean }> {
+  const res = await fetch(`${getDshBaseUrl()}/v1/superagent/tickets/${encodeURIComponent(ticketId)}`, {
+    method: 'DELETE',
+    headers: authHeaders(),
+  })
+  if (!res.ok) throw new Error(`HTTP ${res.status}`)
+  return (await res.json()) as { deleted: boolean }
 }
 
 export async function fetchArtifactContent(
@@ -667,4 +689,91 @@ export function subscribeRunEvents(
     onDone?.()
   }
   return () => es.close()
+}
+
+// ---------------------------------------------------------------------------
+// Unified Argo Protocol (argo-rpc v1.0), BYOK apiKey+baseUrl & Worker Pool
+// ---------------------------------------------------------------------------
+
+export interface ArgoProviderConfigView {
+  configured: boolean
+  baseUrl: string
+  protocol: 'anthropic' | 'openai'
+  model: string
+  apiKeySet: boolean
+  apiKeyMasked: string
+  availableModels: string[]
+  source: 'stored' | 'env' | 'unconfigured'
+  updatedAt: string
+}
+
+export interface ArgoProviderTestResult {
+  ok: boolean
+  status?: number
+  latencyMs: number
+  resolvedProtocol: 'anthropic' | 'openai'
+  endpoint: string
+  models: string[]
+  error?: string
+}
+
+export interface ArgoStarboatAggregate {
+  state: 'idle' | 'working' | 'needs_attention' | 'completed'
+  activeCount: number
+  queuedCount: number
+  pendingReviewCount: number
+  pendingAnswerCount: number
+  pendingApprovalCount: number
+  blockedCount: number
+  bannerLabel: { zh: string; en: string }
+}
+
+export interface ArgoPoolSnapshot {
+  supervisorId: string
+  maxWorkers: number
+  activeCount: number
+  queuedCount: number
+  attentionCount: number
+  idleCapacity: number
+  starboat: ArgoStarboatAggregate
+}
+
+export async function callArgoRpc<R = unknown>(
+  method: string,
+  params: Record<string, unknown> = {},
+): Promise<R> {
+  const res = await fetch(`${getDshBaseUrl()}/v1/rpc`, {
+    method: 'POST',
+    headers: authHeaders(true),
+    body: JSON.stringify({ jsonrpc: '2.0', id: Date.now(), method, params }),
+  })
+  const payload = (await res.json()) as { result?: R; error?: { code: number; message: string } }
+  if (payload.error) throw new Error(`${payload.error.message} (${payload.error.code})`)
+  return payload.result as R
+}
+
+export async function getProviderConfig(): Promise<ArgoProviderConfigView> {
+  return callArgoRpc<ArgoProviderConfigView>('runtime.config.get')
+}
+
+export async function saveProviderConfig(input: {
+  baseUrl: string
+  apiKey?: string
+  model?: string
+  protocol?: 'anthropic' | 'openai'
+}): Promise<ArgoProviderConfigView> {
+  return callArgoRpc<ArgoProviderConfigView>('runtime.config.set', input)
+}
+
+export async function testProviderConfig(override?: {
+  baseUrl?: string
+  apiKey?: string
+  model?: string
+  protocol?: 'anthropic' | 'openai'
+}): Promise<ArgoProviderTestResult> {
+  return callArgoRpc<ArgoProviderTestResult>('runtime.config.test', override ?? {})
+}
+
+export async function fetchPoolOverview(spaceId?: string): Promise<ArgoPoolSnapshot> {
+  return callArgoRpc<ArgoPoolSnapshot>('pool.overview', spaceId ? { spaceId } : {})
 }
