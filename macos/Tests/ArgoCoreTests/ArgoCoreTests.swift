@@ -60,7 +60,7 @@ struct ArgoCoreTestRunner {
 
     @MainActor
     static func testM07EndToEnd() throws {
-        let store = ArgoStore()
+        let store = ArgoStore(seed: true)
         try assertEqual(store.currentUserId, "lin", "initial user should be lin")
         try assertTrue(store.pendingInboxItems.contains { $0.workId == "M-07" && $0.taskId == "T-2" }, "T-2 revision should be pending for lin")
 
@@ -108,7 +108,7 @@ struct ArgoCoreTestRunner {
 
     @MainActor
     static func testReopenPrerequisite() throws {
-        let store = ArgoStore()
+        let store = ArgoStore(seed: true)
         _ = try store.confirmRevision(workId: "M-07", taskId: "T-2")
         store.switchUser(to: "zhou")
         try store.approveDeliverable(workId: "M-07", taskId: "T-2", version: 2)
@@ -131,7 +131,7 @@ struct ArgoCoreTestRunner {
 
     @MainActor
     static func testCreateWorkAndSpaceIsolation() throws {
-        let store = ArgoStore()
+        let store = ArgoStore(seed: true)
         try assertThrows(WorkflowError.selfReviewNotAllowed, "blocks self review") {
             _ = try store.createWorkItem(
                 title: "自审测试",
@@ -160,7 +160,7 @@ struct ArgoCoreTestRunner {
 
     @MainActor
     static func testPersonalQA() throws {
-        let store = ArgoStore()
+        let store = ArgoStore(seed: true)
         let before = store.works.count
         let session = store.askAssistant(question: "原交付日是哪天？", fileIds: ["doc-schedule"])
         try assertEqual(store.works.count, before, "personal QA never creates work items")
@@ -203,7 +203,7 @@ struct ArgoCoreTestRunner {
 
     @MainActor
     static func testWorkbenchToWorkItemProvenance() throws {
-        let store = ArgoStore()
+        let store = ArgoStore(seed: true)
         let ticket = try makeMockTicket(
             id: "TK-WB01",
             title: "延期说明与风险看板",
@@ -252,7 +252,7 @@ struct ArgoCoreTestRunner {
 
     @MainActor
     static func testSourceDocPermissionsAndMissing() throws {
-        let store = ArgoStore()
+        let store = ArgoStore(seed: true)
         if let idx = store.docs.firstIndex(where: { $0.id == "doc-contract" }) {
             store.docs[idx].restrictedTo.append("chen")
         }
@@ -275,7 +275,7 @@ struct ArgoCoreTestRunner {
 
     @MainActor
     static func testDualTicketClarificationAndInboxSync() throws {
-        let store = ArgoStore()
+        let store = ArgoStore(seed: true)
         let ticketA = try makeMockTicket(
             id: "TK-A",
             title: "A 事项：待澄清汇报对象",

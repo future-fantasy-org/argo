@@ -26,17 +26,17 @@ struct TodayView: View {
 
     private let templates: [TemplateChip] = [
         TemplateChip(id: "weekly", titleZh: "生成周报", titleEn: "Weekly report", icon: "chart.bar.xaxis", color: Color(hex: 0x4168F6),
-                     promptZh: "汇总本周青屿项目进展与合同风险，整理一份包含风险和后续行动的周报。",
-                     promptEn: "Summarize this week's Qingyu project progress, risks, and next steps."),
+                     promptZh: "汇总本周当前项目进展与合同风险，整理一份包含风险和后续行动的周报。",
+                     promptEn: "Summarize this week's project project progress, risks, and next steps."),
         TemplateChip(id: "meeting", titleZh: "准备会议", titleEn: "Prep meeting", icon: "calendar", color: Color(hex: 0x7C5CFF),
                      promptZh: "根据排期表和沟通纪要，准备周五项目评审例会的议程与待确认项。",
                      promptEn: "Prepare Friday's review meeting agenda and open items from the schedule and notes."),
         TemplateChip(id: "email", titleZh: "起草邮件", titleEn: "Draft email", icon: "envelope", color: Color(hex: 0x16A47C),
-                     promptZh: "基于青屿项目延期说明，起草一封给客户的正式沟通邮件草稿。",
-                     promptEn: "Draft a formal customer update email based on the Qingyu schedule notice."),
+                     promptZh: "基于当前项目延期说明，起草一封给客户的正式沟通邮件草稿。",
+                     promptEn: "Draft a formal customer update email based on the project schedule notice."),
         TemplateChip(id: "track", titleZh: "跟进项目", titleEn: "Follow up", icon: "list.bullet.indent", color: Color(hex: 0xE38827),
-                     promptZh: "梳理当前青屿项目所有待确认与待验收事项，列出负责人与截止时间。",
-                     promptEn: "List all pending approvals and follow-up items for the Qingyu project.")
+                     promptZh: "梳理当前当前项目所有待确认与待验收事项，列出负责人与截止时间。",
+                     promptEn: "List all pending approvals and follow-up items for the project project.")
     ]
 
     var body: some View {

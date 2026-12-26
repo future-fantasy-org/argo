@@ -12,6 +12,11 @@ test('AgentIdentityStore persists SOUL, MEMORY, Goals with ACTIVE docs, and Feed
     const store1 = new AgentIdentityStore(dir);
     assert.equal(store1.getProfile().email, '', 'Inbox email must be empty by default (no fake external mailbox)');
 
+    const clean = store1.getProfile();
+    for (const key of ['goals', 'approvals', 'scheduledTasks', 'activities', 'inboxMessages']) {
+      assert.deepEqual(clean[key], [], key);
+    }
+    assert.equal(store1.getMemory().content, '');
     store1.setSoul('# SOUL\nBe concise.');
     store1.setMemory('# MEMORY\nRemember Qingyu.');
     store1.setFeedInstructions('Focus on delivery risks and weekly milestones.');
@@ -65,8 +70,10 @@ test('AgentIdentityStore enforces local org/space/actor isolation and never assi
     // Seed a legacy unscoped profile on disk first
     const legacy = new AgentIdentityStore(dir);
     legacy.setMemory('# Legacy global memory\nShould NOT leak to scoped users');
+    assert.deepEqual(legacy.listGoals(), []);
+    legacy.createGoal({ title: 'Saved by user', description: '', category: 'Project', linkedDocs: [] });
     const legacyGoals = legacy.listGoals();
-    assert.ok(legacyGoals.length >= 1, 'Legacy unscoped view retains legacy defaults');
+    assert.ok(legacyGoals.length >= 1, 'Legacy unscoped view retains user-created goals');
 
     // Reload and query as scoped org/space/actor -> must start honestly empty, NOT inherit legacy global data
     const store = new AgentIdentityStore(dir);
@@ -181,6 +188,68 @@ test('SuperAgentStateStore ensures Main chat cannot be deleted while Side chats 
     const renamed = sa.renameTicket(side.id, 'Renamed Side Chat');
     assert.equal(renamed?.title, 'Renamed Side Chat');
     assert.equal(sa.deleteTicket(side.id), true);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('AgentIdentityStore migration strips untouched legacy seeds but preserves user-edited records', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'argo-id-mig-'));
+  try {
+    const profilePath = path.join(dir, 'agent-profile.json');
+    fs.writeFileSync(
+      profilePath,
+      JSON.stringify({
+        name: 'Argo',
+        email: '',
+        inboxEnabled: false,
+        feedInstructions: '',
+        scopedFeedInstructions: {},
+        scopedSouls: {},
+        personalMemories: {},
+        soulUpdatedAt: '2026-01-01T00:00:00Z',
+        memoryUpdatedAt: '2026-01-01T00:00:00Z',
+        activities: [],
+        inboxMessages: [],
+        approvals: [
+          { id: 'apr-init-1', title: '写入产物 · output/', scope: 'always_allowed', isolationScope: 'legacy_unscoped', detail: '', timestamp: '2026-01-01T00:00:00Z' },
+          { id: 'apr-init-2', title: '用户改过的审批标题', scope: 'always_allowed', isolationScope: 'legacy_unscoped', detail: '', timestamp: '2026-01-01T00:00:00Z' },
+        ],
+        scheduledTasks: [
+          { id: 'sch-1', title: '青屿跨平台进展周报', scheduleLabel: 'Tomorrow 11:00 AM', cadence: 'Daily', enabled: true, isolationScope: 'legacy_unscoped' },
+          { id: 'sch-2', title: '合同与排期风险巡检', scheduleLabel: 'Fri 15:30', cadence: 'Weekly', enabled: false, isolationScope: 'legacy_unscoped' },
+        ],
+        goals: [
+          {
+            id: 'goal-qingyu-delivery',
+            title: '青屿项目 6 月里程碑顺利交付',
+            description: '对齐飞书、Notion、GitHub 与 Jira 的进度口径，完成两轮安全核验并向客户提交书面延期确认稿。',
+            category: '项目交付',
+            status: 'active',
+            linkedDocs: [],
+            isolationScope: 'legacy_unscoped',
+            updatedAt: '2026-01-01T00:00:00Z',
+          },
+          {
+            id: 'goal-weekly-cadence',
+            title: '用户自定义修改后的周报目标',
+            description: '每周五自动汇总研发、产品与客户侧进展，减少人工来回复制粘贴。',
+            category: '团队协作',
+            status: 'active',
+            linkedDocs: [],
+            isolationScope: 'legacy_unscoped',
+            updatedAt: '2026-01-01T00:00:00Z',
+          },
+        ],
+      }),
+      'utf8',
+    );
+
+    const store = new AgentIdentityStore(dir);
+    const prof = store.getProfile();
+    assert.deepEqual(prof.approvals.map((a) => a.id), ['apr-init-2'], 'Edited legacy approval must be preserved');
+    assert.deepEqual(prof.scheduledTasks.map((t) => t.id), ['sch-2'], 'Disabled/edited legacy scheduled task must be preserved');
+    assert.deepEqual(prof.goals.map((g) => g.id), ['goal-weekly-cadence'], 'User-edited legacy goal title must be preserved');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

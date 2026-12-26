@@ -703,7 +703,7 @@ public sealed class PlatformsPage : Page
 
         var root = new StackPanel { Spacing = 18, Padding = new Thickness(28) };
         root.Children.Add(new TextBlock { Text = lang.T("平台连接", "Platform connections"), FontSize = 22, FontWeight = FontWeights.Bold, Foreground = ArgoPalette.Ink });
-        root.Children.Add(new TextBlock { Text = lang.T("默认仅授权本地只读演示快照；断开平台会自动暂停关联定时计划。", "Read-only local snapshots by default; disconnecting pauses dependent automations."), FontSize = 13, Foreground = ArgoPalette.Muted });
+        root.Children.Add(new TextBlock { Text = lang.T("默认仅授权本地只读快照；断开平台会自动暂停关联定时计划。", "Read-only local snapshots by default; disconnecting pauses dependent automations."), FontSize = 13, Foreground = ArgoPalette.Muted });
 
         var filters = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
         filters.Children.Add(FilterBtn(0, lang.T($"全部 ({_store.SpacePlatforms.Count})", "All")));

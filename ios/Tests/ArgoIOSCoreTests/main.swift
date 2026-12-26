@@ -10,10 +10,12 @@ func expect(_ condition: Bool, _ message: String) {
 
 @MainActor
 func runAll() {
-    let store = ArgoMobileStore()
+    let clean = ArgoMobileStore()
+    expect(clean.docs.isEmpty && clean.platforms.isEmpty && clean.automations.isEmpty && clean.activeSpaceId == "local", "First run is empty")
+    let store = ArgoMobileStore(seed: true)
 
     // 1. Honest isolation notice & initial empty state for Goals / Ideas
-    expect(store.isolationNotice.contains("本地隔离演示"), "Must honestly state local demo isolation")
+    expect(store.isolationNotice.contains("本地空间"), "Must honestly state local demo isolation")
     expect(store.scopedGoals.isEmpty, "Goals must start honestly empty")
     expect(store.scopedIdeas.isEmpty, "Ideas must start honestly empty")
     expect(store.currentPersonalMemory.isEmpty, "Personal memory must start empty")

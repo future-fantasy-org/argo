@@ -188,6 +188,7 @@ struct SuperAgentChatView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityIdentifier("chat.newSide")
                 .help(lang.t("新建并行 Side chat", "New Side chat"))
             }
             .padding(.horizontal, 16)
@@ -399,6 +400,7 @@ struct SuperAgentChatView: View {
                     TextField(lang.t("Message", "Message"), text: $composerText)
                         .textFieldStyle(.plain)
                         .font(.system(size: 14))
+                        .accessibilityIdentifier("chat.input")
                         .onSubmit { sendComposer() }
 
                     if activeTicket?.stage == "working", let tk = activeTicket {
@@ -425,6 +427,7 @@ struct SuperAgentChatView: View {
                                 .clipShape(Circle())
                         }
                         .buttonStyle(.plain)
+                        .accessibilityIdentifier("chat.send")
                         .disabled(composerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                 }
@@ -1378,8 +1381,8 @@ struct SuperAgentChatView: View {
             .lineSpacing(4)
 
             VStack(alignment: .leading, spacing: 8) {
-                dashedActionPill(lang.t("整理青屿本周进展并生成交互 HTML 看板", "Summarize Qingyu progress & build HTML dashboard")) {
-                    composerText = lang.t("整理青屿项目本周进展，在 output/ 中生成 Markdown 风险周报和交互 HTML 看板。", "Summarize Qingyu progress and build a Markdown report and interactive HTML dashboard in output/.")
+                dashedActionPill(lang.t("整理项目本周进展并生成交互 HTML 看板", "Summarize project progress & build HTML dashboard")) {
+                    composerText = lang.t("整理当前项目本周进展，在 output/ 中生成 Markdown 风险周报和交互 HTML 看板。", "Summarize project progress and build a Markdown report and interactive HTML dashboard in output/.")
                     sendComposer()
                 }
                 dashedActionPill(lang.t("核对排期与合同冲突并起草客户说明", "Audit schedule vs contract and draft client note")) {

@@ -165,6 +165,8 @@ data class TurnProjection(
 
 data class AgentRunItem(
     val id: String = "TK-${UUID.randomUUID().toString().take(6).uppercase()}",
+    val ticketId: String? = null,
+    val runtimeUrl: String? = null,
     val orgId: String,
     val spaceId: String,
     val actorId: String,

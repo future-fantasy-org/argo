@@ -6,9 +6,28 @@ import org.junit.Test
 class ArgoEnterpriseStoreTest {
 
     @Test
-    fun goalsLifecycleAndRestrictedDocsHiding() {
+    fun defaultProductionStateIsCleanLocalWorkspace() {
         val store = ArgoEnterpriseStore()
-        assertTrue(store.state.value.isolationNotice.contains("本地隔离演示"))
+        val s = store.state.value
+        assertEquals("local", s.activeOrgId)
+        assertEquals("local", s.activeSpaceId)
+        assertEquals("owner", s.currentUserId)
+        assertEquals("本机", s.activeOrg.name)
+        assertEquals("个人空间", s.activeSpace.name)
+        assertEquals("我", s.currentUser.name)
+        assertTrue(s.docs.isEmpty())
+        assertTrue(s.platforms.isEmpty())
+        assertTrue(s.automations.isEmpty())
+        assertTrue(s.goals.isEmpty())
+        assertTrue(s.ideas.isEmpty())
+        assertTrue(s.runs.isEmpty())
+        assertTrue(store.generateSourcedIdeasLocally().isEmpty())
+    }
+
+    @Test
+    fun goalsLifecycleAndRestrictedDocsHiding() {
+        val store = ArgoEnterpriseStore(demoSeedState())
+        assertTrue(store.state.value.isolationNotice.contains("本地空间"))
         assertTrue(store.state.value.scopedGoals.isEmpty())
 
         val goal = store.createGoal(
@@ -38,7 +57,7 @@ class ArgoEnterpriseStoreTest {
 
     @Test
     fun orgSpaceActorIsolationAndMemorySeparation() {
-        val store = ArgoEnterpriseStore()
+        val store = ArgoEnterpriseStore(demoSeedState())
         store.saveOrgSoul("# Yuanfan Qingyu Norm")
         store.savePersonalMemory("# Lin private note")
 
@@ -54,7 +73,7 @@ class ArgoEnterpriseStoreTest {
 
     @Test
     fun spaceMembershipConstrainsBothThePickerAndDirectSwitchRequests() {
-        val store = ArgoEnterpriseStore()
+        val store = ArgoEnterpriseStore(demoSeedState())
         store.switchSpace("studio")
         store.saveOrgSoul("仅限产品与设计")
         assertFalse(store.state.value.spaceMembers.any { it.id == "chen" })
@@ -73,7 +92,7 @@ class ArgoEnterpriseStoreTest {
 
     @Test
     fun sourcedIdeasReviewableDraftGateHasZeroSideEffectsBeforeConfirmation() {
-        val store = ArgoEnterpriseStore()
+        val store = ArgoEnterpriseStore(demoSeedState())
         val generated = store.generateSourcedIdeasLocally()
         assertEquals(1, generated.size)
         val idea = generated.first()
@@ -92,8 +111,8 @@ class ArgoEnterpriseStoreTest {
         assertEquals(runsBefore, store.state.value.scopedRuns.size)
 
         store.openIdeaDraft(idea.id)
-        val run = store.confirmIdeaDraft()
-        assertNotNull(run)
+        val confirmed = store.confirmIdeaDraft()
+        assertNotNull(confirmed)
         assertEquals(runsBefore + 1, store.state.value.scopedRuns.size)
         assertEquals("adopted", store.state.value.scopedIdeas.first().adoptionState)
 

@@ -8,7 +8,7 @@ public sealed class ArgoStoreTests
     [Fact]
     public void M07_EndToEnd_Revision_Approval_Complete_Archive_Unarchive()
     {
-        var store = new ArgoStore();
+        var store = new ArgoStore(seed: true);
         Assert.Equal("lin", store.CurrentUserId);
         Assert.Contains(store.PendingInboxItems, i => i.WorkId == "M-07" && i.TaskId == "T-2");
 
@@ -53,7 +53,7 @@ public sealed class ArgoStoreTests
     [Fact]
     public void Reopening_Prerequisite_T1_Marks_T2_NeedsRecheck_And_Blocks_Approval()
     {
-        var store = new ArgoStore();
+        var store = new ArgoStore(seed: true);
         store.ConfirmRevision("M-07", "T-2");
         store.SwitchUser("zhou");
         store.ApproveDeliverable("M-07", "T-2", 2);
@@ -76,7 +76,7 @@ public sealed class ArgoStoreTests
     [Fact]
     public void CreateWorkItem_Blocks_SelfReview_And_Isolates_Spaces()
     {
-        var store = new ArgoStore();
+        var store = new ArgoStore(seed: true);
         var ex = Assert.Throws<WorkflowException>(() =>
             store.CreateWorkItem("自审测试", "测试禁止自审", [new DraftTaskInput("T1", "lin", "lin")]));
         Assert.Equal(WorkflowErrorCode.SelfReviewNotAllowed, ex.Code);
@@ -98,7 +98,7 @@ public sealed class ArgoStoreTests
     [Fact]
     public void PersonalQA_Cites_Authorized_Docs_Without_Creating_WorkItems()
     {
-        var store = new ArgoStore();
+        var store = new ArgoStore(seed: true);
         var before = store.Works.Count;
         var session = store.AskAssistant("原交付日是哪天？", ["doc-schedule"]);
         Assert.Equal(before, store.Works.Count);

@@ -532,80 +532,137 @@ public sealed class DshRuntimeClient
 /// <summary>
 /// Manages the embedded single-process DSH Super-Agent runtime on Windows (portable node.exe + runtime/).
 /// Falls back to an already-running http://127.0.0.1:4310 gateway during local development.
+/// Serialized so only one portable node.exe process is ever spawned per Argo.Windows process.
 /// </summary>
 public sealed class DshRuntimeSupervisor : IDisposable
 {
+    public static DshRuntimeSupervisor Shared { get; } = new();
+
+    private readonly SemaphoreSlim _startLock = new(1, 1);
     private Process? _process;
     public DshRuntimeClient? Client { get; private set; }
+    public string? LastError { get; private set; }
 
     public async Task<(DshRuntimeClient Client, DshHealthResponse Health)?> EnsureStartedAsync(CancellationToken ct = default)
     {
-        if (Client is not null)
+        await _startLock.WaitAsync(ct);
+        try
         {
-            var h = await Client.HealthAsync(ct);
-            if (h?.Ok == true) return (Client, h);
-        }
+            LastError = null;
+            if (Client is not null)
+            {
+                var h = await Client.HealthAsync(ct);
+                if (h?.Ok == true) return (Client, h);
+            }
 
-        // 1. Probe already-running local gateway (127.0.0.1:4310)
-        var devClient = new DshRuntimeClient("http://127.0.0.1:4310");
-        var devHealth = await devClient.HealthAsync(ct);
-        if (devHealth?.Ok == true)
-        {
-            Client = devClient;
-            return (devClient, devHealth);
-        }
+            // 1. Probe already-running local gateway (127.0.0.1:4310) unless isolated acceptance disables it.
+            if (Environment.GetEnvironmentVariable("ARGO_SKIP_DEV_GATEWAY") != "1")
+            {
+                var devClient = new DshRuntimeClient("http://127.0.0.1:4310");
+                var devHealth = await devClient.HealthAsync(ct);
+                if (devHealth?.Ok == true)
+                {
+                    Client = devClient;
+                    return (devClient, devHealth);
+                }
+            }
 
-        // 2. Locate bundled runtime/bin/node.exe or dev sibling ../runtime/dist/launcher.js
-        var resolved = ResolveRuntimePaths();
-        if (resolved is null) return null;
+            // 2. Locate bundled runtime/bin/node.exe or dev sibling ../runtime/dist/launcher.js
+            var resolved = ResolveRuntimePaths();
+            if (resolved is null)
+            {
+                LastError = "未找到内置 DSH 运行时（runtime/dist/launcher.js）。";
+                return null;
+            }
 
-        var token = $"argo-{Guid.NewGuid():N}"[..20];
-        var psi = new ProcessStartInfo
-        {
-            FileName = resolved.Value.NodeExe,
-            Arguments = $"\"{resolved.Value.LauncherJs}\"",
-            WorkingDirectory = resolved.Value.RuntimeDir,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true
-        };
-        psi.Environment["ARGO_RUNTIME_HOST"] = "127.0.0.1";
-        psi.Environment["ARGO_RUNTIME_PORT"] = "0";
-        psi.Environment["ARGO_RUNTIME_TOKEN"] = token;
-        psi.Environment["ARGO_RUNTIME_MODE"] = "superagent";
+            // Clean up an exited handle before launching; never spawn a second live node process.
+            if (_process is not null && !_process.HasExited)
+            {
+                try { _process.Kill(entireProcessTree: true); } catch { }
+                _process.Dispose();
+                _process = null;
+            }
 
-        _process = Process.Start(psi);
-        if (_process is null) return null;
+            var token = $"argo-{Guid.NewGuid():N}"[..20];
+            var psi = new ProcessStartInfo
+            {
+                FileName = resolved.Value.NodeExe,
+                Arguments = $"\"{resolved.Value.LauncherJs}\"",
+                WorkingDirectory = resolved.Value.RuntimeDir,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            psi.Environment["ARGO_RUNTIME_HOST"] = "127.0.0.1";
+            psi.Environment["ARGO_RUNTIME_PORT"] = "0";
+            psi.Environment["ARGO_RUNTIME_TOKEN"] = token;
+            psi.Environment["ARGO_RUNTIME_MODE"] = "superagent";
 
-        var deadline = DateTimeOffset.UtcNow.AddSeconds(25);
-        while (DateTimeOffset.UtcNow < deadline && !_process.HasExited)
-        {
-            var line = await _process.StandardOutput.ReadLineAsync(ct);
-            if (string.IsNullOrWhiteSpace(line)) continue;
+            _process = Process.Start(psi);
+            if (_process is null)
+            {
+                LastError = "无法启动本机 DSH 运行时进程。";
+                return null;
+            }
+
+            // Drain stderr asynchronously so the child process never blocks on a full pipe buffer.
+            var stderrTail = new System.Text.StringBuilder();
+            _process.ErrorDataReceived += (_, e) =>
+            {
+                if (!string.IsNullOrEmpty(e.Data) && stderrTail.Length < 1024)
+                    stderrTail.AppendLine(e.Data);
+            };
+            _process.BeginErrorReadLine();
+
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(95));
+
             try
             {
-                using var doc = JsonDocument.Parse(line);
-                if (doc.RootElement.TryGetProperty("type", out var tp) && tp.GetString() == "argo-runtime-ready")
+                while (!timeoutCts.IsCancellationRequested && !_process.HasExited)
                 {
-                    var host = doc.RootElement.GetProperty("host").GetString() ?? "127.0.0.1";
-                    var port = doc.RootElement.GetProperty("port").GetInt32();
-                    var tok = doc.RootElement.TryGetProperty("token", out var tk) ? tk.GetString() ?? token : token;
-                    var client = new DshRuntimeClient($"http://{host}:{port}", tok);
-                    var health = await client.HealthAsync(ct);
-                    if (health?.Ok == true)
+                    var line = await _process.StandardOutput.ReadLineAsync(timeoutCts.Token);
+                    if (line is null) break;
+                    if (string.IsNullOrWhiteSpace(line)) continue;
+                    try
                     {
-                        Client = client;
-                        return (client, health);
+                        using var doc = JsonDocument.Parse(line);
+                        if (doc.RootElement.TryGetProperty("type", out var tp) && tp.GetString() == "argo-runtime-ready")
+                        {
+                            var host = doc.RootElement.GetProperty("host").GetString() ?? "127.0.0.1";
+                            var port = doc.RootElement.GetProperty("port").GetInt32();
+                            var tok = doc.RootElement.TryGetProperty("token", out var tk) ? tk.GetString() ?? token : token;
+                            var client = new DshRuntimeClient($"http://{host}:{port}", tok);
+                            var health = await client.HealthAsync(timeoutCts.Token);
+                            if (health?.Ok == true)
+                            {
+                                Client = client;
+                                return (client, health);
+                            }
+                        }
+                    }
+                    catch
+                    {
+                        // ignore non-JSON line
                     }
                 }
             }
-            catch
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
-                // ignore non-JSON line
+                LastError = "本机 DSH 运行时启动超时（95s），请点击重新连接或检查端口/杀毒软件拦截。";
+                return null;
             }
+
+            LastError = stderrTail.Length > 0
+                ? $"本机 DSH 运行时提前退出：{stderrTail.ToString().Trim()}"
+                : "本机 DSH 运行时未就绪，请检查打包目录或重试。";
+            return null;
         }
-        return null;
+        finally
+        {
+            _startLock.Release();
+        }
     }
 
     private static (string NodeExe, string LauncherJs, string RuntimeDir)? ResolveRuntimePaths()

@@ -115,7 +115,7 @@ jobs:
     name: Apple Core (macOS & iOS Swift 6)
     needs: changes
     if: needs.changes.outputs.apple == 'true'
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - name: Select Xcode with Swift 6 support

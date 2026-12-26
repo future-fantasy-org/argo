@@ -1353,7 +1353,8 @@ public final class DshRuntimeSupervisor {
         }
 
         // 1. Check if a dev runtime is already listening on default port 4310
-        if let defaultURL = URL(string: "http://127.0.0.1:4310") {
+        if ProcessInfo.processInfo.environment["ARGO_SKIP_DEV_GATEWAY"] != "1",
+           let defaultURL = URL(string: "http://127.0.0.1:4310") {
             let probe = DshRuntimeClient(endpoint: DshEndpoint(baseURL: defaultURL, token: ""))
             if let health = try? await probe.health(), health.ok {
                 self.client = probe

@@ -15,6 +15,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -55,7 +56,8 @@ internal fun TurnCard(
         }
         if (run.stepSummary.isNotEmpty()) StepSummaryRow(run.stepSummary, lang)
         SelectionContainer {
-            Text(run.responseText, fontSize = 15.sp, lineHeight = 22.sp, color = MusePalette.ink)
+            val formattedResponse = remember(run.responseText) { formattedBrief(run.responseText) }
+            Text(formattedResponse, fontSize = 15.sp, lineHeight = 22.sp, color = MusePalette.ink)
         }
         if (run.canPreview) ArtifactChip(run, lang, onPreview)
         FlowRow(
@@ -145,25 +147,43 @@ internal fun ArtifactSheet(run: AgentRunItem, onDismiss: () -> Unit) {
     ArgoSheet(run.artifactTitle, onDismiss) {
         val document = remember(run.artifactBody) { formattedBrief(run.artifactBody) }
         SelectionContainer(Modifier.verticalScroll(rememberScrollState()).padding(20.dp)) {
-            Text(document, color = MusePalette.ink, fontSize = 15.sp, lineHeight = 24.sp)
+            Text(document, Modifier.testTag("artifact.preview.body"), color = MusePalette.ink, fontSize = 15.sp, lineHeight = 24.sp)
         }
     }
 }
 
-// Keep the source intact. Only format the headings and metadata in the demo brief.
+// Format Markdown headings, bold (**text**), and inline code (`code`) cleanly without exposing raw syntax.
 private fun formattedBrief(body: String) = buildAnnotatedString {
     val emphasis = SpanStyle(color = MusePalette.deepSea, fontWeight = FontWeight.SemiBold)
-    body.lineSequence().forEachIndexed { index, line ->
-        if (index > 0) append('\n')
-        val labelEnd = if (line.startsWith("- **")) line.indexOf("**", 4) else -1
-        when {
-            line.startsWith("# ") -> withStyle(emphasis.copy(fontSize = 21.sp)) { append(line.drop(2)) }
-            line.startsWith("## ") -> withStyle(emphasis.copy(fontSize = 17.sp)) { append(line.drop(3)) }
-            labelEnd > 4 -> {
-                withStyle(emphasis) { append(line.substring(4, labelEnd)) }
-                append(line.substring(labelEnd + 2))
+    val bold = SpanStyle(fontWeight = FontWeight.SemiBold, color = MusePalette.ink)
+    val code = SpanStyle(fontFamily = FontFamily.Monospace, background = MusePalette.soft, color = MusePalette.deepSea)
+    val inlineToken = Regex("""\*\*(.+?)\*\*|`([^`]+)`""")
+
+    fun appendInline(text: String) {
+        var cursor = 0
+        for (match in inlineToken.findAll(text)) {
+            if (match.range.first > cursor) {
+                append(text.substring(cursor, match.range.first))
             }
-            else -> append(line)
+            val boldText = match.groups[1]?.value
+            val codeText = match.groups[2]?.value
+            when {
+                boldText != null -> withStyle(bold) { append(boldText) }
+                codeText != null -> withStyle(code) { append(codeText) }
+            }
+            cursor = match.range.last + 1
+        }
+        if (cursor < text.length) append(text.substring(cursor))
+    }
+
+    body.replace("\r\n", "\n").lineSequence().forEachIndexed { index, rawLine ->
+        if (index > 0) append('\n')
+        val line = rawLine.trimEnd()
+        when {
+            line.startsWith("### ") -> withStyle(emphasis.copy(fontSize = 15.5.sp)) { appendInline(line.drop(4)) }
+            line.startsWith("## ") -> withStyle(emphasis.copy(fontSize = 17.sp)) { appendInline(line.drop(3)) }
+            line.startsWith("# ") -> withStyle(emphasis.copy(fontSize = 20.sp)) { appendInline(line.drop(2)) }
+            else -> appendInline(line)
         }
     }
 }

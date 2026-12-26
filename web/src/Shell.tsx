@@ -204,14 +204,14 @@ export function Sidebar() {
                 <ShieldCheck size={17} />
               </IconButton>
             )}
-            <IconButton label={t('帮助与演示', 'Help and demo')} onClick={() => show({ type: 'help' })}>
+            <IconButton label={t('帮助', 'Help')} onClick={() => show({ type: 'help' })}>
               <CircleHelp size={17} />
             </IconButton>
           </div>
           <button
             className="actor"
-            title={t('切换演示身份', 'Switch demo profile')}
-            aria-label={t('切换演示身份', 'Switch demo profile')}
+            title={t('当前身份', 'Current profile')}
+            aria-label={t('当前身份', 'Current profile')}
             onClick={() => show({ type: 'roles' })}
           >
             <Avatar id={who} size={32} online />
@@ -223,7 +223,7 @@ export function Sidebar() {
           </button>
         </div>
       </nav>
-      {narrow && (
+      {narrow && page !== 'home' && (
         <div className="narrow-top">
           <IconButton label={t('展开导航', 'Open navigation')} onClick={() => setDrawer(true)}>
             <Menu size={20} />
@@ -252,7 +252,7 @@ export function Sidebar() {
               </>
             )}
             <button
-              aria-label={t('切换演示身份', 'Switch demo profile')}
+              aria-label={t('当前身份', 'Current profile')}
               onClick={() => show({ type: 'roles' })}
             >
               <Avatar id={who} size={27} />

@@ -336,6 +336,11 @@ public struct EnterpriseIdea: Identifiable, Codable, Hashable, Sendable {
 }
 
 public struct AgentRunItem: Identifiable, Codable, Hashable, Sendable {
+    public var ticketID: String?
+    public var runtimeURL: String?
+    public var allowedActions: [String] = []
+    public var signedOff = false
+    public var boatState = "Working"
     public let id: String
     public let chatKind: String // "main" | "side"
     public let orgId: String

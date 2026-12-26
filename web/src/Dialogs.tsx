@@ -32,7 +32,6 @@ import {
   Folder,
   Info,
   MessageCircle,
-  RotateCcw,
   Search,
 } from 'lucide-react'
 import { navTitles, useApp } from './app'
@@ -459,7 +458,7 @@ function Finder({
   )
 }
 function Help() {
-  const { t, pop, show, switchTo } = useApp()
+  const { t, pop, switchTo } = useApp()
   return (
     <Modal
       title={t('关于 Argo', 'About Argo')}
@@ -517,14 +516,10 @@ function Help() {
       <p className="callout">
         <Info size={16} />
         {t(
-          '数据只保存在此浏览器。使用虚构人员与资料，助手回复和执行为本地模拟。请勿输入企业敏感数据。',
-          'Stored in this browser only. People, documents and assistant runs are simulated. Do not enter sensitive information.',
+          '本地数据仅保存在此浏览器中；连接本机或企业 DSH 运行时即可执行真实任务并落盘交付物。',
+          'Local state is stored in this browser. Connect a local or enterprise DSH runtime to execute tasks and produce deliverables.',
         )}
       </p>
-      <button className="link" onClick={() => show({ type: 'reset' })}>
-        <RotateCcw size={14} />
-        {t('重置演示', 'Reset demo')}
-      </button>
     </Modal>
   )
 }

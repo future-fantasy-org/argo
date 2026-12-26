@@ -407,7 +407,7 @@ struct CsvTableView: View {
     }
 }
 
-/// Native WKWebView for rendering generated interactive HTML dashboards (e.g. 青屿项目风险看板.html).
+/// Native WKWebView for rendering generated interactive HTML dashboards (e.g. 当前项目风险看板.html).
 struct HtmlArtifactWebView: NSViewRepresentable {
     let html: String
     var baseURL: URL? = nil

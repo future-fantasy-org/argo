@@ -161,7 +161,7 @@ export function Admin() {
             <div>
               <h2>{t('企业运行概览', 'Operations')}</h2>
               <p>
-                Argo · {s.paused ? t('已暂停', 'Paused') : t('本地演示正在运行', 'Local demo running')} ·{' '}
+                Argo · {s.paused ? t('已暂停', 'Paused') : t('本地空间运行中', 'Local workspace active')} ·{' '}
                 {stamp(updated)}
               </p>
             </div>
@@ -192,8 +192,8 @@ export function Admin() {
             <CircleAlert size={16} />
             <div>
               {t(
-                '未接入真实 DSH 和企业身份服务。只允许演示数据。',
-                'DSH and enterprise identity are offline. Demo data only.',
+                '当前为本地空间配置模式（无服务端企业身份鉴权）。',
+                'Running in local workspace configuration mode (no enterprise identity server).',
               )}{' '}
               <button className="link" onClick={() => show({ type: 'policy', mode: 'checks' })}>
                 {t('开通检查', 'Check readiness')}

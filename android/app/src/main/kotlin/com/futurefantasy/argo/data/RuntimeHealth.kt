@@ -36,7 +36,7 @@ internal suspend fun probeRuntimeHealth(endpoint: String): Boolean = withContext
     }
 }
 
-internal fun runtimeHealthUrl(endpoint: String): URL? {
+internal fun runtimeBaseUrl(endpoint: String): String? {
     val base = try {
         URI(endpoint.trim())
     } catch (_: URISyntaxException) {
@@ -50,8 +50,11 @@ internal fun runtimeHealthUrl(endpoint: String): URL? {
         "http" -> if (host !in setOf("localhost", "127.0.0.1", "[::1]", "10.0.2.2")) return null
         else -> return null
     }
-    return URL(base.toASCIIString().trimEnd('/') + "/v1/health")
+    return base.toASCIIString().trimEnd('/')
 }
+
+internal fun runtimeHealthUrl(endpoint: String): URL? =
+    runtimeBaseUrl(endpoint)?.let { URL("$it/v1/health") }
 
 private fun JsonReader.readHealth(): Boolean {
     if (peek() != JsonToken.BEGIN_OBJECT) return false

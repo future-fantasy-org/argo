@@ -62,6 +62,7 @@ public sealed partial class MainWindow : Window
 
         RefreshChrome();
         NavigateTo(NavDestination.Today);
+        Closed += (_, _) => DshRuntimeSupervisor.Shared.Dispose();
     }
 
     public void NavigateTo(NavDestination destination, string? draftGoal = null)
@@ -71,7 +72,7 @@ public sealed partial class MainWindow : Window
 
         Page page = destination switch
         {
-            NavDestination.Today => new TodayPage(_store, goal => _ = ShowNewWorkDialogAsync(goal), dest => NavigateTo(dest)),
+            NavDestination.Today => new Page { Content = new SuperAgentWorkbenchControl(_store, goal => _ = ShowNewWorkDialogAsync(goal)) },
             NavDestination.Panorama => new PanoramaPage(_store, () => App.ToggleQuickPanel(), body => _ = ShowNewWorkDialogAsync(body), dest => NavigateTo(dest)),
             NavDestination.Messages => new MessagesPage(_store, dest => NavigateTo(dest)),
             NavDestination.Work => new WorkItemsPage(_store, () => _ = ShowNewWorkDialogAsync(""), dest => NavigateTo(dest)),
@@ -150,7 +151,7 @@ public sealed partial class MainWindow : Window
         SidebarCtaText.Text = lang.T("新建任务", "New task");
         OrgNameText.Text = _store.ActiveSpace.OrgName;
         SpaceNameText.Text = _store.ActiveSpace.Name;
-        PreviewModeText.Text = lang.T("本地演示", "Local preview");
+        PreviewModeText.Text = lang.T("本地", "Local preview");
         SearchPlaceholderText.Text = lang.T("搜索", "Search");
         InboxDot.Visibility = _store.PendingInboxItems.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 

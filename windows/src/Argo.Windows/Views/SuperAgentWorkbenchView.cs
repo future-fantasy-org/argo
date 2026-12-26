@@ -19,12 +19,15 @@ public sealed class SuperAgentWorkbenchControl : UserControl
 {
     private readonly ArgoStore _store;
     private readonly Action<string> _onTurnIntoWork;
-    private readonly DshRuntimeSupervisor _supervisor = new();
+    private readonly DshRuntimeSupervisor _supervisor = DshRuntimeSupervisor.Shared;
 
     private SuperAgentOverviewResponse? _overview;
     private AgentProfileState? _profile;
     private DshHealthResponse? _health;
+    private bool _connecting = true;
+    private string? _connectionError;
     private string? _selectedTicketId;
+    private string? _selectedArtifactSessionId;
     private string? _selectedArtifactPath;
     private string? _selectedArtifactContent;
     private string _editingText = "";
@@ -58,7 +61,6 @@ public sealed class SuperAgentWorkbenchControl : UserControl
         _store = store;
         _onTurnIntoWork = onTurnIntoWork;
         Content = _root;
-        Unloaded += (_, _) => _supervisor.Dispose();
         Render();
         _ = ConnectAndRefreshAsync();
     }
@@ -69,12 +71,15 @@ public sealed class SuperAgentWorkbenchControl : UserControl
         return outputs.FirstOrDefault(a => a.Ext.Equals("md", StringComparison.OrdinalIgnoreCase))
                ?? outputs.FirstOrDefault(a => a.Ext is "html" or "htm")
                ?? outputs.FirstOrDefault()
-               ?? ticket.Artifacts.FirstOrDefault(a => a.Name != "MANIFEST.md")
-               ?? ticket.Artifacts.FirstOrDefault();
+               ?? ticket.Artifacts.FirstOrDefault(a => !string.Equals(a.Name, "MANIFEST.md", StringComparison.OrdinalIgnoreCase));
     }
 
     private async Task ConnectAndRefreshAsync()
     {
+        _connecting = _health?.Ok != true;
+        _connectionError = null;
+        DispatcherQueue.TryEnqueue(Render);
+
         var connected = await _supervisor.EnsureStartedAsync();
         if (connected is not null)
         {
@@ -83,22 +88,30 @@ public sealed class SuperAgentWorkbenchControl : UserControl
             try { _profile = await connected.Value.Client.GetAgentProfileAsync(); } catch { }
             _selectedTicketId ??= _overview.Tickets.FirstOrDefault()?.Id;
             var sel = _overview.Tickets.FirstOrDefault(t => t.Id == _selectedTicketId);
-            if (sel is not null && _selectedArtifactPath is null)
+            if (sel is not null && (_selectedArtifactPath is null || _selectedArtifactSessionId != sel.ArgoSessionId))
             {
+                _selectedArtifactSessionId = sel.ArgoSessionId;
+                _selectedArtifactPath = null;
+                _selectedArtifactContent = null;
                 var pref = PreferredArtifact(sel);
                 if (pref is not null)
                 {
                     var art = await connected.Value.Client.ReadArtifactAsync(sel.ArgoSessionId, pref.Path);
-                    _selectedArtifactPath = art.Path;
-                    _selectedArtifactContent = art.Content;
-                    _editingText = art.Content;
+                    if (_selectedArtifactSessionId == sel.ArgoSessionId)
+                    {
+                        _selectedArtifactPath = art.Path;
+                        _selectedArtifactContent = art.Content;
+                        _editingText = art.Content;
+                    }
                 }
             }
         }
         else
         {
             _health = null;
+            _connectionError = _supervisor.LastError;
         }
+        _connecting = false;
         DispatcherQueue.TryEnqueue(Render);
     }
 
@@ -111,12 +124,21 @@ public sealed class SuperAgentWorkbenchControl : UserControl
 
         if (_health?.Ok != true || _overview is null)
         {
-            var box = new StackPanel { Spacing = 10, MaxWidth = 520, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-            box.Children.Add(new TextBlock { Text = lang.T("连接本地 DSH Super-Agent 运行时", "Connect DSH Super-Agent Runtime"), FontSize = 16, FontWeight = FontWeights.SemiBold, Foreground = ArgoPalette.Ink });
-            box.Children.Add(new TextBlock { Text = lang.T("打包内置 runtime 或运行 `cd runtime && npm start` 后点击重新连接。", "Bundle runtime/ or run `cd runtime && npm start` then reconnect."), FontSize = 13, Foreground = ArgoPalette.Secondary, TextWrapping = TextWrapping.Wrap });
-            var retry = ArgoUI.CreatePrimaryButton(lang.T("重新连接", "Reconnect"));
-            retry.Click += (_, _) => _ = ConnectAndRefreshAsync();
-            box.Children.Add(retry);
+            var box = new StackPanel { Spacing = 12, MaxWidth = 520, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            if (_connecting)
+            {
+                box.Children.Add(new ProgressRing { IsActive = true, Width = 28, Height = 28, HorizontalAlignment = HorizontalAlignment.Center });
+                box.Children.Add(new TextBlock { Text = lang.T("正在启动本机 DSH 运行时…", "Starting local DSH runtime…"), FontSize = 16, FontWeight = FontWeights.SemiBold, Foreground = ArgoPalette.Ink, HorizontalAlignment = HorizontalAlignment.Center });
+                box.Children.Add(new TextBlock { Text = lang.T("首次冷启动便携运行时可能需要 30–60 秒，请稍候。", "First cold start of the bundled runtime may take 30–60 seconds."), FontSize = 13, Foreground = ArgoPalette.Secondary, TextWrapping = TextWrapping.Wrap, HorizontalAlignment = HorizontalAlignment.Center });
+            }
+            else
+            {
+                box.Children.Add(new TextBlock { Text = lang.T("连接本地 DSH Super-Agent 运行时失败", "Failed to Connect DSH Super-Agent Runtime"), FontSize = 16, FontWeight = FontWeights.SemiBold, Foreground = ArgoPalette.Ink });
+                box.Children.Add(new TextBlock { Text = _connectionError ?? lang.T("打包内置 runtime 或运行 `cd runtime && npm start` 后点击重新连接。", "Bundle runtime/ or run `cd runtime && npm start` then reconnect."), FontSize = 13, Foreground = ArgoPalette.Secondary, TextWrapping = TextWrapping.Wrap });
+                var retry = ArgoUI.CreatePrimaryButton(lang.T("重新连接", "Reconnect"));
+                retry.Click += (_, _) => _ = ConnectAndRefreshAsync();
+                box.Children.Add(retry);
+            }
             _root.Children.Add(new Border { Background = ArgoPalette.Paper, BorderBrush = ArgoPalette.Line, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Padding = new Thickness(24), Child = box });
             return;
         }
@@ -126,15 +148,18 @@ public sealed class SuperAgentWorkbenchControl : UserControl
 
         if (!_fullscreen)
         {
-            _root.ColumnDefinitions.Add(new ColumnDefinition { Width = _showCanvas && selected is not null ? new GridLength(390) : new GridLength(1, GridUnitType.Star) });
+            var leftWidth = _showCanvas && selected is not null
+                ? new GridLength(_showInspector ? 320 : 360)
+                : new GridLength(1, GridUnitType.Star);
+            _root.ColumnDefinitions.Add(new ColumnDefinition { Width = leftWidth, MinWidth = 280 });
         }
         if (_showCanvas && selected is not null)
         {
-            _root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            _root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 260 });
         }
         if (_showInspector && _profile is not null)
         {
-            _root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(360) });
+            _root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(320), MinWidth = 260 });
         }
 
         if (!_fullscreen)
@@ -399,6 +424,30 @@ public sealed class SuperAgentWorkbenchControl : UserControl
                 stream.Children.Add(new Border { Background = ArgoPalette.Surface, BorderBrush = ArgoPalette.Line, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Child = cardStack });
             }
 
+            if (selected.Stage == "blocked" || !string.IsNullOrEmpty(selected.ErrorDetail))
+            {
+                var errMsg = !string.IsNullOrEmpty(selected.ErrorDetail)
+                    ? selected.ErrorDetail
+                    : lang.T("执行受阻：未配置模型 API Key / Base URL 或运行时执行失败，请在设置中完成模型配置后重试。", "Execution blocked: model API key / Base URL missing or runtime execution failed. Configure model settings and retry.");
+                var errBox = new Border
+                {
+                    Background = ArgoPalette.Brush(0xDC2626, 24),
+                    BorderBrush = ArgoPalette.Brush(0xDC2626, 120),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(10),
+                    Padding = new Thickness(12, 10, 12, 10),
+                    Child = new TextBlock
+                    {
+                        Text = errMsg,
+                        FontSize = 12.5,
+                        Foreground = new SolidColorBrush(Colors.OrangeRed),
+                        TextWrapping = TextWrapping.Wrap,
+                        IsTextSelectionEnabled = true
+                    }
+                };
+                stream.Children.Add(errBox);
+            }
+
             // Stacked Action Pills
             if (selected.Stage == "working")
             {
@@ -434,10 +483,17 @@ public sealed class SuperAgentWorkbenchControl : UserControl
         composerRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         composerRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var inputBox = new TextBox { PlaceholderText = lang.T("Message…", "Message…"), Text = _composerDraft };
-        inputBox.TextChanged += (_, _) => _composerDraft = inputBox.Text;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(inputBox, "chat.input");
         Grid.SetColumn(inputBox, 0);
         composerRow.Children.Add(inputBox);
         var sendBtn = ArgoUI.CreatePrimaryButton("↑");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(sendBtn, "chat.send");
+        sendBtn.IsEnabled = !string.IsNullOrWhiteSpace(inputBox.Text);
+        inputBox.TextChanged += (_, _) =>
+        {
+            _composerDraft = inputBox.Text;
+            sendBtn.IsEnabled = !string.IsNullOrWhiteSpace(inputBox.Text);
+        };
         sendBtn.Click += async (_, _) =>
         {
             var text = inputBox.Text.Trim();
@@ -485,11 +541,11 @@ public sealed class SuperAgentWorkbenchControl : UserControl
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
         var leftTools = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
-        var fsBtn = new Button { Content = _fullscreen ? "◧" : "⤢", Padding = new Thickness(8, 3, 8, 3), FontSize = 12 };
+        var fsBtn = new Button { Content = _fullscreen ? "◧" : "⤢", Padding = new Thickness(8, 3, 8, 3), FontSize = 12, Foreground = ArgoPalette.Ink, Background = ArgoPalette.Soft };
         fsBtn.Click += (_, _) => { _fullscreen = !_fullscreen; Render(); };
         leftTools.Children.Add(fsBtn);
 
-        var filePicker = new Button { Content = $"{activeArt?.Name ?? lang.T("产物", "Artifact")} ▾", FontSize = 13, FontWeight = FontWeights.SemiBold, Background = new SolidColorBrush(Colors.Transparent), BorderThickness = new Thickness(0) };
+        var filePicker = new Button { Content = $"{activeArt?.Name ?? lang.T("产物", "Artifact")} ▾", FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = ArgoPalette.Ink, Background = new SolidColorBrush(Colors.Transparent), BorderThickness = new Thickness(0) };
         var fFlyout = new MenuFlyout();
         foreach (var art in ticket.Artifacts)
         {
@@ -542,7 +598,7 @@ public sealed class SuperAgentWorkbenchControl : UserControl
             };
             rightTools.Children.Add(saveBtn);
         }
-        var closeBtn = new Button { Content = "×", FontSize = 14, Background = new SolidColorBrush(Colors.Transparent), BorderThickness = new Thickness(0) };
+        var closeBtn = new Button { Content = "×", FontSize = 14, Foreground = ArgoPalette.Ink, Background = new SolidColorBrush(Colors.Transparent), BorderThickness = new Thickness(0) };
         closeBtn.Click += (_, _) => { if (_fullscreen) _fullscreen = false; else _showCanvas = false; Render(); };
         rightTools.Children.Add(closeBtn);
         Grid.SetColumn(rightTools, 2);
@@ -567,21 +623,24 @@ public sealed class SuperAgentWorkbenchControl : UserControl
                 TextWrapping = TextWrapping.Wrap,
                 FontFamily = new FontFamily("Consolas"),
                 FontSize = 13,
+                Foreground = ArgoPalette.Ink,
+                Background = ArgoPalette.Paper,
                 Padding = new Thickness(28, 20, 28, 20),
                 BorderThickness = new Thickness(0)
             };
             editor.TextChanged += (_, _) => _editingText = editor.Text;
             body = editor;
         }
-        else if (!string.IsNullOrEmpty(_selectedArtifactContent))
+        else if (!string.IsNullOrEmpty(_selectedArtifactContent) && _selectedArtifactSessionId == ticket.ArgoSessionId)
         {
             body = new ScrollViewer
             {
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
                 Content = new Border
                 {
-                    Padding = new Thickness(44, 30, 44, 40),
+                    Padding = new Thickness(28, 24, 28, 32),
                     MaxWidth = 780,
-                    HorizontalAlignment = HorizontalAlignment.Center,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
                     Child = BuildRenderedMarkdown(_selectedArtifactContent, false)
                 }
             };

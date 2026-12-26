@@ -13,7 +13,7 @@ import {
   translator,
 } from './model'
 import type { Data, Draft, Job, Lang, Task, Work } from './model'
-import { newCleanOrganization, organizations, organizationOf, orgKey } from './organizations'
+import { localOrganization, newCleanOrganization, organizationOf, orgKey } from './organizations'
 import type { Organization } from './organizations'
 import { ensureSpaces, canEnter, currentSpace, switchArea, wakeAll, wakeAt } from './workspaces'
 import { normalize, advance, makeRun, hasAdmin, displayRun } from './studio'
@@ -114,7 +114,7 @@ const getData = (org: Organization) => {
     if (v?.schema === 1 && Array.isArray(v?.works)) {
       const migrated = !v.studio
       const data = normalize(v as Data)
-      ensureSpaces(data)
+      if (org.id !== 'local') ensureSpaces(data)
       switchArea(data, safeGet('sessionStorage', orgKey(org, 'argo.space')) || org.space)
       if (migrated) save('localStorage', dbKey, JSON.stringify(data))
       return data
@@ -186,7 +186,10 @@ function useController(org: Organization, switchOrganization: (o: Organization, 
     return () => window.removeEventListener('languagechange', syncLang)
   }, [])
   const t = translator(lang)
-  const [who, setIdentity] = useState(() => person(safeGet('sessionStorage', actorKey) || 'lin')?.id || 'lin')
+  const [who, setIdentity] = useState(() => {
+    if (org.id === 'local') return 'owner'
+    return person(safeGet('sessionStorage', actorKey) || 'lin')?.id || 'lin'
+  })
   const [page, setPage] = useState<Page>(() =>
     window.location.hash ? route().page : db.studio.prefs[who]?.home === 'today' ? 'today' : 'home',
   )
@@ -605,8 +608,8 @@ function WorkspaceProvider({
   return <Store.Provider value={app}>{children}</Store.Provider>
 }
 export function Provider({ children }: { children: ReactNode }) {
-  const [org, setOrg] = useState(
-    () => organizationOf(safeGet('sessionStorage', orgLocation)) ?? organizations[0],
+  const [org, setOrg] = useState<Organization>(
+    () => organizationOf(safeGet('sessionStorage', orgLocation)) ?? localOrganization,
   )
   const switchOrganization = (next: Organization, follow = false) => {
     if (!follow)

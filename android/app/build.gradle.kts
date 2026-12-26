@@ -16,8 +16,9 @@ android {
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
-  // Only package the offline mobile demo, never other runtime recordings.
-  sourceSets["main"].resources.directories.add("../../runtime/fixtures/mobile")
+  // Only package the offline mobile demo for tests, never in production builds.
+  sourceSets["test"].resources.directories.add("../../runtime/fixtures/mobile")
+  sourceSets["androidTest"].resources.directories.add("../../runtime/fixtures/mobile")
 
   buildTypes {
     release {

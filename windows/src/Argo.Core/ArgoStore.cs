@@ -329,10 +329,14 @@ public sealed class ArgoStore
 
     private readonly Dictionary<string, Dictionary<string, int>> _unreadCounts;
 
-    public ArgoStore(bool seed = true)
+    public ArgoStore(bool seed = false)
     {
-        People = SeedData.CreatePeople();
-        Spaces = SeedData.CreateSpaces();
+        People = seed ? SeedData.CreatePeople() : [new("owner", "我", "本机用户", "Local user", "个人", "Personal", IsAdmin: true)];
+        Spaces = seed ? SeedData.CreateSpaces() : [new()
+        {
+            Id = "local", OrgId = "local", OrgName = "本机", Name = "个人空间",
+            AdminId = "owner", MemberIds = ["owner"]
+        }];
         if (seed)
         {
             SelectedWorkId = "M-07";
@@ -357,6 +361,8 @@ public sealed class ArgoStore
         }
         else
         {
+            CurrentUserId = "owner";
+            ActiveSpaceId = "local";
             Docs = [];
             Works = [];
             Rooms = [];

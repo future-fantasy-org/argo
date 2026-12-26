@@ -59,7 +59,7 @@ public struct ArgoRuntimeClient: Sendable {
         self.authToken = authToken
     }
 
-    private func makeRequest(path: String, method: String = "GET", body: Data? = nil) -> URLRequest {
+    func makeRequest(path: String, method: String = "GET", body: Data? = nil) -> URLRequest {
         let url = URL(string: "\(baseURL.absoluteString)/\(path)") ?? baseURL
         var req = URLRequest(url: url)
         req.httpMethod = method

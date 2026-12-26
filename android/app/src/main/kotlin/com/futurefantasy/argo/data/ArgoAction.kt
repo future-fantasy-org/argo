@@ -6,7 +6,6 @@ internal sealed interface ArgoAction {
     data object NewSideChat : ArgoAction
     data class SelectSideChat(val id: String) : ArgoAction
     data class Send(val prompt: String, val docIds: Set<String>) : ArgoAction
-    data object CompareDocuments : ArgoAction
     data class SignOff(val id: String) : ArgoAction
     data class BeginLink(val id: String) : ArgoAction
     data object EndLink : ArgoAction
