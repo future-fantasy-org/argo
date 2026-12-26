@@ -6,7 +6,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
+enum class RuntimeHealth { Unchecked, Checking, Connected, Unavailable }
+
 data class ArgoUiState(
+    val runtimeHealth: RuntimeHealth = RuntimeHealth.Unchecked,
+    val activeSideChatId: String? = null,
+    val newSideChat: Boolean = false,
+    val linkRunId: String? = null,
     val language: AppLanguage = AppLanguage.ZH,
     val runtimeEndpoint: String = "http://10.0.2.2:4310",
     val activeOrgId: String = "yuanfan",
@@ -25,6 +31,32 @@ data class ArgoUiState(
     val reviewingIdea: EnterpriseIdea? = null,
     val reviewingDraftPrompt: String = "",
 ) {
+    val runtimeConnected get() = runtimeHealth == RuntimeHealth.Connected
+    val isMainChat get() = !newSideChat && activeSideChatId == null
+    val sideChats get() = searchSideChats("")
+
+    fun searchSideChats(query: String): List<AgentRunItem> {
+        val term = query.trim()
+        // Newest thread first, but keep its opening title when a follow-up matches.
+        return scopedRuns.filter { it.sideChatId != null }.groupBy { it.sideChatId }.values
+            .filter { turns -> term.isEmpty() || turns.any { it.prompt.contains(term, ignoreCase = true) } }
+            .map { it.last() }
+    }
+
+    val displayedRuns get() = if (newSideChat) emptyList() else
+        scopedRuns.filter { it.sideChatId == activeSideChatId }.asReversed()
+    val boatState get() = displayedRuns.lastOrNull()?.projection?.boatState ?: StarboatState.Idle
+    val chatTitle get() = when {
+        newSideChat -> language.t("新 Side chat", "New side chat") + " · " + activeSpace.name
+        isMainChat -> "Main chat · " + activeSpace.name
+        else -> displayedRuns.firstOrNull()?.title.orEmpty()
+    }
+    val routeTitle get() = displayedRuns.lastOrNull()?.title ?: chatTitle
+    val canCompare get() = authorizedDocs.map { it.id }.containsAll(listOf("contract", "plan"))
+
+    fun canLinkGoal(goal: EnterpriseGoal) = linkRunId != null && linkRunId !in goal.linkedRunIds &&
+        scopedRuns.any { it.id == linkRunId && it.canLink } && goal in scopedGoals
+
     val organizations: List<EnterpriseOrg>
         get() = listOf(
             EnterpriseOrg("yuanfan", "远帆科技", "yuanfan.example", "qingyu"),
@@ -47,8 +79,11 @@ data class ArgoUiState(
         )
 
     val activeOrg: EnterpriseOrg get() = organizations.firstOrNull { it.id == activeOrgId } ?: organizations.first()
-    val orgSpaces: List<EnterpriseSpace> get() = spaces.filter { it.orgId == activeOrgId }
+    private val memberSpaces get() = spaces.filter { currentUserId in it.memberIds }
+    val selectableOrganizations get() = organizations.filter { org -> memberSpaces.any { it.id == org.defaultSpaceId } }
+    val orgSpaces: List<EnterpriseSpace> get() = memberSpaces.filter { it.orgId == activeOrgId }
     val activeSpace: EnterpriseSpace get() = orgSpaces.firstOrNull { it.id == activeSpaceId } ?: orgSpaces.first()
+    val spaceMembers get() = people.filter { it.id in activeSpace.memberIds }
     val currentUser: EnterprisePerson get() = people.firstOrNull { it.id == currentUserId } ?: people.first()
 
     val isolationNotice: String
@@ -76,10 +111,10 @@ data class ArgoUiState(
         }
 
     val scopedRuns: List<AgentRunItem>
-        get() = runs.filter { it.orgId == activeOrgId && it.spaceId == activeSpaceId }
+        get() = runs.filter { it.orgId == activeOrgId && it.spaceId == activeSpaceId && it.actorId == currentUserId }
 
     val scopedApprovals: List<AgentApprovalEntry>
-        get() = approvals.filter { it.orgId == activeOrgId && it.spaceId == activeSpaceId }
+        get() = approvals.filter { it.orgId == activeOrgId && it.spaceId == activeSpaceId && it.actorId == currentUserId }
 
     val currentOrgSoul: String
         get() = orgSouls["$activeOrgId::$activeSpaceId"]
@@ -93,8 +128,7 @@ data class ArgoUiState(
 
     fun visibleLinkedDocs(goal: EnterpriseGoal): Pair<List<GoalDocLink>, Int> {
         val visible = goal.linkedDocs.filter { link ->
-            val doc = docs.firstOrNull { it.id == link.path }
-            doc == null || doc.canRead(currentUserId)
+            authorizedDocs.any { it.id == link.path }
         }
         return visible to (goal.linkedDocs.size - visible.size)
     }
@@ -142,29 +176,77 @@ class ArgoEnterpriseStore {
     private val _state = MutableStateFlow(ArgoUiState())
     val state: StateFlow<ArgoUiState> = _state.asStateFlow()
 
+    private fun ArgoUiState.resetSession() = copy(
+        reviewingIdea = null, reviewingDraftPrompt = "", activeSideChatId = null, newSideChat = false, linkRunId = null,
+    )
+
     fun switchOrganization(orgId: String) {
         _state.update { s ->
-            val org = s.organizations.firstOrNull { it.id == orgId } ?: return@update s
-            s.copy(activeOrgId = org.id, activeSpaceId = org.defaultSpaceId, reviewingIdea = null, reviewingDraftPrompt = "")
+            val org = s.selectableOrganizations.firstOrNull { it.id == orgId } ?: return@update s
+            s.copy(activeOrgId = org.id, activeSpaceId = org.defaultSpaceId).resetSession()
         }
     }
 
     fun switchSpace(spaceId: String) {
         _state.update { s ->
             if (s.orgSpaces.none { it.id == spaceId }) return@update s
-            s.copy(activeSpaceId = spaceId, reviewingIdea = null, reviewingDraftPrompt = "")
+            s.copy(activeSpaceId = spaceId).resetSession()
         }
     }
 
     fun switchUser(userId: String) {
         _state.update { s ->
-            if (s.people.none { it.id == userId }) return@update s
-            s.copy(currentUserId = userId, reviewingIdea = null, reviewingDraftPrompt = "")
+            if (s.spaceMembers.none { it.id == userId }) return@update s
+            s.copy(currentUserId = userId).resetSession()
         }
     }
 
     fun setRuntimeEndpoint(url: String) {
-        _state.update { it.copy(runtimeEndpoint = url.trim()) }
+        _state.update { it.copy(runtimeEndpoint = url, runtimeHealth = RuntimeHealth.Unchecked) }
+    }
+
+    internal fun setRuntimeHealth(endpoint: String, health: RuntimeHealth) {
+        _state.update { if (it.runtimeEndpoint == endpoint) it.copy(runtimeHealth = health) else it }
+    }
+
+    internal fun selectChat(id: String? = null, newSide: Boolean = false) {
+        _state.update { s ->
+            if (id != null && s.sideChats.none { it.sideChatId == id }) return@update s
+            s.copy(activeSideChatId = id, newSideChat = newSide && id == null, linkRunId = null)
+        }
+    }
+
+    internal fun selectRunForLink(id: String?) {
+        _state.update { s -> s.copy(linkRunId = s.displayedRuns.firstOrNull { it.id == id && it.canLink }?.id) }
+    }
+
+    internal fun linkGoal(goalId: String) {
+        _state.update { s ->
+            val runId = s.linkRunId ?: return@update s
+            val goal = s.scopedGoals.firstOrNull { it.id == goalId && s.canLinkGoal(it) } ?: return@update s
+            s.copy(
+                goals = s.goals.map { if (it == goal) it.copy(linkedRunIds = it.linkedRunIds + runId) else it },
+                linkRunId = null,
+            )
+        }
+    }
+
+    internal fun toggleGoal(goalId: String) {
+        val goal = state.value.scopedGoals.firstOrNull { it.id == goalId } ?: return
+        updateGoalStatus(goalId, if (goal.completed) "active" else "completed")
+    }
+
+    internal fun send(prompt: String, docIds: Set<String>) {
+        if (prompt.isBlank()) return
+        createAgentRun(prompt, docIds, !state.value.isMainChat)
+    }
+
+    internal fun compareDocuments() {
+        val current = state.value
+        if (current.canCompare) send(
+            "核对当前空间已授权合同与排期表中的交付日期差异，并整理书面确认清单。",
+            current.authorizedDocs.map { it.id }.toSet(),
+        )
     }
 
     fun saveOrgSoul(content: String) {
@@ -213,7 +295,7 @@ class ArgoEnterpriseStore {
                 linkedRunIds = linkedRunIds,
             )
             created = goal
-            s.copy(goals = listOf(goal) + s.goals)
+            s.copy(goals = listOf(goal) + s.goals, linkRunId = null)
         }
         return created
     }
@@ -264,7 +346,7 @@ class ArgoEnterpriseStore {
 
     fun generateSourcedIdeasLocally(): List<EnterpriseIdea> {
         val s = _state.value
-        val activeGoals = s.scopedGoals.filter { it.status != "completed" }
+        val activeGoals = s.scopedGoals.filterNot { it.completed }
         val accessibleDocs = s.authorizedDocs
         val recentRuns = s.scopedRuns
         // Honest empty state: never fabricate cards when no authorized sources exist
@@ -313,20 +395,18 @@ class ArgoEnterpriseStore {
 
     fun setIdeaFeedback(id: String, feedback: String) {
         _state.update { s ->
-            s.copy(ideas = s.ideas.map { idea ->
-                if (idea.id == id && idea.orgId == s.activeOrgId && idea.spaceId == s.activeSpaceId && idea.actorId == s.currentUserId) {
-                    idea.copy(feedback = feedback)
-                } else idea
-            })
+            if (s.scopedIdeas.none { it.id == id }) return@update s
+            val updated = s.copy(ideas = s.ideas.map { if (it.id == id) it.copy(feedback = feedback) else it })
+            if (feedback == "not_interested" && s.reviewingIdea?.id == id) {
+                updated.copy(reviewingIdea = null, reviewingDraftPrompt = "")
+            } else updated
         }
     }
 
     /** Opens reviewable draft gate with ZERO side effects (does NOT create a run). */
     fun openIdeaDraft(id: String) {
         _state.update { s ->
-            val target = s.ideas.firstOrNull {
-                it.id == id && it.orgId == s.activeOrgId && it.spaceId == s.activeSpaceId && it.actorId == s.currentUserId
-            } ?: return@update s
+            val target = s.scopedIdeas.firstOrNull { it.id == id } ?: return@update s
             val prompt = target.effectivePrompt ?: return@update s
             val updated = s.ideas.map { if (it.id == id) it.copy(adoptionState = "drafted") else it }
             s.copy(ideas = updated, reviewingIdea = target.copy(adoptionState = "drafted"), reviewingDraftPrompt = prompt)
@@ -343,45 +423,58 @@ class ArgoEnterpriseStore {
 
     /** Only executes when user explicitly confirms the reviewed draft. */
     fun confirmIdeaDraft(): AgentRunItem? {
-        val current = _state.value
-        val idea = current.reviewingIdea ?: return null
-        val prompt = current.reviewingDraftPrompt.trim()
-        if (prompt.isEmpty()) return null
-        val run = createAgentRun(prompt)
+        var confirmed: AgentRunItem? = null
         _state.update { s ->
-            s.copy(
+            confirmed = null
+            val idea = s.scopedIdeas.firstOrNull { it.id == s.reviewingIdea?.id } ?: return@update s
+            val prompt = s.reviewingDraftPrompt.trim().ifEmpty { return@update s }
+            val run = ReplayTransport.start(s, prompt, idea.sources.filter { it.kind == "doc" }.map { it.id }, false)
+            confirmed = run
+            s.record(run).copy(
                 ideas = s.ideas.map { if (it.id == idea.id) it.copy(adoptionState = "adopted", adoptedRunId = run.id) else it },
                 reviewingIdea = null,
                 reviewingDraftPrompt = "",
             )
         }
-        return run
+        return confirmed
     }
 
-    fun createAgentRun(prompt: String): AgentRunItem {
+    fun createAgentRun(prompt: String, docIds: Collection<String> = emptyList(), asSideChat: Boolean = false): AgentRunItem {
         val trimmed = prompt.trim()
-        val s = _state.value
-        val run = AgentRunItem(
-            orgId = s.activeOrgId,
-            spaceId = s.activeSpaceId,
-            actorId = s.currentUserId,
-            title = trimmed.take(28).ifEmpty { "Agent 运行" },
-            prompt = trimmed,
-            responseText = "已基于当前空间授权资料完成初步整理（本地演示输出）。如需连接真实 DSH，请在设置中配置运行时地址。",
-            stepSummary = listOf("已核对当前空间授权资料", "已生成结构化建议草稿"),
-        )
+        require(trimmed.isNotEmpty())
+        lateinit var created: AgentRunItem
+        _state.update { s ->
+            created = ReplayTransport.start(s, trimmed, docIds, asSideChat)
+            s.record(created)
+        }
+        return created
+    }
+
+    private fun ArgoUiState.record(run: AgentRunItem): ArgoUiState {
         val approval = AgentApprovalEntry(
-            orgId = s.activeOrgId,
-            spaceId = s.activeSpaceId,
-            actorId = s.currentUserId,
+            orgId = activeOrgId,
+            spaceId = activeSpaceId,
+            actorId = currentUserId,
             ticketId = run.id,
             action = "读取授权资料",
-            target = "${s.activeSpace.name} 已授权文档",
+            target = "${activeSpace.name} 已授权文档",
             purpose = "仅在当前空间权限范围内读取资料生成草稿",
             scope = "allowed_once",
-            technicalDetail = "spaceId=${s.activeSpaceId} actorId=${s.currentUserId}",
+            technicalDetail = "spaceId=$activeSpaceId actorId=$currentUserId docs=${run.attachedDocNames.size}",
         )
-        _state.update { it.copy(runs = listOf(run) + it.runs, approvals = listOf(approval) + it.approvals) }
-        return run
+        return copy(
+            runs = listOf(run) + runs,
+            approvals = if (run.attachedDocNames.isEmpty()) approvals else listOf(approval) + approvals,
+            activeSideChatId = run.sideChatId,
+            newSideChat = false,
+            linkRunId = null,
+        )
+    }
+
+    fun approveRun(id: String) {
+        _state.update { s ->
+            val target = s.displayedRuns.firstOrNull { it.id == id && it.canSignOff } ?: return@update s
+            s.copy(runs = s.runs.map { if (it == target) ReplayTransport.signOff(it, s.language) else it })
+        }
     }
 }

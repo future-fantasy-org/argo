@@ -103,7 +103,15 @@ data class EnterpriseGoal(
     val discussions: List<GoalDiscussion> = emptyList(),
     val linkedRunIds: List<String> = emptyList(),
     val updatedAt: String = Instant.now().toString(),
-)
+) {
+    val completed: Boolean get() = status == "completed"
+    fun statusLabel(lang: AppLanguage) = when (status) {
+        "active" -> lang.t("进行中", "Active")
+        "paused" -> lang.t("已暂停", "Paused")
+        "completed" -> lang.t("已完成", "Completed")
+        else -> status
+    }
+}
 
 data class IdeaSourceRef(
     val kind: String, // doc | goal | run | artifact
@@ -136,6 +144,25 @@ data class EnterpriseIdea(
         get() = suggestedPrompt?.takeIf { it.isNotBlank() } ?: actionPrompt?.takeIf { it.isNotBlank() }
 }
 
+enum class StarboatState(private val zh: String, private val en: String) {
+    Idle("待机", "Ready"),
+    Working("航行处理中", "Sailing"),
+    NeedsAttention("停泊 · 需确认", "Docked · Attention"),
+    Completed("已靠岸完成", "Completed");
+
+    fun statusText(language: AppLanguage) = language.t(zh, en)
+}
+
+/** Supplied by the runtime. An ended run is not necessarily signed off. */
+data class TurnProjection(
+    val stage: String,
+    val outcome: String?,
+    val statusBadge: String,
+    val boatState: StarboatState,
+    val allowedActions: Set<String>,
+    val signedOff: Boolean,
+)
+
 data class AgentRunItem(
     val id: String = "TK-${UUID.randomUUID().toString().take(6).uppercase()}",
     val orgId: String,
@@ -143,12 +170,22 @@ data class AgentRunItem(
     val actorId: String,
     val title: String,
     val prompt: String,
-    val stage: String = "awaiting_review",
-    val outcome: String? = "completed",
-    val responseText: String = "",
-    val stepSummary: List<String> = emptyList(),
+    val sideChatId: String?,
+    val projection: TurnProjection,
+    val responseText: String,
+    val stepSummary: List<String>,
+    val attachedDocNames: List<String>,
+    val artifactTitle: String,
+    val artifactExt: String,
+    val artifactBody: String,
     val updatedAt: String = Instant.now().toString(),
-)
+) {
+    val stage get() = projection.stage
+    val outcome get() = projection.outcome
+    val canPreview get() = "open_canvas" in projection.allowedActions
+    val canSignOff get() = "sign_off" in projection.allowedActions
+    val canLink get() = "link_goal" in projection.allowedActions
+}
 
 data class AgentApprovalEntry(
     val id: String = "apr-${UUID.randomUUID().toString().take(6)}",
@@ -162,4 +199,11 @@ data class AgentApprovalEntry(
     val scope: String, // allowed_once | always_allowed | denied
     val technicalDetail: String? = null,
     val timestamp: String = Instant.now().toString(),
-)
+) {
+    fun scopeLabel(lang: AppLanguage) = when (scope) {
+        "allowed_once" -> lang.t("仅允许一次", "Allowed once")
+        "always_allowed" -> lang.t("始终允许", "Always allowed")
+        "denied" -> lang.t("已拒绝", "Denied")
+        else -> scope
+    }
+}
