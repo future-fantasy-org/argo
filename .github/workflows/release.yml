@@ -106,8 +106,8 @@ jobs:
 
           echo "Prepared release: tag=$TAG ref=$CHECKOUT_REF version=$VERSION numeric=$NUMERIC_VERSION build=$RUN_NUMBER prerelease=$IS_PRERELEASE publish=$SHOULD_PUBLISH"
 
-  build-macos:
-    name: Build macOS (arm64 DMG + Embedded Runtime)
+  build-apple:
+    name: Build Apple (macOS arm64 DMG & iOS IPA)
     needs: prepare
     runs-on: macos-15
     steps:
@@ -144,20 +144,6 @@ jobs:
             -ov -format UDZO \
             "dist/macos/Argo-${TAG}-macos-arm64.dmg"
           ls -lh dist/macos/
-      - uses: actions/upload-artifact@v4
-        with:
-          name: release-macos-arm64
-          path: dist/macos/Argo-*-macos-arm64.dmg
-          if-no-files-found: error
-
-  build-ios:
-    name: Build iOS (Unsigned IPA & Simulator App)
-    needs: prepare
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.prepare.outputs.checkout_ref }}
       - name: Run iOS core tests
         working-directory: ios
         run: swift run ArgoIOSCoreTests
@@ -212,8 +198,9 @@ jobs:
           ls -lh ../dist/ios/
       - uses: actions/upload-artifact@v4
         with:
-          name: release-ios
+          name: release-apple
           path: |
+            dist/macos/Argo-*-macos-arm64.dmg
             dist/ios/Argo-*-ios-unsigned.ipa
             dist/ios/Argo-*-ios-simulator.app.zip
           if-no-files-found: error
@@ -321,7 +308,7 @@ jobs:
 
   publish-release:
     name: Assemble Checksums & Publish GitHub Release
-    needs: [prepare, build-macos, build-ios, build-android, build-windows]
+    needs: [prepare, build-apple, build-android, build-windows]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
