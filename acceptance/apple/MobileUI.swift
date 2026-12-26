@@ -35,7 +35,9 @@ final class MobileUI: XCTestCase {
         capture("home")
 
         button("打开侧栏").tap()
-        button("设置与空间切换").tap()
+        let settings = button("设置与空间切换")
+        XCTAssertTrue(settings.waitForExistence(timeout: 8), "Expected 设置与空间切换 button in sidebar")
+        settings.tap()
         let address = app.textFields["runtime.address"]
         XCTAssertTrue(address.waitForExistence(timeout: 8))
         address.tap()
