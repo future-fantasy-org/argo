@@ -23,12 +23,14 @@ import {
   type HostFsAdapter,
   type HostKvAdapter,
   type HostSecretAdapter,
+  type MobileDeliveryView,
   type PoolDispatchParams,
   type PoolWorkerNode,
   type WorkspaceFileEntry,
   type WorkspaceReadResult,
   type WorkspaceWriteParams,
 } from '../protocol.js';
+import { humanizeToolCall, type HumanizedStep } from '../humanizer.js';
 import { ArgoProviderConfigStore } from '../kernel/config.js';
 import { runLlmTurn, type LlmMessage } from '../kernel/llmClient.js';
 import {
@@ -42,6 +44,7 @@ import {
   computeContentEtag,
   type ArgoEventListener,
 } from '../kernel/router.js';
+import { projectWorkerDelivery, selectDeliverable } from './mobileDelivery.js';
 
 const MAX_PREVIEW_BYTES = 256 * 1024;
 const MAX_TOOL_LOOPS = 8;
@@ -126,6 +129,7 @@ export function createEmbeddedArgoRuntime(
   const sessionMessages = new Map<string, LlmMessage[]>();
   const sessionAbort = new Map<string, AbortController>();
   const workerRunResults = new Map<string, string>();
+  const workerSteps = new Map<string, HumanizedStep[]>();
   const auditEntries: Array<Record<string, unknown>> = [];
 
   let router!: ArgoProtocolRouter;
@@ -344,6 +348,7 @@ export function createEmbeddedArgoRuntime(
             } else {
               toolResult = await handleWorkerTool(worker.argoSessionId, tc.name, tc.arguments);
             }
+            workerSteps.set(worker.id, [...(workerSteps.get(worker.id) ?? []), humanizeToolCall(tc.name, tc.arguments)]);
             router.emit(
               'step_card',
               { id: tc.id, name: tc.name, status: 'completed' },
@@ -483,6 +488,36 @@ export function createEmbeddedArgoRuntime(
     }
   }
 
+  function requireTicket(ticketId: string): PoolWorkerNode {
+    const node = pool.findByTicketId(ticketId);
+    if (!node || node.role !== 'worker') {
+      throw new ArgoRpcDomainError(ARGO_RPC_ERROR_CODES.NOT_FOUND, `Unknown ticketId: ${ticketId}`);
+    }
+    return node;
+  }
+
+  /** Project one worker node as the phone-facing delivery view, reading its first deliverable. */
+  async function projectTicket(
+    node: PoolWorkerNode,
+    language: 'zh' | 'en'
+  ): Promise<MobileDeliveryView> {
+    let deliverable: { entry: WorkspaceFileEntry; body: string } | undefined;
+    const entry = selectDeliverable(node.status, await listWorkspaceFiles(node.argoSessionId));
+    if (entry) {
+      deliverable = {
+        entry,
+        body: (await readWorkspaceFile(node.argoSessionId, entry.path)).content,
+      };
+    }
+    return projectWorkerDelivery({
+      node,
+      responseText: workerRunResults.get(node.id) ?? '',
+      steps: workerSteps.get(node.id) ?? [],
+      language,
+      deliverable,
+    });
+  }
+
   const pool = new WorkerPoolManager({
     maxWorkers: options.maxWorkers ?? 3,
     onStartWorker: async (worker, params) => {
@@ -568,6 +603,30 @@ export function createEmbeddedArgoRuntime(
       return { ok: true, worker: pool.get(workerId), response: workerRunResults.get(workerId) ?? '' };
     },
     poolStop: ({ workerId, reason }) => pool.stop(workerId, reason),
+
+    ticketStart: async (params) => {
+      const node = pool.startDispatch(params);
+      pushAudit('ticket.started', `worker=${node.id} title=${node.title}`, node.id);
+      return projectTicket(node, params.language ?? 'zh');
+    },
+    ticketGet: async ({ ticketId, language }) => projectTicket(requireTicket(ticketId), language),
+    ticketApprove: async ({ ticketId, language }) => {
+      const node = requireTicket(ticketId);
+      if (node.status !== 'awaiting_review') {
+        throw new ArgoRpcDomainError(
+          ARGO_RPC_ERROR_CODES.INVALID_PARAMS,
+          `Ticket ${ticketId} is not awaiting review (status: ${node.status})`
+        );
+      }
+      const completed = pool.updateStatus(node.id, { status: 'completed' });
+      router.emit(
+        'status',
+        { status: 'completed', role: 'worker', signedOff: true },
+        { workerId: node.id, argoSessionId: node.argoSessionId }
+      );
+      pushAudit('ticket.signed_off', `worker=${node.id}`, node.id);
+      return projectTicket(completed, language);
+    },
 
     runStart: async (params) => {
       const spaceId = typeof params.spaceId === 'string' ? params.spaceId : 'default';

@@ -289,7 +289,24 @@ export class WorkerPoolManager {
     return count;
   }
 
+  /** Resolves once the worker's first turn has finished (or immediately when queued). */
   async dispatch(params: PoolDispatchParams): Promise<PoolWorkerNode> {
+    const node = this.enqueue(params);
+    if (node.status === 'working') await this.launchWorker(node, params);
+    return { ...node };
+  }
+
+  /**
+   * Non-blocking `dispatch` for ticket-style callers that poll instead of awaiting the turn:
+   * registers the node synchronously and lets its first turn run in the background.
+   */
+  startDispatch(params: PoolDispatchParams): PoolWorkerNode {
+    const node = this.enqueue(params);
+    if (node.status === 'working') void this.launchWorker(node, params);
+    return { ...node };
+  }
+
+  private enqueue(params: PoolDispatchParams): PoolWorkerNode {
     const id = makeShortId('WK');
     const now = new Date().toISOString();
     const hasSlot = this.activeWorkerCount() < this.maxWorkers;
@@ -314,12 +331,11 @@ export class WorkerPoolManager {
     this.workers.set(id, node);
     if (hasSlot) {
       this.emit(node);
-      await this.launchWorker(node, params);
     } else {
       this.pendingParams.set(id, params);
       this.emit(node);
     }
-    return { ...node };
+    return node;
   }
 
   private async launchWorker(node: PoolWorkerNode, params: PoolDispatchParams): Promise<void> {

@@ -23,10 +23,12 @@ import {
   type ArgoRpcResponse,
   type ArgoStreamEvent,
   type ArgoStreamEventType,
+  type MobileDeliveryView,
   type PoolDispatchParams,
   type PoolSnapshot,
   type PoolWorkerNode,
   type RuntimeHandshakeResult,
+  type TicketParams,
   type WorkspaceFileEntry,
   type WorkspaceReadResult,
   type WorkspaceWriteParams,
@@ -45,6 +47,11 @@ export interface ArgoKernelHandlers {
   poolInspect(workerId: string): Promise<PoolWorkerNode>;
   poolSend(params: { workerId: string; message: string; actorId?: string }): Promise<Record<string, unknown>>;
   poolStop(params: { workerId: string; reason?: string }): Promise<PoolWorkerNode>;
+
+  /** Mobile delivery tickets: non-blocking start, poll, and human sign-off of one deliverable. */
+  ticketStart?(params: PoolDispatchParams): Promise<MobileDeliveryView>;
+  ticketGet?(params: TicketParams): Promise<MobileDeliveryView>;
+  ticketApprove?(params: TicketParams): Promise<MobileDeliveryView>;
 
   sessionList?(spaceId?: string): Promise<unknown[]>;
   sessionReconcile?(argoSessionId: string): Promise<Record<string, unknown>>;
@@ -206,19 +213,7 @@ export class ArgoProtocolRouter {
             'pool.dispatch requires non-empty prompt'
           );
         }
-        return this.handlers.poolDispatch({
-          spaceId: typeof params.spaceId === 'string' ? params.spaceId : 'default',
-          actorId: typeof params.actorId === 'string' ? params.actorId : 'user',
-          title: typeof params.title === 'string' ? params.title : params.prompt.slice(0, 48),
-          prompt: params.prompt,
-          parentWorkerId:
-            typeof params.parentWorkerId === 'string' ? params.parentWorkerId : undefined,
-          model: typeof params.model === 'string' ? params.model : undefined,
-          docs: Array.isArray(params.docs)
-            ? (params.docs as PoolDispatchParams['docs'])
-            : undefined,
-          language: params.language === 'en' ? 'en' : 'zh',
-        });
+        return this.handlers.poolDispatch(parseDispatchParams(params));
       }
       case 'pool.inspect': {
         if (typeof params.workerId !== 'string') {
@@ -254,6 +249,23 @@ export class ArgoProtocolRouter {
           reason: typeof params.reason === 'string' ? params.reason : undefined,
         });
       }
+
+      case 'ticket.start': {
+        if (!this.handlers.ticketStart) break;
+        if (typeof params.prompt !== 'string' || !params.prompt.trim()) {
+          throw new ArgoRpcDomainError(
+            ARGO_RPC_ERROR_CODES.INVALID_PARAMS,
+            'ticket.start requires non-empty prompt'
+          );
+        }
+        return this.handlers.ticketStart(parseDispatchParams(params));
+      }
+      case 'ticket.get':
+        if (!this.handlers.ticketGet) break;
+        return this.handlers.ticketGet(parseTicketParams(params, 'ticket.get'));
+      case 'ticket.approve':
+        if (!this.handlers.ticketApprove) break;
+        return this.handlers.ticketApprove(parseTicketParams(params, 'ticket.approve'));
 
       case 'session.list':
         if (!this.handlers.sessionList) break;
@@ -382,6 +394,32 @@ export class ArgoProtocolRouter {
       `Unknown or unsupported method: ${method}`
     );
   }
+}
+
+function parseDispatchParams(params: Record<string, unknown>): PoolDispatchParams {
+  return {
+    spaceId: typeof params.spaceId === 'string' ? params.spaceId : 'default',
+    actorId: typeof params.actorId === 'string' ? params.actorId : 'user',
+    title: typeof params.title === 'string' ? params.title : (params.prompt as string).slice(0, 48),
+    prompt: params.prompt as string,
+    parentWorkerId:
+      typeof params.parentWorkerId === 'string' ? params.parentWorkerId : undefined,
+    model: typeof params.model === 'string' ? params.model : undefined,
+    docs: Array.isArray(params.docs)
+      ? (params.docs as PoolDispatchParams['docs'])
+      : undefined,
+    language: params.language === 'en' ? 'en' : 'zh',
+  };
+}
+
+function parseTicketParams(params: Record<string, unknown>, method: string): TicketParams {
+  if (typeof params.ticketId !== 'string' || !params.ticketId.trim()) {
+    throw new ArgoRpcDomainError(
+      ARGO_RPC_ERROR_CODES.INVALID_PARAMS,
+      `${method} requires ticketId`
+    );
+  }
+  return { ticketId: params.ticketId, language: params.language === 'en' ? 'en' : 'zh' };
 }
 
 /**

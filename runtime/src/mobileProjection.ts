@@ -1,13 +1,6 @@
-import type { TicketOutcome, TicketStage } from './superagent.js';
+import type { MobileTurnProjection, TicketOutcome, TicketStage } from './protocol.js';
 
-export interface MobileTurnProjection {
-  stage: TicketStage;
-  outcome: TicketOutcome;
-  statusBadge: { zh: string; en: string };
-  boatState: 'Idle' | 'Working' | 'NeedsAttention' | 'Completed';
-  allowedActions: ('open_canvas' | 'sign_off' | 'link_goal')[];
-  signedOff: boolean;
-}
+export type { MobileTurnProjection, TicketOutcome, TicketStage };
 
 const statusBadges = {
   waiting: { zh: '等待触发', en: 'Waiting' },
