@@ -136,6 +136,46 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (req.method === 'POST' && p === '/v1/rpc') {
+    const body = await readJson(req);
+    const id = body.id ?? 1;
+    const method = body.method;
+    if (method === 'runtime.config.get') {
+      sendJson(res, 200, {
+        jsonrpc: '2.0',
+        id,
+        result: {
+          configured: true,
+          baseUrl: `http://${host}:${port}`,
+          protocol: 'anthropic',
+          model: 'ci-test-fixture',
+          apiKeySet: false,
+          apiKeyMasked: 'ci-fixture-no-key',
+          source: 'ci-fixture',
+        },
+      });
+      return;
+    }
+    if (method === 'pool.overview') {
+      sendJson(res, 200, {
+        jsonrpc: '2.0',
+        id,
+        result: {
+          supervisorId: 'supervisor-fixture',
+          maxWorkers: 3,
+          activeCount: 0,
+          queuedCount: 0,
+          attentionCount: [...tickets.values()].filter((t) => t.stage === 'awaiting_review' || t.stage === 'blocked').length,
+          idleCapacity: 3,
+          starboat: { state: 'idle', activeCount: 0, attentionCount: 0, completedCount: 0 },
+        },
+      });
+      return;
+    }
+    sendJson(res, 200, { jsonrpc: '2.0', id, error: { code: -32601, message: `Method not found: ${method}` } });
+    return;
+  }
+
   if (req.method === 'GET' && p === '/v1/provider/config') {
     sendJson(res, 200, {
       configured: true,
@@ -319,21 +359,39 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  const artMatch = p.match(/^\/v1\/sessions\/([^/]+)\/artifacts\/content$/);
+  const artMatch = p.match(/^\/v1\/sessions\/([^/]+)\/(?:files|artifacts)\/content$/);
   if (req.method === 'GET' && artMatch) {
     const filePath = url.searchParams.get('path') || '';
     const content = sessions.get(artMatch[1])?.get(filePath);
     if (content === undefined) { sendJson(res, 404, { error: 'Artifact not found' }); return; }
-    sendJson(res, 200, { path: filePath, content, truncated: false });
+    sendJson(res, 200, { path: filePath, content, truncated: false, sizeBytes: Buffer.byteLength(content, 'utf8') });
     return;
   }
 
   if (req.method === 'PUT' && artMatch) {
     const body = await readJson(req);
+    const filePath = url.searchParams.get('path') || String(body.path || '');
     const fileMap = sessions.get(artMatch[1]) ?? new Map();
-    fileMap.set(String(body.path || ''), String(body.content || ''));
+    fileMap.set(filePath, String(body.content || ''));
     sessions.set(artMatch[1], fileMap);
+    sendJson(res, 200, { ok: true, path: filePath });
+    return;
+  }
+
+  const deleteMatch = p.match(/^\/v1\/superagent\/tickets\/([^/]+)$/);
+  if (req.method === 'DELETE' && deleteMatch) {
+    tickets.delete(deleteMatch[1]);
     sendJson(res, 200, { ok: true });
+    return;
+  }
+
+  const stopMatch = p.match(/^\/v1\/superagent\/tickets\/([^/]+)\/stop$/);
+  if (req.method === 'POST' && stopMatch) {
+    const ticket = tickets.get(stopMatch[1]);
+    if (!ticket) { sendJson(res, 404, { error: 'Not found' }); return; }
+    ticket.stage = 'ended';
+    ticket.outcome = 'stopped_by_person';
+    sendJson(res, 200, { ok: true, ticket });
     return;
   }
 

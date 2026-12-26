@@ -37,18 +37,10 @@
 
 ### 2. Android（Compose 真机/模拟器）— `android/.../RuntimeUiTest.kt`
 
-1. 构建并安装 Debug APK 与 AndroidTest APK，通过 `adb shell am instrument` 执行并拉取截图（避免 Gradle `connectedDebugAndroidTest` 卸载应用丢失外部目录截图）：
+1. 构建并安装 Debug APK 与 AndroidTest APK，执行单行脚本 `acceptance/android.sh`（避免 Gradle `connectedDebugAndroidTest` 卸载应用丢失外部目录截图，并强断言 `OK (1 test)` 及 5 张截图存在）：
    ```bash
-   cd android
-   ./gradlew assembleDebug assembleDebugAndroidTest
-   adb install -r app/build/outputs/apk/debug/app-debug.apk
-   adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-   adb shell am instrument -w \
-     -e class com.futurefantasy.argo.ui.main.RuntimeUiTest \
-     -e runtimeEndpoint http://10.0.2.2:14310 \
-     -e additionalTestOutputDir /sdcard/Android/data/com.futurefantasy.argo/files/acceptance \
-     com.futurefantasy.argo.test/androidx.test.runner.AndroidJUnitRunner
-   adb pull /sdcard/Android/data/com.futurefantasy.argo/files/acceptance output/android
+   (cd android && ./gradlew assembleDebug assembleDebugAndroidTest)
+   bash acceptance/android.sh
    ```
 2. **断言**：首页仅目标/想法两张入口、无「核对青屿合同与排期表差异」、无「工作台」；设置 `10.0.2.2:14310` 并检测健康成功；发送 `Compute 913+246 Save only the number to output/9a.md`；等待交付卡片出现，点击预览弹窗通过 `artifact.preview.body` 精确校验正文含 `1159` 且不含「本地演示」；点 `sheet.done` 关闭弹窗并签收，等待「已签收」。
 
@@ -72,7 +64,7 @@
    bash macos/scripts/bundle-app.sh --with-runtime
    codesign --force --deep --sign - macos/build/Argo.app
    (cd acceptance/apple && xcodegen generate)
-   ARGO_APP_PATH="$PWD/macos/build/Argo.app" xcodebuild test \
+   TEST_RUNNER_ARGO_APP_PATH="$PWD/macos/build/Argo.app" xcodebuild test \
      -project acceptance/apple/ArgoAcceptance.xcodeproj \
      -scheme DesktopUI \
      -destination 'platform=macOS' \

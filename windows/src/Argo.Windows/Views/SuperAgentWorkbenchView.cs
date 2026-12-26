@@ -71,8 +71,7 @@ public sealed class SuperAgentWorkbenchControl : UserControl
         return outputs.FirstOrDefault(a => a.Ext.Equals("md", StringComparison.OrdinalIgnoreCase))
                ?? outputs.FirstOrDefault(a => a.Ext is "html" or "htm")
                ?? outputs.FirstOrDefault()
-               ?? ticket.Artifacts.FirstOrDefault(a => a.Name != "MANIFEST.md")
-               ?? ticket.Artifacts.FirstOrDefault();
+               ?? ticket.Artifacts.FirstOrDefault(a => !string.Equals(a.Name, "MANIFEST.md", StringComparison.OrdinalIgnoreCase));
     }
 
     private async Task ConnectAndRefreshAsync()
@@ -423,6 +422,30 @@ public sealed class SuperAgentWorkbenchControl : UserControl
                     }
                 }
                 stream.Children.Add(new Border { Background = ArgoPalette.Surface, BorderBrush = ArgoPalette.Line, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Child = cardStack });
+            }
+
+            if (selected.Stage == "blocked" || !string.IsNullOrEmpty(selected.ErrorDetail))
+            {
+                var errMsg = !string.IsNullOrEmpty(selected.ErrorDetail)
+                    ? selected.ErrorDetail
+                    : lang.T("执行受阻：未配置模型 API Key / Base URL 或运行时执行失败，请在设置中完成模型配置后重试。", "Execution blocked: model API key / Base URL missing or runtime execution failed. Configure model settings and retry.");
+                var errBox = new Border
+                {
+                    Background = new SolidColorBrush(Windows.UI.Color.FromArgb(24, 220, 38, 38)),
+                    BorderBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(120, 220, 38, 38)),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(10),
+                    Padding = new Thickness(12, 10, 12, 10),
+                    Child = new TextBlock
+                    {
+                        Text = errMsg,
+                        FontSize = 12.5,
+                        Foreground = new SolidColorBrush(Colors.OrangeRed),
+                        TextWrapping = TextWrapping.Wrap,
+                        IsTextSelectionEnabled = true
+                    }
+                };
+                stream.Children.Add(errBox);
             }
 
             // Stacked Action Pills

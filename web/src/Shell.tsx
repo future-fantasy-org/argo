@@ -223,7 +223,7 @@ export function Sidebar() {
           </button>
         </div>
       </nav>
-      {narrow && (
+      {narrow && page !== 'home' && (
         <div className="narrow-top">
           <IconButton label={t('展开导航', 'Open navigation')} onClick={() => setDrawer(true)}>
             <Menu size={20} />

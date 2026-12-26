@@ -78,8 +78,7 @@ function preferredArtifact(ticket: SuperAgentTicket): WorkspaceArtifact | undefi
     outputs.find((a) => a.ext === 'md') ??
     outputs.find((a) => a.ext === 'html' || a.ext === 'htm') ??
     outputs[0] ??
-    ticket.artifacts.find((a) => a.name !== 'MANIFEST.md') ??
-    ticket.artifacts[0]
+    ticket.artifacts.find((a) => a.name !== 'MANIFEST.md')
   )
 }
 
@@ -605,7 +604,7 @@ export function SuperAgentPanel() {
   const isVoyageTab = inspectorTab === 'activity' || inspectorTab === 'feed'
 
   return (
-    <div style={{ display: 'flex', height: narrow ? 'calc(100vh - 56px)' : 'calc(100vh - 100px)', border: narrow ? 'none' : '1px solid var(--line)', borderRadius: narrow ? 0 : 14, overflow: 'hidden', background: 'var(--paper)', position: 'relative' }}>
+    <div style={{ display: 'flex', height: narrow ? '100%' : 'calc(100vh - 100px)', width: '100%', boxSizing: 'border-box', border: narrow ? 'none' : '1px solid var(--line)', borderRadius: narrow ? 0 : 14, overflow: 'hidden', background: 'var(--paper)', position: 'relative' }}>
       {/* 1. macOS-faithful Left Chat Column (slide-over drawer on narrow screens) */}
       {!fullscreen && showChats && (
         narrow ? (
@@ -866,27 +865,69 @@ export function SuperAgentPanel() {
                 </>
               )
             })() : narrow ? (
-              <div style={{ margin: 'auto', width: '100%', maxWidth: 420, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14, padding: '24px 8px' }}>
+              <div style={{ margin: 'auto', width: '100%', maxWidth: 420, boxSizing: 'border-box', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14, padding: '16px 4px' }}>
                 <ArgoStarboat state={boatState} size={64} />
-                <div style={{ fontSize: 13, color: 'var(--muted)', textAlign: 'center' }}>
+                <div style={{ fontSize: 13.5, lineHeight: 1.5, color: 'var(--muted)', textAlign: 'center', padding: '0 8px' }}>
                   {t('直接说出目标，Argo 会基于授权资料推进并产出可审阅文稿', 'Share a goal — Argo works from authorized sources and delivers reviewable outputs')}
                 </div>
-                <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 10 }}>
                   <button
-                    className="btn"
-                    style={{ width: '100%', textAlign: 'left', padding: '12px 14px', borderRadius: 14 }}
+                    type="button"
+                    data-testid="starter-goals"
+                    style={{
+                      width: '100%',
+                      boxSizing: 'border-box',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'flex-start',
+                      gap: 4,
+                      textAlign: 'left',
+                      whiteSpace: 'normal',
+                      wordBreak: 'break-word',
+                      padding: '12px 14px',
+                      borderRadius: 14,
+                      border: '1px solid var(--line)',
+                      background: 'var(--surface)',
+                      color: 'inherit',
+                      cursor: 'pointer',
+                    }}
                     onClick={() => { setInspectorTab('goals'); setShowInspector(true) }}
                   >
-                    <div style={{ fontWeight: 600, fontSize: 13.5 }}>{t('查看与管理空间目标（Goals）', 'Open workspace Goals')}</div>
-                    <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>{t('直接关联运行与授权资料，无需先建事项', 'Link runs & docs directly')}</div>
+                    <div data-testid="starter-title" style={{ fontWeight: 600, fontSize: 14, lineHeight: 1.35, width: '100%' }}>
+                      {t('查看与管理空间目标（Goals）', 'Open workspace Goals')}
+                    </div>
+                    <div data-testid="starter-sub" style={{ fontSize: 12, lineHeight: 1.4, color: 'var(--muted)', width: '100%' }}>
+                      {t('直接关联运行与授权资料，无需先建事项', 'Link runs & docs directly')}
+                    </div>
                   </button>
                   <button
-                    className="btn"
-                    style={{ width: '100%', textAlign: 'left', padding: '12px 14px', borderRadius: 14 }}
+                    type="button"
+                    data-testid="starter-ideas"
+                    style={{
+                      width: '100%',
+                      boxSizing: 'border-box',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'flex-start',
+                      gap: 4,
+                      textAlign: 'left',
+                      whiteSpace: 'normal',
+                      wordBreak: 'break-word',
+                      padding: '12px 14px',
+                      borderRadius: 14,
+                      border: '1px solid var(--line)',
+                      background: 'var(--surface)',
+                      color: 'inherit',
+                      cursor: 'pointer',
+                    }}
                     onClick={() => { setInspectorTab('feed'); setShowInspector(true) }}
                   >
-                    <div style={{ fontWeight: 600, fontSize: 13.5 }}>{t('查看有来源的企业建议（Ideas）', 'Review sourced Ideas')}</div>
-                    <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>{t('采纳前先审阅草稿，零自动执行', 'Review draft before running')}</div>
+                    <div data-testid="starter-title" style={{ fontWeight: 600, fontSize: 14, lineHeight: 1.35, width: '100%' }}>
+                      {t('查看有来源的企业建议（Ideas）', 'Review sourced Ideas')}
+                    </div>
+                    <div data-testid="starter-sub" style={{ fontSize: 12, lineHeight: 1.4, color: 'var(--muted)', width: '100%' }}>
+                      {t('采纳前先审阅草稿，零自动执行', 'Review draft before running')}
+                    </div>
                   </button>
                 </div>
               </div>
@@ -1544,29 +1585,41 @@ export function SuperAgentPanel() {
                 const found = selected.artifacts.find((a) => a.path === e.target.value)
                 if (found) { setCanvasMode('preview'); void openArtifact(selected, found, true) }
               }}
-              style={{ border: 'none', background: 'transparent', fontWeight: 600, fontSize: 13.5, outline: 'none' }}
+              style={{
+                border: 'none',
+                background: 'transparent',
+                fontWeight: 600,
+                fontSize: 13.5,
+                outline: 'none',
+                minWidth: 0,
+                flex: narrow ? 1 : undefined,
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
             >
               {selected.artifacts.map((a) => (
                 <option key={a.path} value={a.path}>{a.name}</option>
               ))}
             </select>
 
-            <div style={{ margin: '0 auto', display: 'flex', gap: 4, background: 'var(--soft)', padding: 3, borderRadius: 8 }}>
-              {(['preview', 'edit', 'mandate'] as const).map((m) => (
-                <button
-                  key={m}
-                  onClick={() => setCanvasMode(m)}
-                  style={{ border: 'none', borderRadius: 6, padding: '3px 10px', fontSize: 11.5, cursor: 'pointer', background: canvasMode === m ? 'var(--paper)' : 'transparent', fontWeight: canvasMode === m ? 600 : 400 }}
-                >
-                  {m === 'preview' ? t('预览', 'Preview') : m === 'edit' ? (isHtml ? t('源码', 'Source') : t('编辑', 'Edit')) : t('授权', 'Mandate')}
-                </button>
-              ))}
-            </div>
+            {!narrow && (
+              <div style={{ margin: '0 auto', display: 'flex', gap: 4, background: 'var(--soft)', padding: 3, borderRadius: 8, flexShrink: 0 }}>
+                {(['preview', 'edit', 'mandate'] as const).map((m) => (
+                  <button
+                    key={m}
+                    onClick={() => setCanvasMode(m)}
+                    style={{ border: 'none', borderRadius: 6, padding: '3px 10px', fontSize: 11.5, whiteSpace: 'nowrap', cursor: 'pointer', background: canvasMode === m ? 'var(--paper)' : 'transparent', fontWeight: canvasMode === m ? 600 : 400 }}
+                  >
+                    {m === 'preview' ? t('预览', 'Preview') : m === 'edit' ? (isHtml ? t('源码', 'Source') : t('编辑', 'Edit')) : t('授权', 'Mandate')}
+                  </button>
+                ))}
+              </div>
+            )}
 
             {canvasMode === 'edit' && activeArt && !activeArt.path.startsWith('docs/') && (
               <button
                 className="btn primary"
-                style={{ borderRadius: 999, padding: '4px 14px', fontSize: 12 }}
+                style={{ borderRadius: 999, padding: '4px 14px', fontSize: 12, whiteSpace: 'nowrap', flexShrink: 0 }}
                 onClick={async () => {
                   await saveArtifactContent(selected.argoSessionId, activeArt.path, editingText)
                   previewCtrlRef.current?.updateLoadedContent(selected.argoSessionId, activeArt.path, editingText)
@@ -1576,14 +1629,14 @@ export function SuperAgentPanel() {
                 Save
               </button>
             )}
-            {activeArt && artifactContent && (
-              <button className="btn" style={{ padding: '3px 9px', fontSize: 11.5 }} onClick={() => download(activeArt.name, artifactContent)}>
+            {!narrow && activeArt && artifactContent && (
+              <button className="btn" style={{ padding: '3px 9px', fontSize: 11.5, flexShrink: 0 }} onClick={() => download(activeArt.name, artifactContent)}>
                 ↓
               </button>
             )}
             <button
               data-testid="sheet-done"
-              style={{ border: 'none', background: 'transparent', cursor: 'pointer', fontSize: narrow ? 13 : 15, color: narrow ? 'var(--accent, #2563eb)' : 'var(--muted)', fontWeight: narrow ? 600 : 400 }}
+              style={{ border: 'none', background: 'transparent', cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0, fontSize: narrow ? 14 : 15, color: narrow ? 'var(--accent, #2563eb)' : 'var(--muted)', fontWeight: narrow ? 600 : 400 }}
               onClick={() => (fullscreen ? setFullscreen(false) : setShowCanvas(false))}
             >
               {narrow ? t('完成', 'Done') : '×'}

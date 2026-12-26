@@ -178,9 +178,17 @@ function App() {
         ) : page === 'admin' ? (
           <Admin />
         ) : page === 'home' ? (
-          <main className="home-page" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-            <HomeBar />
-            <div style={{ flex: 1, minHeight: 0, padding: '8px 16px 16px' }}>
+          <main
+            className="home-page"
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              height: narrow ? '100dvh' : '100%',
+              overflow: narrow ? 'hidden' : undefined,
+            }}
+          >
+            {!narrow && <HomeBar />}
+            <div style={{ flex: 1, minHeight: 0, padding: narrow ? 0 : '8px 16px 16px' }}>
               <SuperAgentPanel />
             </div>
           </main>

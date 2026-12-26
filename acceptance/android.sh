@@ -7,7 +7,7 @@ set -euo pipefail
 
 OUT_DIR="${ARGO_OUT_DIR:-output/android}"
 ENDPOINT="${ARGO_ANDROID_ENDPOINT:-http://10.0.2.2:14310}"
-REMOTE_DIR="/sdcard/Android/data/com.futurefantasy.argo/files/acceptance"
+PKG="com.futurefantasy.argo"
 
 FIXTURE_PID=""
 cleanup() {
@@ -39,21 +39,22 @@ adb wait-for-device
 adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 adb install -r android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 
-adb shell rm -rf "$REMOTE_DIR"
-adb shell mkdir -p "$REMOTE_DIR"
+# Clean previous app-internal screenshots without creating root/shell-owned directories.
+adb shell run-as "$PKG" rm -rf files/acceptance || true
 
 LOG_FILE="/tmp/argo-android-instrument.log"
 set +e
 adb shell am instrument -w \
   -e class com.futurefantasy.argo.ui.main.RuntimeUiTest \
   -e runtimeEndpoint "$ENDPOINT" \
-  -e additionalTestOutputDir "$REMOTE_DIR" \
   com.futurefantasy.argo.test/androidx.test.runner.AndroidJUnitRunner | tee "$LOG_FILE"
 INST_STATUS=${PIPESTATUS[0]}
 set -e
 
 mkdir -p "$OUT_DIR"
-adb pull "$REMOTE_DIR/." "$OUT_DIR/" || true
+for shot in home.png health.png delivery.png preview.png approved.png; do
+  adb exec-out run-as "$PKG" cat "files/acceptance/$shot" > "$OUT_DIR/$shot" 2>/dev/null || rm -f "$OUT_DIR/$shot"
+done
 ls -lh "$OUT_DIR" || true
 
 if [ "$INST_STATUS" -ne 0 ]; then

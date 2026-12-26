@@ -19,9 +19,13 @@ class RuntimeUiTest {
         val custom = InstrumentationRegistry.getArguments()
             .getString("additionalTestOutputDir")
             ?.takeIf { it.isNotBlank() }
-        val dir = if (custom != null) File(custom) else ui.activity.getExternalFilesDir(null) ?: ui.activity.filesDir
-        dir.mkdirs()
-        return dir
+        if (custom != null) {
+            val dir = File(custom)
+            if ((dir.exists() || dir.mkdirs()) && dir.canWrite()) return dir
+        }
+        val internalDir = File(ui.activity.filesDir, "acceptance")
+        internalDir.mkdirs()
+        return internalDir
     }
 
     private fun capture(name: String) {

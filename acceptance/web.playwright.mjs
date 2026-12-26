@@ -10,7 +10,16 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { chromium } from 'playwright';
+import { createRequire } from 'node:module';
+
+async function loadChromium() {
+  try {
+    return { chromium: (await import('playwright')).chromium, isCore: false };
+  } catch {
+    const req = createRequire(new URL('../web/package.json', import.meta.url));
+    return { chromium: req('playwright-core').chromium, isCore: true };
+  }
+}
 
 const webUrl = process.env.ARGO_WEB_URL || 'http://127.0.0.1:4173';
 const runtimeUrl = process.env.ARGO_RUNTIME_URL || 'http://127.0.0.1:14310';
@@ -92,12 +101,59 @@ async function runNarrow(browser) {
     await page.goto(webUrl, { waitUntil: 'networkidle' });
     await connectIfNeeded(page);
 
-    // Narrow home aligned with iOS: new side chat shows only Goals & Ideas starters
+    // Narrow home aligned with iOS: single header bar, stacked Goals & Ideas cards, composer fully in viewport
     await page.getByTestId('chat-new-side').click();
-    await page.getByText('查看与管理空间目标（Goals）').waitFor({ state: 'visible', timeout: 10_000 });
-    await page.getByText('查看有来源的企业建议（Ideas）').waitFor({ state: 'visible', timeout: 10_000 });
-    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-    assert.ok(overflow <= 2, `Narrow viewport has horizontal overflow: ${overflow}px`);
+    await page.getByTestId('starter-goals').waitFor({ state: 'visible', timeout: 10_000 });
+    await page.getByTestId('starter-ideas').waitFor({ state: 'visible', timeout: 10_000 });
+
+    const layoutCheck = await page.evaluate(() => {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const narrowTopCount = document.querySelectorAll('.narrow-top').length;
+      const cards = ['starter-goals', 'starter-ideas'].map((id) => {
+        const el = document.querySelector(`[data-testid="${id}"]`);
+        const title = el?.querySelector('[data-testid="starter-title"]');
+        const sub = el?.querySelector('[data-testid="starter-sub"]');
+        const r = el.getBoundingClientRect();
+        const tr = title.getBoundingClientRect();
+        const sr = sub.getBoundingClientRect();
+        return {
+          id,
+          left: r.left,
+          right: r.right,
+          overflowX: el.scrollWidth - el.clientWidth,
+          titleBottom: tr.bottom,
+          subTop: sr.top,
+          titleOverflowX: title.scrollWidth - title.clientWidth,
+          subOverflowX: sub.scrollWidth - sub.clientWidth,
+        };
+      });
+      const inputRect = document.querySelector('[data-testid="chat-input"]').getBoundingClientRect();
+      const sendRect = document.querySelector('[data-testid="chat-send"]').getBoundingClientRect();
+      return {
+        vw,
+        vh,
+        docOverflowX: document.documentElement.scrollWidth - vw,
+        narrowTopCount,
+        cards,
+        inputRect: { top: inputRect.top, bottom: inputRect.bottom, left: inputRect.left, right: inputRect.right },
+        sendRect: { top: sendRect.top, bottom: sendRect.bottom, left: sendRect.left, right: sendRect.right },
+      };
+    });
+
+    assert.equal(layoutCheck.narrowTopCount, 0, 'Narrow home must not stack desktop .narrow-top header');
+    assert.ok(layoutCheck.docOverflowX <= 2, `Narrow viewport horizontal overflow: ${layoutCheck.docOverflowX}px`);
+    for (const c of layoutCheck.cards) {
+      assert.ok(c.left >= 0 && c.right <= layoutCheck.vw, `${c.id} clipped horizontally: [${c.left}, ${c.right}] vs ${layoutCheck.vw}`);
+      assert.ok(c.overflowX <= 1 && c.titleOverflowX <= 1 && c.subOverflowX <= 1, `${c.id} has internal text overflow: ${JSON.stringify(c)}`);
+      assert.ok(c.titleBottom <= c.subTop + 2, `${c.id} title & subtitle must stack vertically, not side-by-side: ${JSON.stringify(c)}`);
+    }
+    assert.ok(
+      layoutCheck.inputRect.top >= 0 && layoutCheck.inputRect.bottom <= layoutCheck.vh &&
+      layoutCheck.sendRect.top >= 0 && layoutCheck.sendRect.bottom <= layoutCheck.vh &&
+      layoutCheck.sendRect.right <= layoutCheck.vw,
+      `Composer must be fully visible inside 390x844 viewport: ${JSON.stringify({ input: layoutCheck.inputRect, send: layoutCheck.sendRect })}`,
+    );
     await page.screenshot({ path: path.join(outDir, 'narrow-home.png') });
 
     // Send task and open full-screen preview sheet
@@ -111,6 +167,8 @@ async function runNarrow(browser) {
     await deliverableBtn.click();
     const previewBody = page.getByTestId('artifact-preview-body');
     await previewBody.filter({ hasText: '1159' }).waitFor({ state: 'visible', timeout: 15_000 });
+    const doneRect = await page.getByTestId('sheet-done').boundingBox();
+    assert.ok(doneRect && doneRect.height <= 44 && doneRect.x + doneRect.width <= 390, `Preview sheet-done button wrapped or clipped: ${JSON.stringify(doneRect)}`);
     await page.screenshot({ path: path.join(outDir, 'narrow-preview.png') });
 
     // Close preview sheet and sign off
@@ -123,7 +181,8 @@ async function runNarrow(browser) {
   }
 }
 
-const browser = await chromium.launch({ headless: true });
+const { chromium, isCore } = await loadChromium();
+const browser = await chromium.launch(isCore ? { channel: 'chrome', headless: true } : { headless: true });
 try {
   await runDesktop(browser);
   await runNarrow(browser);
