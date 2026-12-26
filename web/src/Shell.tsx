@@ -300,11 +300,11 @@ export function HomeBar() {
       <div className="top-actions">
         <button
           className="is-local"
-          onClick={() => go('home')}
+          onClick={() => show({ type: 'settings', mode: 'runtime' })}
           title={
             dshHealth?.ok
               ? `DSH ${dshHealth.dshVersion ?? ''} · ${dshHealth.defaultModel ?? ''}`
-              : t('点击前往工作台连接 DSH 运行时', 'Open workbench to connect DSH runtime')
+              : t('点击配置 DSH 运行时与模型', 'Configure DSH runtime and model')
           }
         >
           <span style={{ background: dshHealth?.ok ? '#16a34a' : '#d97706' }} />
