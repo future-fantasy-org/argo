@@ -13,7 +13,11 @@ android {
     targetSdk = 36
     versionCode = (project.findProperty("argoVersionCode") as String?)?.toIntOrNull() ?: 1
     versionName = (project.findProperty("argoVersionName") as String?) ?: "0.2.0"
+    testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
+
+  // Only package the offline mobile demo, never other runtime recordings.
+  sourceSets["main"].resources.directories.add("../../runtime/fixtures/mobile")
 
   buildTypes {
     release {
@@ -56,6 +60,7 @@ dependencies {
   // Arch Components
   implementation(libs.androidx.lifecycle.runtime.compose)
   implementation(libs.androidx.lifecycle.viewmodel.compose)
+  implementation(libs.gson)
 
   // Compose
   implementation(libs.androidx.compose.ui)

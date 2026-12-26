@@ -45,9 +45,30 @@ class ArgoEnterpriseStoreTest {
         store.switchUser("chen")
         assertEquals("", store.state.value.currentPersonalMemory)
 
+        store.switchUser("zhou") // Member of both demo organizations.
         store.switchOrganization("yunqi")
+        assertEquals("yunqi", store.state.value.activeOrgId)
         assertTrue(store.state.value.scopedGoals.isEmpty())
         assertTrue(store.generateSourcedIdeasLocally().isEmpty())
+    }
+
+    @Test
+    fun spaceMembershipConstrainsBothThePickerAndDirectSwitchRequests() {
+        val store = ArgoEnterpriseStore()
+        store.switchSpace("studio")
+        store.saveOrgSoul("仅限产品与设计")
+        assertFalse(store.state.value.spaceMembers.any { it.id == "chen" })
+        store.switchUser("chen")
+        assertEquals("lin", store.state.value.currentUserId)
+
+        store.switchSpace("qingyu")
+        store.switchUser("chen")
+        assertEquals(listOf("qingyu"), store.state.value.orgSpaces.map { it.id })
+        assertEquals(listOf("yuanfan"), store.state.value.selectableOrganizations.map { it.id })
+        store.switchSpace("studio")
+        store.switchOrganization("yunqi")
+        assertEquals("qingyu", store.state.value.activeSpaceId)
+        assertNotEquals("仅限产品与设计", store.state.value.currentOrgSoul)
     }
 
     @Test
