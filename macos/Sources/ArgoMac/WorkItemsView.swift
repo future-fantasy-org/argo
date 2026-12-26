@@ -256,228 +256,21 @@ struct WorkItemsView: View {
     private func taskInspector(work: WorkItem, task: WorkTask) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    Text("\(task.id) · \(task.title)")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(ArgoPalette.ink)
-                    Spacer()
-                    ArgoStatusBadge(text: task.stage.label(lang), color: stageColor(task.stage), systemImage: stageIcon(task.stage))
-                }
+                taskInspectorHeader(task: task)
+                taskMetadataCard(work: work, task: task)
 
-                // Clean metadata card
-                VStack(alignment: .leading, spacing: 7) {
-                    metaRow(lang.t("经办人", "Assignee"), store.personName(task.assigneeId))
-                    metaRow(lang.t("验收人", "Reviewer"), store.personName(task.reviewerId))
-                    metaRow(lang.t("执行会话", "Session"), task.sessionId)
-                    metaRow(lang.t("交付语言", "Language"), task.outputLanguage.displayName)
-                    if let prereqId = task.prerequisiteTaskId,
-                       let prereq = work.tasks.first(where: { $0.id == prereqId }) {
-                        let ok = prereq.stage == .approved && !prereq.needsRecheck
-                        HStack {
-                            Text(lang.t("前置依据", "Prerequisite"))
-                                .font(.system(size: 12))
-                                .foregroundStyle(ArgoPalette.muted)
-                            Spacer()
-                            ArgoStatusBadge(
-                                text: "\(prereq.id) \(ok ? lang.t("已签收", "Approved") : lang.t("待复核", "Pending"))",
-                                color: ok ? ArgoPalette.good : ArgoPalette.warn,
-                                systemImage: ok ? "checkmark.seal.fill" : "exclamationmark.circle.fill"
-                            )
-                        }
-                    }
-
-                    // Source chat back-link (Workbench -> WorkItem provenance)
-                    if let sourceTicketId = work.source?.ticketId {
-                        HStack {
-                            Text(lang.t("来源对话", "Source chat"))
-                                .font(.system(size: 12))
-                                .foregroundStyle(ArgoPalette.muted)
-                            Spacer()
-                            Button {
-                                store.selectedTicketId = sourceTicketId
-                                store.selectedDestination = .today
-                            } label: {
-                                HStack(spacing: 4) {
-                                    Text(lang.t("返回原对话 (\(sourceTicketId))", "Open source chat (\(sourceTicketId))"))
-                                    Image(systemName: "arrow.up.right")
-                                }
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundStyle(ArgoPalette.accent)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-                .padding(14)
-                .background(ArgoPalette.paper)
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(ArgoPalette.line, lineWidth: 1))
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-
-                // Referenced materials & artifacts (with version pinning and permission/missing feedback)
                 if !task.fileIds.isEmpty || !task.sourceArtifacts.isEmpty {
-                    let resolvedDocs = store.resolveSourceDocs(
-                        fileIds: task.fileIds,
-                        pinnedVersions: task.sourceDocVersions.isEmpty ? (task.latestVersion?.sourceVersions ?? [:]) : task.sourceDocVersions
-                    )
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(lang.t("引用材料与产物", "Referenced sources & artifacts"))
-                            .font(.system(size: 12.5, weight: .semibold))
-                            .foregroundStyle(ArgoPalette.secondary)
-
-                        ForEach(Array(resolvedDocs.enumerated()), id: \.offset) { _, status in
-                            switch status {
-                            case .available(let doc, let pinned):
-                                HStack(spacing: 6) {
-                                    Image(systemName: doc.kind.symbolName)
-                                        .font(.system(size: 11))
-                                        .foregroundStyle(ArgoPalette.accent)
-                                    Text("\(doc.name) v\(pinned ?? doc.version)")
-                                        .font(.system(size: 12, weight: .medium))
-                                        .foregroundStyle(ArgoPalette.ink)
-                                    if let pinned, pinned != doc.version {
-                                        ArgoTagPill(text: lang.t("当前最新 v\(doc.version)", "Latest v\(doc.version)"))
-                                    }
-                                    Spacer()
-                                }
-                            case .unauthorized:
-                                HStack(spacing: 6) {
-                                    Image(systemName: "lock.fill")
-                                        .font(.system(size: 11))
-                                        .foregroundStyle(ArgoPalette.warn)
-                                    Text(lang.t("1 份引用资料无权限查看（已隐藏标题与正文）", "1 referenced doc restricted (hidden)"))
-                                        .font(.system(size: 12))
-                                        .foregroundStyle(ArgoPalette.warn)
-                                }
-                            case .missing(let missingId):
-                                HStack(spacing: 6) {
-                                    Image(systemName: "exclamationmark.triangle.fill")
-                                        .font(.system(size: 11))
-                                        .foregroundStyle(ArgoPalette.bad)
-                                    Text(lang.t("引用资料已失效或被移除（\(missingId)）", "Referenced doc unavailable (\(missingId))"))
-                                        .font(.system(size: 12))
-                                        .foregroundStyle(ArgoPalette.bad)
-                                }
-                            }
-                        }
-
-                        ForEach(task.sourceArtifacts) { art in
-                            HStack(spacing: 6) {
-                                Image(systemName: "doc.badge.gearshape")
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(ArgoPalette.secondary)
-                                Text(art.path)
-                                    .font(.system(size: 12, design: .monospaced))
-                                    .foregroundStyle(ArgoPalette.ink)
-                                Spacer()
-                                Text(lang.t("产物引用", "Artifact ref"))
-                                    .font(.system(size: 10.5))
-                                    .foregroundStyle(ArgoPalette.muted)
-                            }
-                        }
-                    }
-                    .padding(12)
-                    .background(ArgoPalette.paper)
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(ArgoPalette.line, lineWidth: 1))
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    taskReferencesCard(task: task)
                 }
 
-                // Deliverable article card (matching Argo-执行结果.png right card)
                 if let latest = task.latestVersion {
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            Text(lang.t("交付稿 v\(latest.version)", "Deliverable v\(latest.version)"))
-                                .font(.system(size: 13.5, weight: .semibold))
-                                .foregroundStyle(ArgoPalette.ink)
-                            ArgoTagPill(text: latest.traceId)
-                            ArgoStatusBadge(
-                                text: latest.origin.label(lang),
-                                color: latest.origin == .localDraftTemplate ? ArgoPalette.warn : ArgoPalette.good,
-                                systemImage: latest.origin == .localDraftTemplate ? "doc.plaintext" : "checkmark.seal"
-                            )
-                            Spacer()
-                            if task.versions.count > 1 {
-                                Toggle(lang.t("对比上一版", "Compare"), isOn: $compareVersions)
-                                    .toggleStyle(.checkbox)
-                                    .font(.system(size: 12))
-                            }
-                        }
-
-                        if compareVersions, task.versions.count > 1 {
-                            let prev = task.versions[task.versions.count - 2]
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text(lang.t("上一稿 v\(prev.version)", "Previous v\(prev.version)"))
-                                    .font(.system(size: 11.5, weight: .semibold))
-                                    .foregroundStyle(ArgoPalette.muted)
-                                Text(prev.text)
-                                    .font(.system(size: 12.5))
-                                    .foregroundStyle(ArgoPalette.secondary)
-                                    .lineSpacing(4)
-                                    .textSelection(.enabled)
-                                    .padding(12)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .background(ArgoPalette.soft)
-                                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                            }
-                        }
-
-                        Text(latest.text)
-                            .font(.system(size: 13.5))
-                            .foregroundStyle(ArgoPalette.ink)
-                            .lineSpacing(5)
-                            .textSelection(.enabled)
-                            .padding(16)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(ArgoPalette.paper)
-                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(ArgoPalette.line, lineWidth: 1))
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
-                            .shadow(color: ArgoPalette.cardShadow, radius: 10, y: 3)
-
-                        if let note = latest.reviewNote {
-                            VStack(alignment: .leading, spacing: 4) {
-                                HStack(spacing: 5) {
-                                    Image(systemName: "exclamationmark.bubble.fill")
-                                    Text(lang.t("验收人修改意见", "Reviewer feedback"))
-                                }
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(ArgoPalette.warn)
-                                if let excerpt = latest.reviewExcerpt {
-                                    Text("「\(excerpt)」")
-                                        .font(.system(size: 12))
-                                        .italic()
-                                        .foregroundStyle(ArgoPalette.secondary)
-                                }
-                                Text(note)
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(ArgoPalette.ink)
-                            }
-                            .padding(12)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(ArgoPalette.warnBg)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
-                        }
-                    }
+                    taskDeliverableSection(task: task, latest: latest)
                 }
 
                 // Role-based Action Area
                 actionPanel(work: work, task: task)
 
-                // Activity history
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(lang.t("任务动态", "Activity"))
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(ArgoPalette.secondary)
-                    ForEach(task.history.reversed()) { act in
-                        HStack(alignment: .top, spacing: 6) {
-                            Text(act.timestamp, style: .time)
-                                .font(.system(size: 11, design: .monospaced))
-                                .foregroundStyle(ArgoPalette.muted)
-                            Text("\(store.personName(act.actorId)) · \(act.type)" + (act.version.map { " v\($0)" } ?? "") + (act.note.map { " — \($0)" } ?? ""))
-                                .font(.system(size: 12))
-                                .foregroundStyle(ArgoPalette.secondary)
-                        }
-                    }
-                }
-                .padding(.top, 4)
+                taskActivitySection(task: task)
             }
             .padding(18)
         }
@@ -491,6 +284,230 @@ struct WorkItemsView: View {
         .sheet(isPresented: $showReopenSheet) {
             reopenSheet(work: work, task: task)
         }
+    }
+
+    private func taskInspectorHeader(task: WorkTask) -> some View {
+        HStack {
+            Text("\(task.id) · \(task.title)")
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(ArgoPalette.ink)
+            Spacer()
+            ArgoStatusBadge(text: task.stage.label(lang), color: stageColor(task.stage), systemImage: stageIcon(task.stage))
+        }
+    }
+
+    private func taskMetadataCard(work: WorkItem, task: WorkTask) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            metaRow(lang.t("经办人", "Assignee"), store.personName(task.assigneeId))
+            metaRow(lang.t("验收人", "Reviewer"), store.personName(task.reviewerId))
+            metaRow(lang.t("执行会话", "Session"), task.sessionId)
+            metaRow(lang.t("交付语言", "Language"), task.outputLanguage.displayName)
+            if let prereqId = task.prerequisiteTaskId,
+               let prereq = work.tasks.first(where: { $0.id == prereqId }) {
+                let ok = prereq.stage == .approved && !prereq.needsRecheck
+                HStack {
+                    Text(lang.t("前置依据", "Prerequisite"))
+                        .font(.system(size: 12))
+                        .foregroundStyle(ArgoPalette.muted)
+                    Spacer()
+                    ArgoStatusBadge(
+                        text: "\(prereq.id) \(ok ? lang.t("已签收", "Approved") : lang.t("待复核", "Pending"))",
+                        color: ok ? ArgoPalette.good : ArgoPalette.warn,
+                        systemImage: ok ? "checkmark.seal.fill" : "exclamationmark.circle.fill"
+                    )
+                }
+            }
+
+            // Source chat back-link (Workbench -> WorkItem provenance)
+            if let sourceTicketId = work.source?.ticketId {
+                HStack {
+                    Text(lang.t("来源对话", "Source chat"))
+                        .font(.system(size: 12))
+                        .foregroundStyle(ArgoPalette.muted)
+                    Spacer()
+                    Button {
+                        store.selectedTicketId = sourceTicketId
+                        store.selectedDestination = .today
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(lang.t("返回原对话 (\(sourceTicketId))", "Open source chat (\(sourceTicketId))"))
+                            Image(systemName: "arrow.up.right")
+                        }
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(ArgoPalette.accent)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .padding(14)
+        .background(ArgoPalette.paper)
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(ArgoPalette.line, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func taskReferencesCard(task: WorkTask) -> some View {
+        let pinnedVersions = task.sourceDocVersions.isEmpty ? (task.latestVersion?.sourceVersions ?? [:]) : task.sourceDocVersions
+        let resolvedDocs = store.resolveSourceDocs(fileIds: task.fileIds, pinnedVersions: pinnedVersions)
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(lang.t("引用材料与产物", "Referenced sources & artifacts"))
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(ArgoPalette.secondary)
+
+            ForEach(Array(resolvedDocs.enumerated()), id: \.offset) { _, status in
+                switch status {
+                case .available(let doc, let pinned):
+                    HStack(spacing: 6) {
+                        Image(systemName: doc.kind.symbolName)
+                            .font(.system(size: 11))
+                            .foregroundStyle(ArgoPalette.accent)
+                        Text("\(doc.name) v\(pinned ?? doc.version)")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(ArgoPalette.ink)
+                        if let pinned, pinned != doc.version {
+                            ArgoTagPill(text: lang.t("当前最新 v\(doc.version)", "Latest v\(doc.version)"))
+                        }
+                        Spacer()
+                    }
+                case .unauthorized:
+                    HStack(spacing: 6) {
+                        Image(systemName: "lock.fill")
+                            .font(.system(size: 11))
+                            .foregroundStyle(ArgoPalette.warn)
+                        Text(lang.t("1 份引用资料无权限查看（已隐藏标题与正文）", "1 referenced doc restricted (hidden)"))
+                            .font(.system(size: 12))
+                            .foregroundStyle(ArgoPalette.warn)
+                    }
+                case .missing(let missingId):
+                    HStack(spacing: 6) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 11))
+                            .foregroundStyle(ArgoPalette.bad)
+                        Text(lang.t("引用资料已失效或被移除（\(missingId)）", "Referenced doc unavailable (\(missingId))"))
+                            .font(.system(size: 12))
+                            .foregroundStyle(ArgoPalette.bad)
+                    }
+                }
+            }
+
+            ForEach(task.sourceArtifacts) { art in
+                HStack(spacing: 6) {
+                    Image(systemName: "doc.badge.gearshape")
+                        .font(.system(size: 11))
+                        .foregroundStyle(ArgoPalette.secondary)
+                    Text(art.path)
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(ArgoPalette.ink)
+                    Spacer()
+                    Text(lang.t("产物引用", "Artifact ref"))
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(ArgoPalette.muted)
+                }
+            }
+        }
+        .padding(12)
+        .background(ArgoPalette.paper)
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(ArgoPalette.line, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func taskDeliverableSection(task: WorkTask, latest: DeliverableVersion) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(lang.t("交付稿 v\(latest.version)", "Deliverable v\(latest.version)"))
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(ArgoPalette.ink)
+                ArgoTagPill(text: latest.traceId)
+                ArgoStatusBadge(
+                    text: latest.origin.label(lang),
+                    color: latest.origin == .localDraftTemplate ? ArgoPalette.warn : ArgoPalette.good,
+                    systemImage: latest.origin == .localDraftTemplate ? "doc.plaintext" : "checkmark.seal"
+                )
+                Spacer()
+                if task.versions.count > 1 {
+                    Toggle(lang.t("对比上一版", "Compare"), isOn: $compareVersions)
+                        .toggleStyle(.checkbox)
+                        .font(.system(size: 12))
+                }
+            }
+
+            if compareVersions, task.versions.count > 1 {
+                let prev = task.versions[task.versions.count - 2]
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(lang.t("上一稿 v\(prev.version)", "Previous v\(prev.version)"))
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(ArgoPalette.muted)
+                    Text(prev.text)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(ArgoPalette.secondary)
+                        .lineSpacing(4)
+                        .textSelection(.enabled)
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(ArgoPalette.soft)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                }
+            }
+
+            Text(latest.text)
+                .font(.system(size: 13.5))
+                .foregroundStyle(ArgoPalette.ink)
+                .lineSpacing(5)
+                .textSelection(.enabled)
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(ArgoPalette.paper)
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(ArgoPalette.line, lineWidth: 1))
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .shadow(color: ArgoPalette.cardShadow, radius: 10, y: 3)
+
+            if let note = latest.reviewNote {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 5) {
+                        Image(systemName: "exclamationmark.bubble.fill")
+                        Text(lang.t("验收人修改意见", "Reviewer feedback"))
+                    }
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(ArgoPalette.warn)
+                    if let excerpt = latest.reviewExcerpt {
+                        Text("「\(excerpt)」")
+                            .font(.system(size: 12))
+                            .italic()
+                            .foregroundStyle(ArgoPalette.secondary)
+                    }
+                    Text(note)
+                        .font(.system(size: 13))
+                        .foregroundStyle(ArgoPalette.ink)
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(ArgoPalette.warnBg)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+            }
+        }
+    }
+
+    private func taskActivitySection(task: WorkTask) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(lang.t("任务动态", "Activity"))
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(ArgoPalette.secondary)
+            ForEach(task.history.reversed()) { act in
+                let actorName: String = store.personName(act.actorId)
+                let versionPart: String = act.version.map { " v\($0)" } ?? ""
+                let notePart: String = act.note.map { " — \($0)" } ?? ""
+                let lineText: String = "\(actorName) · \(act.type)\(versionPart)\(notePart)"
+                HStack(alignment: .top, spacing: 6) {
+                    Text(act.timestamp, style: .time)
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(ArgoPalette.muted)
+                    Text(lineText)
+                        .font(.system(size: 12))
+                        .foregroundStyle(ArgoPalette.secondary)
+                }
+            }
+        }
+        .padding(.top, 4)
     }
 
     private func metaRow(_ label: String, _ value: String) -> some View {
