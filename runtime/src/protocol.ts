@@ -60,6 +60,30 @@ export const ARGO_RPC_ERROR_CODES = {
 
 export type ArgoRpcErrorCode = (typeof ARGO_RPC_ERROR_CODES)[keyof typeof ARGO_RPC_ERROR_CODES];
 
+// ---------------------------------------------------------------------------
+// Run Failure Codes (projected once by the kernel as `errorCode` on tickets/workers)
+// ---------------------------------------------------------------------------
+
+/** Stable, provider-neutral reason a run was blocked. Clients branch on these, never on upstream text. */
+export const ARGO_RUN_ERROR_CODES = {
+  /** No API key saved for the configured provider. */
+  MISSING_CREDENTIAL: 'MISSING_CREDENTIAL',
+  /** The provider rejected the saved key (HTTP 401/403, authentication_error). */
+  INVALID_CREDENTIAL: 'INVALID_CREDENTIAL',
+  /** Provider rate limit or account quota/balance exhausted. */
+  QUOTA_OR_RATE_LIMIT: 'QUOTA_OR_RATE_LIMIT',
+  /** Model name, endpoint, or request shape rejected (HTTP 400/404/422, unknown model). */
+  MODEL_OR_CONFIG: 'MODEL_OR_CONFIG',
+  /** Endpoint unreachable, timed out, or the stream dropped. */
+  NETWORK_UNAVAILABLE: 'NETWORK_UNAVAILABLE',
+  /** Runtime or upstream returned a server error (HTTP 5xx). */
+  SERVER_ERROR: 'SERVER_ERROR',
+  /** Anything else (tool failure, malformed response, refused content...). */
+  EXECUTION_ERROR: 'EXECUTION_ERROR',
+} as const;
+
+export type ArgoRunErrorCode = (typeof ARGO_RUN_ERROR_CODES)[keyof typeof ARGO_RUN_ERROR_CODES];
+
 export interface ArgoRpcRequest<P = Record<string, unknown>> {
   jsonrpc: '2.0';
   id: string | number;
@@ -259,6 +283,8 @@ export interface PoolWorkerNode {
   currentStepLabel?: string;
   attentionQuestion?: string;
   errorDetail?: string;
+  /** Stable failure classification of `errorDetail` (see `ARGO_RUN_ERROR_CODES`). */
+  errorCode?: ArgoRunErrorCode;
   artifactCount: number;
   contextUsed?: number;
   contextSize?: number;

@@ -38,10 +38,12 @@ import {
   type PoolWorkerNode,
   type PoolWorkerStatus,
 } from '../protocol.js';
-import { ArgoProviderConfigStore } from '../kernel/config.js';
+import { ArgoProviderConfigStore, DEFAULT_DEEPSEEK_MODEL } from '../kernel/config.js';
+import { createRunFailureDescriber } from './runFailure.js';
 import { WorkerPoolManager } from '../kernel/pool.js';
 import { ArgoProtocolRouter } from '../kernel/router.js';
 import { createNodeKvAdapter, createNodeSecretAdapter } from '../kernel/nodeAdapters.js';
+import { ARGO_BYOK_PROVIDER, registerArgoByokProvider } from './byokProvider.js';
 import type {
   AskSessionRequest,
   AuthorizedDocInput,
@@ -310,6 +312,10 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
     secrets: createNodeSecretAdapter(dataDir),
     env: process.env,
   });
+  registerArgoByokProvider(ctx, providerConfig);
+  // Single choke point where provider/runtime errors become ticket text: classify + redact.
+  const runFailure = createRunFailureDescriber();
+  void providerConfig.resolve().then((resolved) => runFailure.rememberSecret(resolved.apiKey));
   const queuedTicketDocs = new Map<string, { docs: AuthorizedDocInput[]; language: 'zh' | 'en' }>();
 
   const nodeCapabilities: ArgoCapability[] =
@@ -355,6 +361,7 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
       currentStepLabel: latestStep?.userLabelZh || latestStep?.name,
       attentionQuestion: ticket.attentionQuestion,
       errorDetail: ticket.errorDetail,
+      errorCode: ticket.errorCode,
       artifactCount: ticket.artifacts.length,
       contextUsed: ticket.contextUsed,
       contextSize: ticket.contextSize,
@@ -392,6 +399,31 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
 
   let resolvedModelRoute: [string, string] | null = null;
 
+  async function applyProviderConfigUpdate(
+    input: ArgoProviderConfigInput
+  ): Promise<Awaited<ReturnType<ArgoProviderConfigStore['update']>>> {
+    runFailure.rememberSecret(input.apiKey);
+    const updated = await providerConfig.update(input);
+    resolvedModelRoute = null;
+    for (const [argoId, entry] of Array.from(liveByArgoId.entries())) {
+      if (activeRunByDshId.has(entry.dshSessionId)) continue;
+      liveByArgoId.delete(argoId);
+      liveByDshId.delete(entry.dshSessionId);
+      try {
+        (entry.handle as { dispose?: () => void }).dispose?.();
+      } catch {
+        // ignore best-effort handle disposal
+      }
+    }
+    argoRouter.emit('config_update', { provider: updated });
+    try {
+      ctx.events.emit('llm/models-updated', ARGO_BYOK_PROVIDER);
+    } catch {
+      // non-fatal notification
+    }
+    return updated;
+  }
+
   async function discoverModels(): Promise<{
     route: [string, string];
     models: Array<{ provider: string; model: string; name: string }>;
@@ -406,6 +438,12 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
       } catch {
         // provider catalog unavailable
       }
+    }
+
+    const byok = await providerConfig.resolve();
+    if (byok.source === 'stored' && byok.configured) {
+      resolvedModelRoute = [ARGO_BYOK_PROVIDER, byok.model || DEFAULT_DEEPSEEK_MODEL];
+      return { route: resolvedModelRoute, models };
     }
 
     const envProvider = config.provider || process.env.ARGO_DSH_PROVIDER || '';
@@ -427,12 +465,21 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
       resolvedModelRoute = [accountAny.provider, accountAny.model];
       return { route: resolvedModelRoute, models };
     }
+    const officialAny = models.find((m) => m.provider === 'deepseek-official');
+    if (officialAny) {
+      resolvedModelRoute = [officialAny.provider, officialAny.model];
+      return { route: resolvedModelRoute, models };
+    }
+    if (byok.source === 'env' && byok.configured) {
+      resolvedModelRoute = [ARGO_BYOK_PROVIDER, byok.model || DEFAULT_DEEPSEEK_MODEL];
+      return { route: resolvedModelRoute, models };
+    }
     if (models.length > 0) {
       resolvedModelRoute = [models[0].provider, models[0].model];
       return { route: resolvedModelRoute, models };
     }
 
-    resolvedModelRoute = ['deepseek-official', 'deepseek-v4-flash'];
+    resolvedModelRoute = [ARGO_BYOK_PROVIDER, DEFAULT_DEEPSEEK_MODEL];
     return { route: resolvedModelRoute, models };
   }
 
@@ -521,6 +568,7 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
     ticket.workspacePath = start.workspacePath;
     ticket.modelLabel = start.modelLabel;
     ticket.errorDetail = undefined;
+    ticket.errorCode = undefined;
     superagent.upsertTicket(ticket);
     return start;
   }
@@ -549,8 +597,10 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
       try {
         await dispatchTicketWorker(next, promptText, docs);
       } catch (err) {
+        const failure = runFailure.describe(err);
         next.stage = 'blocked';
-        next.errorDetail = err instanceof Error ? err.message : String(err);
+        next.errorDetail = failure.detail;
+        next.errorCode = failure.code;
         superagent.upsertTicket(next);
       }
     }
@@ -646,6 +696,7 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
       if (finalStatus === 'completed') {
         ticket.stage = 'awaiting_review';
         ticket.errorDetail = undefined;
+        ticket.errorCode = undefined;
         identity.recordActivity({
           title: ticket.title,
           subtitle: `Completed · ${artifacts.filter((a) => a.isOutput).length} outputs`,
@@ -674,7 +725,9 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
         });
       } else {
         ticket.stage = 'blocked';
-        ticket.errorDetail = String(payload.error ?? payload.reason ?? finalStatus);
+        const failure = runFailure.describeFailedRun(payload, String(payload.reason ?? finalStatus));
+        ticket.errorDetail = failure.detail;
+        ticket.errorCode = failure.code;
         identity.recordActivity({
           title: ticket.title,
           subtitle: ticket.errorDetail,
@@ -1023,8 +1076,8 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
   ctx.on('agent/error', ({ agent, error }: { agent: Agent; error: unknown }) => {
     const run = activeRunByDshId.get(agent.session.id);
     if (!run) return;
-    const message = error instanceof Error ? error.message : String(error);
-    finalizeRun(run, 'failed', { error: message });
+    const failure = runFailure.describe(error);
+    finalizeRun(run, 'failed', { error: failure.detail, errorCode: failure.code });
   });
 
   // ---------------------------------------------------------------------------
@@ -1077,25 +1130,69 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
         params.docs
       );
 
+      const syncAgentModelSelection = (targetHandle: AgentHandle) => {
+        const currentSel = targetHandle.agent.model.current();
+        if (!currentSel || currentSel.provider !== route[0] || currentSel.model !== route[1]) {
+          targetHandle.agent.model.select({
+            provider: route[0],
+            model: route[1],
+          });
+        }
+      };
+
       const live = liveByArgoId.get(params.argoSessionId);
       if (live && live.dshSessionId === existingRecord.dshSessionId) {
+        syncAgentModelSelection(live.handle);
         existingRecord.authorizedDocIds = docIds;
+        existingRecord.modelRoute = route;
         existingRecord.lastResumeState = 'resumed';
         store.upsert(existingRecord);
         return { entry: live, record: existingRecord, resumeState: 'resumed' };
       }
 
-      const dshId = brandString<SessionId>(existingRecord.dshSessionId);
-      const handle = await ctx.agents.resume({
-        resumeSessionId: dshId,
-        agentOptions: {
-          provider: existingRecord.modelRoute[0] || route[0],
-          model: existingRecord.modelRoute[1] || route[1],
-        },
-        setup: (agentCtx) => {
-          installModelSelection(agentCtx);
-        },
-      });
+      let dshId = brandString<SessionId>(existingRecord.dshSessionId);
+      let handle: AgentHandle;
+      try {
+        handle = await ctx.agents.resume({
+          resumeSessionId: dshId,
+          agentOptions: {
+            provider: route[0],
+            model: route[1],
+          },
+          setup: (agentCtx) => {
+            installModelSelection(agentCtx);
+          },
+        });
+        // Durable DSH session history may carry an older model/selection (e.g. deepseek-official/deepseek-v4-flash)
+        // which takes precedence over agentOptions; explicitly select the newly resolved route while
+        // preserving the original dshSessionId, conversation history, and workspace.
+        syncAgentModelSelection(handle);
+      } catch (resumeErr) {
+        const errCode = (resumeErr as NodeJS.ErrnoException)?.code ?? '';
+        const errMsg = resumeErr instanceof Error ? resumeErr.message : String(resumeErr);
+        const isMissingPersistedSession =
+          errCode === 'ENOENT' ||
+          errCode === 'SESSION_NOT_FOUND' ||
+          /session.*not found|no such file|cannot find.*session/i.test(errMsg);
+        if (!isMissingPersistedSession) {
+          throw resumeErr;
+        }
+        // Only recreate when the previous DSH session genuinely has no persisted history on disk.
+        dshId = brandString<SessionId>(randomUUID());
+        handle = await ctx.agents.create({
+          sessionId: dshId,
+          meta: { cwd: canonicalWs },
+          agentOptions: {
+            provider: route[0],
+            model: route[1],
+          },
+          setup: (agentCtx) => {
+            installModelSelection(agentCtx);
+          },
+        });
+        existingRecord.dshSessionId = dshId;
+        existingRecord.dshFingerprint = `dsh:${dshId.slice(0, 8)}`;
+      }
       const entry: LiveSessionEntry = {
         argoSessionId: params.argoSessionId,
         dshSessionId: dshId,
@@ -1105,6 +1202,7 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
       liveByArgoId.set(params.argoSessionId, entry);
       liveByDshId.set(dshId, entry);
       existingRecord.authorizedDocIds = docIds;
+      existingRecord.modelRoute = route;
       existingRecord.lastResumeState = 'resumed';
       store.upsert(existingRecord);
       return { entry, record: existingRecord, resumeState: 'resumed' };
@@ -1212,9 +1310,8 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
     try {
       params.entry.handle.agent.followup(userMsg);
     } catch (err) {
-      finalizeRun(run, 'failed', {
-        error: err instanceof Error ? err.message : String(err),
-      });
+      const failure = runFailure.describe(err);
+      finalizeRun(run, 'failed', { error: failure.detail, errorCode: failure.code });
     }
 
     return {
@@ -1277,8 +1374,10 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
       try {
         await dispatchTicketWorker(ticket, promptText, docs);
       } catch (err) {
+        const failure = runFailure.describe(err);
         ticket.stage = 'blocked';
-        ticket.errorDetail = err instanceof Error ? err.message : String(err);
+        ticket.errorDetail = failure.detail;
+        ticket.errorCode = failure.code;
         superagent.upsertTicket(ticket);
       }
     } else {
@@ -1332,7 +1431,7 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
       };
     },
     configGet: () => providerConfig.getView(),
-    configSet: (input) => providerConfig.update(input),
+    configSet: (input) => applyProviderConfigUpdate(input),
     configTest: (override) => providerConfig.testConnection(globalThis.fetch, override),
     poolOverview: async (spaceId) => {
       syncPoolFromTickets(spaceId);
@@ -1524,8 +1623,7 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
       if (pathname === '/v1/config' && (req.method === 'GET' || req.method === 'PUT')) {
         if (req.method === 'PUT') {
           const body = await readJsonBody<ArgoProviderConfigInput>(req);
-          const updated = await providerConfig.update(body);
-          argoRouter.emit('config_update', { provider: updated });
+          const updated = await applyProviderConfigUpdate(body);
           sendJson(res, 200, updated);
           return;
         }
@@ -1536,6 +1634,7 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
       // POST /v1/config/test — probe configured (or candidate) apiKey + baseUrl against /models
       if (req.method === 'POST' && pathname === '/v1/config/test') {
         const body = await readJsonBody<Partial<ArgoProviderConfigInput>>(req);
+        runFailure.rememberSecret(body.apiKey);
         const result = await providerConfig.testConnection(
           globalThis.fetch,
           Object.keys(body).length > 0 ? body : undefined
@@ -2205,21 +2304,31 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
           sendJson(res, 400, { error: 'message is required' });
           return;
         }
-        ticket.messages.push({
-          id: `msg-${randomUUID().slice(0, 8)}`,
-          role: 'user',
-          actorId: body.actorId || ticket.mandate.actorId,
-          text: body.message.trim(),
-          timestamp: new Date().toISOString(),
-        });
+        const trimmedMessage = body.message.trim();
+        const lastMsg = ticket.messages[ticket.messages.length - 1];
+        const isDuplicateFailedRetry =
+          ticket.stage === 'blocked' &&
+          lastMsg?.role === 'user' &&
+          lastMsg.text.trim() === trimmedMessage;
+        if (!isDuplicateFailedRetry) {
+          ticket.messages.push({
+            id: `msg-${randomUUID().slice(0, 8)}`,
+            role: 'user',
+            actorId: body.actorId || ticket.mandate.actorId,
+            text: trimmedMessage,
+            timestamp: new Date().toISOString(),
+          });
+        }
         ticket.outcome = null;
+        ticket.errorDetail = undefined;
+        ticket.errorCode = undefined;
         ticket.attentionQuestion = undefined;
         superagent.upsertTicket(ticket);
 
         // Human reply uses the reserved priority slot directly on the existing worker session
         const run = await dispatchTicketWorker(
           ticket,
-          `[人类在订阅线程中的最新回复]\n${body.message.trim()}\n\n请继续在当前工作区推进，如有更新产物请写入 output/ 目录并总结。`,
+          `[人类在订阅线程中的最新回复]\n${trimmedMessage}\n\n请继续在当前工作区推进，如有更新产物请写入 output/ 目录并总结。`,
           body.docs ?? []
         );
         sendJson(res, 200, {
