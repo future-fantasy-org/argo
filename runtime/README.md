@@ -46,3 +46,7 @@ npm run build   # Compile TypeScript -> dist/
 npm test        # Build + run all unit & embedded host tests
 npm start       # Launch standalone Node DSH host on 127.0.0.1:4310
 ```
+
+### 原生客户端审批
+
+外部监听地址默认等待用户决定 DSH 发出的工具审批请求。回环调试或反向代理场景可设置 ARGO_REQUIRE_APPROVAL=1 开启。只读模式仍直接拒绝。客户端通过 approval.list 同步待处理项，订阅 approval_request 后用 approval.resolve 提交 approvalId 和 allow 或 deny。一次允许仅适用于该次请求，等待 120 秒超时或运行结束时自动拒绝。重启不会恢复授权。工具审批与交付签收、插件依赖构建审批分别处理。

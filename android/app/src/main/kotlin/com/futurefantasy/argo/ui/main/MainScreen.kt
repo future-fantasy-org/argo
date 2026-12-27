@@ -21,6 +21,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.futurefantasy.argo.data.RemoteNode
+import com.futurefantasy.argo.runtime.KeystoreSecretStore
 import com.futurefantasy.argo.data.ArgoAction
 import com.futurefantasy.argo.data.ArgoUiState
 import com.futurefantasy.argo.model.AppLanguage
@@ -36,7 +38,17 @@ fun MainScreen(modifier: Modifier = Modifier) {
     val application = LocalContext.current.applicationContext as Application
     val viewModel: MainScreenViewModel = viewModel(
         factory = viewModelFactory {
-            initializer { MainScreenViewModel(embedded = AndroidEmbeddedRuntime.api(application)) }
+            initializer {
+                val prefs = application.getSharedPreferences("remote_node", 0)
+                val vault = KeystoreSecretStore(application)
+                val node = RemoteNode(
+                    read = { vault.get("node.$it") },
+                    save = { url, token -> vault.set("node.$url", token) },
+                    remember = { prefs.edit().putString("endpoint", it).apply() },
+                    lastEndpoint = prefs.getString("endpoint", null).orEmpty(),
+                )
+                MainScreenViewModel(embedded = AndroidEmbeddedRuntime.api(application), remote = node)
+            }
         },
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -50,7 +62,26 @@ internal fun MobileShell(state: ArgoUiState, onAction: (ArgoAction) -> Unit, mod
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
-    var tool by rememberSaveable { mutableStateOf<WorkspaceTool?>(null) }
+    var tool by rememberSaveable {
+        mutableStateOf<WorkspaceTool?>(if (state.runtimeEndpoint.isBlank()) WorkspaceTool.Settings else null)
+    }
+    state.pendingTools.firstOrNull()?.let { request ->
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text(request.action) },
+            text = { Text(listOf(state.runtimeEndpoint, request.session, request.purpose).joinToString("\n")) },
+            confirmButton = {
+                TextButton(onClick = { onAction(ArgoAction.Decide(request, true)) }) {
+                    Text(state.language.t("允许一次", "Allow once"))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { onAction(ArgoAction.Decide(request, false)) }) {
+                    Text(state.language.t("拒绝", "Deny"))
+                }
+            },
+        )
+    }
     var voyage by rememberSaveable { mutableStateOf<VoyageTab?>(null) }
     fun closeDrawer() { scope.launch { drawer.close() } }
     fun openDrawer() {

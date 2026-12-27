@@ -8,8 +8,28 @@ func expect(_ condition: Bool, _ message: String) {
     }
 }
 
+func checkRemoteEndpoints() {
+    func parsedDisplay(_ raw: String) -> String? {
+        (try? ArgoNodeEndpoint.parse(raw).get())?.displayString
+    }
+    func isInsecureRemote(_ raw: String) -> Bool {
+        if case .failure(.insecureRemoteHost) = ArgoNodeEndpoint.parse(raw) { return true }
+        return false
+    }
+    expect(parsedDisplay("https://argo.example.com/") == "https://argo.example.com", "strips root slash")
+    expect(parsedDisplay("https://argo.example.com/a%2Fb/v1///") == "https://argo.example.com/a%2Fb/v1", "keeps encoded path prefix")
+    expect(parsedDisplay("http://localhost:8080/api/") == "http://localhost:8080/api", "allows http localhost")
+    expect(parsedDisplay("http://[::1]:8080/api/") == "http://[::1]:8080/api", "allows http IPv6 loopback")
+    expect(parsedDisplay("http://127.0.1.2:8080/api/") == "http://127.0.1.2:8080/api", "allows non-.1 127/8 loopback")
+    expect(isInsecureRemote("http://127.example.invalid"), "rejects 127-prefixed hostname")
+    expect(isInsecureRemote("http://127.0.0.1.example.invalid"), "rejects IPv4-prefixed hostname")
+    expect(isInsecureRemote("http://127.0.0.01:8080"), "rejects non-canonical leading-zero IPv4")
+    expect(isInsecureRemote("http://localhost.example.invalid"), "rejects localhost-prefixed hostname")
+}
+
 @MainActor
-func runAll() {
+func runAll() async {
+    checkRemoteEndpoints()
     let clean = ArgoMobileStore()
     expect(clean.docs.isEmpty && clean.platforms.isEmpty && clean.automations.isEmpty && clean.activeSpaceId == "local", "First run is empty")
     let store = TestSeedData.makeSeededStore()
@@ -123,7 +143,7 @@ func runAll() {
 
     expect(RuntimeCallerTag(rawValue: "kernel").isKernel, "kernel caller tag recognized")
     expect(!RuntimeCallerTag(rawValue: "plugin:github").isKernel, "plugin caller tag isolated from kernel")
-    expect(store.runtimeMode == .embedded, "iOS store defaults to on-device embedded runtime mode")
+    expect(store.runtimeMode == .gateway, "iOS starts with the remote node connection")
 
     print("✔ 1. Honest local isolation & empty initial state")
     print("✔ 2. Goals full lifecycle without Work Item dependency")
@@ -131,7 +151,16 @@ func runAll() {
     print("✔ 4. Org/Space/Actor isolation & Org Soul vs Personal Memory separation")
     print("✔ 5. Sourced Ideas (zero Feed), reviewable draft gate (0 side effects), and feedback")
     print("✔ 6. RuntimeBundleResolver (SHA-256, active/previous/bundled rollback) & CallerTag isolation")
-    print("\nPassed 6/6 ArgoIOSCore invariant checks.")
+    print("✔ 7. Remote endpoint validation and encoded gateway prefix")
+    checkByteLineSplitter()
+    print("✔ 8. Byte-level SSE framing (blank lines, LF/CRLF/CR, chunked UTF-8)")
+    do {
+        try await checkRealEventStreamRead()
+    } catch {
+        expect(false, "real event stream read: \(error)")
+    }
+    print("✔ 9. Real URLSession read of handshake + fromSeq replay (regression for dropped blank lines)")
+    print("\nPassed 9/9 ArgoIOSCore invariant checks.")
 }
 
 await runAll()

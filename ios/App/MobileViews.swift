@@ -119,6 +119,17 @@ public struct ArgoMobileRootView: View {
                 initialSub: chartInitialSub
             )
         }
+        .onAppear {
+            if store.runtimeMode == .gateway && store.runtimeEndpoint.isEmpty { activeToolSheet = .settings }
+        }
+        .alert(store.pendingRequests.first?.action ?? "", isPresented: Binding(
+            get: { !store.pendingRequests.isEmpty && activeToolSheet == nil }, set: { _ in }
+        ), presenting: store.pendingRequests.first) { request in
+            Button(store.language.t("拒绝", "Deny"), role: .cancel) { Task { await store.decide(request, .deny) } }
+            Button(store.language.t("允许一次", "Allow once")) { Task { await store.decide(request, .allow) } }
+        } message: { request in
+            Text([store.runtimeEndpoint, request.argoSessionId, request.purpose].compactMap { $0 }.joined(separator: "\n"))
+        }
         .sheet(item: $activeToolSheet) { tool in
             switch tool {
             case .library: LibrarySheetView(store: store)
@@ -903,7 +914,7 @@ private struct NauticalChartSheet: View {
                                     .fill(store.runtimeConnected ? MusePalette.good : ArgoStarboatPalette.amberDock)
                                     .frame(width: 7, height: 7)
                                 Text(store.runtimeConnected
-                                     ? store.language.t("DSH 运行时已连接", "DSH Connected")
+                                     ? store.runtimeMode.label(store.language)
                                      : store.language.t("DSH 未连接 · \(store.activeOrg.name)/\(store.activeSpace.name)", "DSH offline · \(store.activeSpace.name)"))
                                     .font(.system(size: 11.5))
                                     .foregroundStyle(MusePalette.secondary)
@@ -1293,6 +1304,8 @@ private struct PlatformsSheetView: View {
 }
 
 private struct SettingsSheetView: View {
+    @State private var bearer = ""
+    @State private var pluginChoice: ArgoPluginView?
     @Bindable var store: ArgoMobileStore
     @Environment(\.dismiss) private var dismiss
     var body: some View {
@@ -1322,9 +1335,20 @@ private struct SettingsSheetView: View {
                     if !store.runtimeVersionLabel.isEmpty {
                         LabeledContent(store.language.t("引擎版本", "Engine"), value: "\(store.runtimeVersionLabel) (\(store.runtimeBundleSource))")
                     }
-                    TextField("http://127.0.0.1:4310", text: $store.runtimeEndpoint)
-                        .accessibilityIdentifier("runtime.address")
-                    Button(store.language.t("检测连接", "Probe Health")) { Task { await store.probeGateway() } }
+                    if store.runtimeMode == .gateway {
+                        TextField("https://argo.example.org", text: $store.runtimeEndpoint)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .accessibilityIdentifier("runtime.address")
+                            .onChange(of: store.runtimeEndpoint) { _, _ in bearer = "" }
+                        SecureField("Bearer token", text: $bearer)
+                        Button(store.language.t("连接并保存到钥匙串", "Connect and save to Keychain")) {
+                            let token = bearer.trimmingCharacters(in: .whitespacesAndNewlines)
+                            bearer = ""
+                            Task { await store.connectNode(token: token) }
+                        }
+                        Button(store.language.t("忘记节点", "Forget node"), role: .destructive) { store.forgetNode() }
+                        Text(store.providerStatus).font(.caption)
+                    }
                     if !store.poolSummary.isEmpty {
                         LabeledContent(store.language.t("Worker 节点池", "Worker Pool"), value: store.poolSummary)
                     }
@@ -1334,6 +1358,24 @@ private struct SettingsSheetView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+                if store.runtimeConnected && store.runtimeCapabilities.contains("dsh_plugins") && store.runtimeMode == .gateway {
+                    Section(store.language.t("DSH 插件", "DSH Plugins")) {
+                        Button(store.language.t("刷新目录", "Refresh catalog")) { Task { await store.updateCatalog() } }
+                        ForEach(store.bundles) { item in
+                            Button(item.name) { pluginChoice = item }
+                        }
+                    }
+                    .confirmationDialog(pluginChoice?.name ?? "", isPresented: Binding(
+                        get: { pluginChoice != nil }, set: { if !$0 { pluginChoice = nil } }
+                    ), titleVisibility: .visible, presenting: pluginChoice) { item in
+                        Button(item.removable == true ? store.language.t("卸载", "Remove") : store.language.t("安装", "Install")) {
+                            Task { await store.updateCatalog(item) }
+                        }
+                    } message: { _ in
+                        Text(store.language.t("插件拥有节点进程的权限。", "Plugins run with host privileges."))
+                    }
+                }
+                if store.runtimeMode == .embedded {
                 Section(store.language.t("模型接入（仅需 Base URL + API Key）", "Model BYOK (Base URL + API Key)")) {
                     TextField("Base URL", text: $store.llmBaseUrl)
                         .textInputAutocapitalization(.never)
@@ -1351,6 +1393,7 @@ private struct SettingsSheetView: View {
                         Text(store.providerStatus).font(.caption).foregroundStyle(.secondary)
                     }
                 }
+            }
             }
             .navigationTitle(store.language.t("设置与空间切换", "Settings"))
             .toolbar {

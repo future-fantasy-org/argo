@@ -496,6 +496,7 @@ export type ArgoRpcMethod =
   | 'workspace.tree'
   | 'workspace.read'
   | 'workspace.write'
+  | 'approval.list'
   | 'approval.resolve'
   | 'identity.profile'
   | 'identity.audit.list'

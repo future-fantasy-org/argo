@@ -72,8 +72,8 @@ internal fun EmbeddedRuntimeSettings(state: ArgoUiState, onAction: (ArgoAction) 
         EmbeddedStatusRow(embedded, language) { onAction(ArgoAction.SelectRuntimeMode(RuntimeMode.Embedded)) }
         VoyageDetail(
             language.t(
-                "任务由本机内置的 DSH 运行时执行，只需填写模型的 Base URL 与 API Key；密钥经系统 Keystore 加密保存。",
-                "Runs execute in the DSH runtime built into this app. Enter the model Base URL and API Key; the key is stored encrypted with the system Keystore.",
+                "轻演示仅提供基础对话。调用在线模型需联网，密钥由系统 Keystore 加密保存。",
+                "Demo chat only. Online models require network access. Android Keystore protects the key.",
             ),
         )
         OutlinedTextField(
@@ -143,14 +143,14 @@ internal fun EmbeddedRuntimeSettings(state: ArgoUiState, onAction: (ArgoAction) 
 private fun EmbeddedStatusRow(embedded: EmbeddedRuntimeState, language: AppLanguage, onRetry: () -> Unit) {
     val (message, color) = when (embedded.status) {
         EmbeddedRuntimeStatus.Booting ->
-            language.t("正在启动端内运行时…", "Starting the on-device runtime…") to MusePalette.secondary
+            language.t("正在启动轻演示…", "Starting the offline demo…") to MusePalette.secondary
         EmbeddedRuntimeStatus.Ready ->
             language.t(
-                "端内运行时就绪 · 内核 ${embedded.kernelVersion}",
-                "On-device runtime ready · kernel ${embedded.kernelVersion}",
+                "轻演示就绪 · 内核 ${embedded.kernelVersion}",
+                "Offline demo ready · kernel ${embedded.kernelVersion}",
             ) to MusePalette.good
         EmbeddedRuntimeStatus.Unavailable ->
-            language.t("端内运行时不可用", "On-device runtime unavailable") to MaterialTheme.colorScheme.error
+            language.t("轻演示不可用", "Offline demo unavailable") to MaterialTheme.colorScheme.error
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Spacer(Modifier.size(7.dp).background(color, CircleShape))

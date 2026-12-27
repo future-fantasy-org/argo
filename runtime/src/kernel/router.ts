@@ -72,6 +72,7 @@ export interface ArgoKernelHandlers {
   workspaceRead?(params: { argoSessionId: string; path: string }): Promise<WorkspaceReadResult>;
   workspaceWrite?(params: WorkspaceWriteParams): Promise<WorkspaceReadResult>;
 
+  approvalList?(): Promise<unknown[]>;
   approvalResolve?(params: { approvalId: string; decision: 'allow' | 'deny'; note?: string }): Promise<Record<string, unknown>>;
 
   identityProfile?(query: Record<string, string | undefined>): Promise<Record<string, unknown>>;
@@ -387,6 +388,9 @@ export class ArgoProtocolRouter {
         return this.handlers.workspaceWrite(params as unknown as WorkspaceWriteParams);
       }
 
+      case 'approval.list':
+        if (!this.handlers.approvalList) break;
+        return { approvals: await this.handlers.approvalList() };
       case 'approval.resolve':
         if (!this.handlers.approvalResolve) break;
         if (

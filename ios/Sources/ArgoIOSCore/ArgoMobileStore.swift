@@ -5,18 +5,20 @@ import Observation
 @MainActor
 public final class ArgoMobileStore {
     public var language: AppLanguage = .zh
-    public var runtimeMode: RuntimeExecutionMode = .embedded {
+    let nodeSecrets = KeychainSecretStore(service: "com.futurefantasy.argo.ios.nodes")
+    @ObservationIgnored var nodeStream: Task<Void, Never>?
+    public internal(set) var bundles: [ArgoPluginView] = []
+    public internal(set) var pendingRequests: [ArgoApprovalRequest] = []
+    public var runtimeMode: RuntimeExecutionMode = .gateway {
         didSet {
             if runtimeMode != oldValue {
-                runtimeConnected = false
-                poolSummary = ""
-                providerStatus = ""
+                resetConnection()
             }
         }
     }
     public var embeddedTransport: (any ArgoRuntimeTransport)?
-    public var runtimeEndpoint: String = "http://127.0.0.1:4310" {
-        didSet { runtimeConnected = false; poolSummary = ""; providerStatus = "" }
+    public var runtimeEndpoint: String = UserDefaults.standard.string(forKey: "argo.lastNode") ?? "" {
+        didSet { resetConnection() }
     }
     public var runtimeConnected: Bool = false
     public var runtimeVersionLabel: String = ""
@@ -32,7 +34,7 @@ public final class ArgoMobileStore {
         if runtimeMode == .embedded, let embedded = embeddedTransport {
             return embedded
         }
-        return ArgoRuntimeClient(baseURLString: runtimeEndpoint)
+        return nodeClient
     }
 
     public let organizations: [EnterpriseOrg]
@@ -386,10 +388,11 @@ public final class ArgoMobileStore {
         let title = String(trimmed.prefix(28))
         let pickedDocs = authorizedDocs.filter { docIds.contains($0.id) }
         let docNames = pickedDocs.map { "\($0.name) v\($0.version)" }
+        let offline = runtimeMode == .gateway && !runtimeConnected
         let run = AgentRunItem(
             chatKind: asSideChat ? "side" : "main", orgId: activeOrgId, spaceId: activeSpaceId,
-            actorId: currentUserId, title: title, prompt: trimmed, stage: "working",
-            responseText: language.t("正在连接 DSH…", "Connecting to DSH…"), attachedDocNames: docNames
+            actorId: currentUserId, title: title, prompt: trimmed, stage: offline ? "blocked" : "working",
+            responseText: offline ? language.t("请先连接远程节点", "Connect to a remote node first") : language.t("正在连接 DSH…", "Connecting to DSH…"), attachedDocNames: docNames
         )
         runs.insert(run, at: 0)
         if asSideChat { activeSideChatId = run.id }
@@ -403,19 +406,9 @@ public final class ArgoMobileStore {
     }
 
     public func probeRuntime() async {
-        await probe(using: activeTransport)
-    }
-
-    /// Probes the explicitly configured HTTP gateway URL and switches to `.gateway` when reachable.
-    public func probeGateway() async {
-        let endpoint = runtimeEndpoint
-        let client = ArgoRuntimeClient(baseURLString: endpoint)
-        let health = await client.probeHealth()
-        guard endpoint == runtimeEndpoint else { return }
-        if health?.ok == true {
-            runtimeMode = .gateway
-        }
-        await probe(using: client, precomputedHealth: health)
+        if runtimeMode == .gateway {
+            if !runtimeEndpoint.isEmpty { await connectNode(token: "") }
+        } else { await probe(using: activeTransport) }
     }
 
     private func probe(using transport: any ArgoRuntimeTransport, precomputedHealth: RuntimeHealth? = nil) async {
