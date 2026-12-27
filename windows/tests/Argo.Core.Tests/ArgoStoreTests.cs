@@ -384,7 +384,7 @@ public sealed class ArgoStoreTests
         using var factless = System.Text.Json.JsonDocument.Parse("{\"text\":\"\",\"artifacts\":[]}");
         Assert.Null(RuntimeErrorClassifier.FromRunEventPayload(factless.RootElement));
 
-        using var notObject = System.Text.Json.JsonDocument.Parse("\"failed"");
+        using var notObject = System.Text.Json.JsonDocument.Parse("\"failed\"");
         Assert.Null(RuntimeErrorClassifier.FromRunEventPayload(notObject.RootElement));
 
         using var textOnly = System.Text.Json.JsonDocument.Parse("{\"message\":\"sandbox tool failed\"}");
