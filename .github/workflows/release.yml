@@ -217,6 +217,15 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+      # The APK bundles @futurefantasy/argo-host-embedded; :app:bundleEmbeddedRuntime needs Node + esbuild.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: runtime/package-lock.json
+      - name: Install runtime dependencies for embedded staging
+        working-directory: runtime
+        run: npm ci
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-home-cache-cleanup: true
