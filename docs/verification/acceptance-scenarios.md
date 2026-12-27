@@ -2,7 +2,7 @@
 
 [文档中心](../README.md) · [工作台与交付](../product/workbench-and-delivery.md) · [多平台支持矩阵](platform-matrix.md) · [DSH 运行机制与边界](../architecture/dsh-runtime-and-boundaries.md)
 
-先在桌面基准端（macOS）与移动基准端（iOS）验证完整交付，再按相同结果核对 Windows、Web 与 Android。每次测试记录客户端版本、运行模式（端内便携运行时 / 网关 / 无密钥夹具）、输入、结果和证据，用「通过、未通过、仅夹具、未验证」标明结论。
+以现有 macOS 和 iOS 为迁移参照，核对五端交付结果。共享工作台在浏览器和两个 Electron 候选包分别验收。每次测试记录客户端版本、运行模式（端内便携运行时 / 网关 / 无密钥夹具）、输入、结果和证据，用「通过、未通过、仅夹具、未验证」标明结论。
 
 > 自动化 UI 验收脚本与最新五端实测记录见 [`acceptance/README.md`](../../acceptance/README.md) 与 [`acceptance/issue-9-results.md`](../../acceptance/issue-9-results.md)。
 

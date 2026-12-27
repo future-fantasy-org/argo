@@ -2,7 +2,7 @@
 
 [文档中心](../README.md) · [当前项目现状](../STATUS.md) · [工作台与交付](../product/workbench-and-delivery.md) · [五端统一架构](../architecture/five-platform-architecture.md)
 
-**五端共用一套产品规则：桌面宽屏以 `macOS` 为基准，移动窄屏以 `iOS` 为基准。** 同一个动作在各端含义一致，布局和操作方式适配屏幕。下文将跨端设计目标与仓库当前真实实现分开记录。
+**下表记录当前客户端。** [Electron 桌面迁移](../architecture/electron-desktop.md)以现有 macOS 为参照。新包须分别验收，原生版测试结果仅适用于原生版。移动窄屏以 iOS 为基准。 同一个动作在各端含义一致，布局和操作方式适配屏幕。下文将跨端设计目标与仓库当前真实实现分开记录。
 
 ---
 
@@ -24,7 +24,7 @@
 
 | 客户端 | 独立运行时状态 | 当前工作台与交付闭环 | 仍需对齐与推进 |
 | --- | --- | --- | --- |
-| **[macOS](../../macos/README.md)**（桌面基准） | **已端内集成**：`bundle-app.sh --with-runtime` 内嵌便携 Node 24 + DSH | 首页直达工作台；支持 Main/Side chats、选资料、流式步骤、停止、画布预览/编辑/保存、签收、转事项、航海图两组五项与快速面板；XCUITest 实测独立包 + 真实 DSH 通过 | 清理残留旧搜索命令跳转，补齐大文件（>256 KiB）截断提示与 `ArgoKit` 抽离 |
+| **[macOS](../../macos/README.md)**（迁移参照） | **已端内集成**：`bundle-app.sh --with-runtime` 内嵌便携 Node 24 + DSH | 首页直达工作台；支持 Main/Side chats、选资料、流式步骤、停止、画布预览/编辑/保存、签收、转事项、航海图两组五项与快速面板；XCUITest 实测独立包 + 真实 DSH 通过 | 清理残留旧搜索命令跳转，补齐大文件（>256 KiB）截断提示与 `ArgoKit` 抽离 |
 | **[Windows](../../windows/README.md)**（对齐 macOS） | **已端内集成**：`DshRuntimeSupervisor` 托管随包便携 `node.exe` + DSH | 独立包已支持拉起内嵌运行时、进入聊天工作台、预览/保存与签收；发送失败按配置、网络、模型和会话错误分类并给出恢复入口；[UIA](../../acceptance/windows.ps1) 检查真实窗口，以及零环境变量下从失败横幅进入设置、保存模型配置后重试的落盘交付 | 升级时验证完整 DSH 历史、重试和凭据隔离，按 [UI09、UI10](ui-parity.md#按操作验收) 复测；补齐 JobObject 进程回收 |
 | **[Web](../../web/README.md)**（宽/窄双布局） | **网关模式已通**；纯静态 Worker 嵌入式运行时待接入 | 桌面遵循 macOS，窄屏遵循 iOS；[Playwright](../../acceptance/web.playwright.mjs) 检查四个桌面尺寸及 390×844 窄屏，点击交付卡片打开预览，校验同名文件隔离与签收 | 接入 `argo-host-embedded`（`Dedicated Web Worker` + OPFS）实现零后端独立运行 |
 | **[iOS](../../ios/README.md)**（移动基准） | **端内独立运行时 MVP 已落地**（`0x0 Headless WKWebView` + `argo-embedded.js` + `KeychainSecretStore` + `RuntimeBundleResolver`），同时保留外部网关模式 | 首页精简为目标与建议入口；设置页支持切换端内独立运行/外部网关与 BYOK 配置，查看引擎版本、来源与能力清单；连不上或未配置 Key 明确报错 | 补齐 WASM 虚拟工具箱、真机长时间运行与流式输出体验打磨 |

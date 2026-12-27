@@ -2,6 +2,8 @@
 
 桌面以 macOS 为准，触控和窄屏以 iOS 为准。先看[一致性指南与 UI01–UI10](../docs/verification/ui-parity.md)，再按下表选择测试。每轮使用新的测试目录，保留版本、平台、屏幕尺寸、操作记录、截图与最终状态。不要在公开附件中放入配置文件、账号信息、运行时目录或未经检查的日志。
 
+> 本手册记录现有工作流。按[桌面迁移验收要求](../docs/architecture/electron-desktop.md#实施顺序与验收)另附两端 Electron 候选包证据。现有原生测试继续覆盖当前发布路径。
+
 ## GitHub 工作流
 
 - [CI](../.github/workflows/ci.yml) 在 PR 上执行仓库检查、图标校验、生产代码及 Web 构建产物的演示数据扫描、运行时测试、Web 检查与两端的核心测试。运行时测试包含[真实启动器与配置恢复](../runtime/test/byok-launcher.test.mjs)。

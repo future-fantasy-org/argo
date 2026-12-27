@@ -2,7 +2,9 @@
 
 [文档中心](../docs/README.md) · [项目现状](../docs/STATUS.md) · [五端能力对照](../docs/verification/platform-matrix.md) · [DSH 运行机制](../docs/architecture/dsh-runtime-and-boundaries.md)
 
-**产品以 Mac 工作台为准，直接在对话里使用 Super Agent。** 当前 Web 构建的首页仍是早期本地示例，DSH 组件尚待合入首页。以下步骤仅用于调试现有构建。
+> [桌面统一 Electron 的迁移决策](../docs/architecture/electron-desktop.md)已采纳。这里维护浏览器和两端 Electron 共用的 React 工作台。保持浏览器可独立构建和部署。
+
+迁移现有功能时对照 macOS 工作台。以下步骤验证独立浏览器模式，桌面候选包还要验证内置 DSH 与系统集成。
 
 ## 跑通一次交付
 
@@ -21,7 +23,7 @@ npm ci
 npm run dev
 ```
 
-1. 打开[现有构建的旧入口](http://127.0.0.1:5173/#panorama)，点「Super-Agent (DSH)」。若出现连接页，核对运行时地址 `http://127.0.0.1:4310` 后点「连接」。
+1. 打开[工作台](http://127.0.0.1:5173/)，确认已连接本地运行时 `http://127.0.0.1:4310`。
 2. 在「Chats」选中「Main chat」，发送「本周完成 8 项测试，剩余 2 项等待样机。请写一份含进展、风险和下一步的周报，保存到 output/weekly.md」。输入框会把消息发给当前选中的对话。
 3. 展开处理进度查看步骤。执行中可点「停止当前 Worker」。收到交付后，点文件名在右侧预览、编辑、保存或下载。画布支持 Markdown、HTML 和 CSV 预览。
 4. 需要修改时，在原对话补充要求。核对文件后，在「待验收」状态点「签收完成本次交付」。
@@ -34,7 +36,7 @@ npm run dev
 
 在[工作台](http://127.0.0.1:5173/#home)点「生成周报」，确认计划后可查看示例引用。平台连接使用本地快照，写回只更改本地副本，自动化仅在页面打开时运行。当前 Super Agent 的交付标准见[场景验收](../docs/verification/acceptance-scenarios.md)。
 
-[单文件版](../output/Argo-Web.html)可离线体验本地示例。开发服务和单文件版的浏览器数据各自保存，没有跨设备同步。两种打开方式都需要单独启动运行时才能使用 DSH 面板。
+本地生成的单文件版 `output/Argo-Web.html` 可离线体验本地示例。开发服务和单文件版的浏览器数据各自保存，没有跨设备同步。两种打开方式都需要单独启动运行时才能使用 DSH 面板。
 
 ## Web 开发与检查
 

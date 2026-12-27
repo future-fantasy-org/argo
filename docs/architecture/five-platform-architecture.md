@@ -1,8 +1,8 @@
-# 五端统一运行时与独立原生 UI 架构设计
+# 五端统一运行时与三套 UI 架构设计
 
 [文档中心](../README.md) · [当前项目现状](../STATUS.md) · [DSH 运行机制与边界](dsh-runtime-and-boundaries.md) · [多平台支持矩阵](../verification/platform-matrix.md)
 
-**本文档定义 Argo 面向 `macOS`、`iOS`、`Android`、`Windows`、`Web` 五个平台的目标技术架构。** 核心思路是：**同一颗本地 DSH Cordis 内核 + 同一套 `Argo Protocol` 传输无关协议 + 五套独立纯正原生 UI 工程**，在保证每一端均可独立部署、不依赖外部 Agent 服务的同时，通过“胖运行时视图投影 + Apple 双基准端先行 + AI Coding 对照复刻”锁死五端展示与交互一致性。
+五端独立部署，UI 分为三套。macOS 和 Windows 通过 Electron 与 Web 共用 React 工作台，iOS 使用 SwiftUI，Android 使用 Jetpack Compose。所有客户端消费同一份运行时投影。目标与当前发布版的区别见 [Electron 桌面决策](electron-desktop.md)。
 
 ---
 
@@ -13,7 +13,7 @@
 | **五端全部独立部署，不连接外部 Agent** | 每端均内置本地运行时，只需直连大模型 API（BYOK `apiKey` + `baseUrl`）即可独立完成规划、执行、交付与签收闭环，无需连接远程 Agent 或另一台电脑 | 消除移动端/纯 Web 对桌面端或外部服务的强依赖，真正做到单包即用 |
 | **底层同一颗 DSH 内核、同一套协议** | 基于 `@deepseek-ai/dsh` 的纯 JS Cordis 内核，将内核与操作系统宿主解耦为 `argo-host-node` 与 `argo-host-embedded` 两种宿主实现，对外统一暴露 **`Argo Protocol`**（`argo-rpc`） | 不重写第二套 Agent 引擎；DSH 升级或宿主切换不波及上层协议与 UI |
 | **单宿主 + 有界并发 Worker 池** | 每个客户端只运行 **1** 个本地运行时宿主，内部托管 **1 个 Super Agent（Supervisor / `Main chat`）+ N 个隔离 Worker 节点（`1..maxWorkers`）**，各自拥有独立会话与工作区 | 避免桌面端多进程内存暴涨及移动端系统强杀后台进程 |
-| **五端 UI 代码独立，展示与交互严格一致** | 保留五套独立原生 UI 工程（macOS SwiftUI+AppKit、iOS SwiftUI、Android Kotlin+Compose、Windows C#+WinUI 3、Web React+TS）；采用 **胖运行时状态投影 + 瘦原生声明式 UI + Apple 双基准端（`macOS` / `iOS`）先行 + AI Coding 对照复刻 → 渐进式自动化** | 兼顾各平台原生质感与研发速度，避免多端各自重写业务状态机导致漂移 |
+| **三套 UI，共用业务语义** | 在 `web/` 实现桌面工作台，`desktop/` 承担 Electron 系统集成。移动端保留两套原生 UI | 桌面功能只实现一次，平台差异通过宿主能力处理 |
 
 ---
 
@@ -30,58 +30,31 @@
 | | `@futurefantasy/argo-runtime` / `@futurefantasy/argo-runtime-kernel` | 五端共享的 DSH Cordis 内核组装 + `argo-runtime` 业务、并发池、BYOK 与视图投影 |
 | | `@futurefantasy/argo-host-node` | 面向桌面端与自托管 Web 的 Node 24 宿主层（FS / Shell / Python / MCP / 凭据） |
 | | `@futurefantasy/argo-host-embedded` | 面向 iOS、Android 与纯静态 Web 的嵌入式单文件 Bundle 及进程内 WASM 工具箱 |
-| | `@futurefantasy/argo-web` | Web 端独立应用（`web/`） |
-| **macOS / iOS（Apple）** | Bundle ID：`com.futurefantasy.argo.macos` / `com.futurefantasy.argo.ios` | 两个独立的原生 UI 工程，分别作为桌面宽屏与移动窄屏的基准真源 |
-| | 非 UI 共享 Swift Package：`ArgoKit`（规划中） | 仅封装 `Codable` 协议模型、`ArgoRuntimeTransport` 传输接口与事件流订阅，不包含 UI 视图 |
+| | `@futurefantasy/argo-web` | 独立浏览器应用与 Electron 共享工作台（`web/`） |
+| **macOS / iOS** | Bundle ID 为 `com.futurefantasy.argo.macos` / `com.futurefantasy.argo.ios` | 桌面迁移保留应用身份，iOS 保持原生 |
+| **Electron（TypeScript）** | `@futurefantasy/argo-desktop`（规划） | macOS 与 Windows 主进程、preload、系统适配及打包 |
 | **Android（Kotlin）** | Package：`com.futurefantasy.argo` | 独立 Jetpack Compose 原生 UI 工程与宿主桥接层 |
-| **Windows（C# / WinUI 3）** | Namespace：`FutureFantasy.Argo`（如 `FutureFantasy.Argo.Core`、`FutureFantasy.Argo.Windows`） | 独立 WinUI 3 原生 UI 工程与 Node Sidecar 守护层 |
+| **Windows** | `FutureFantasy.Argo` | 保留产品标识。现有 WinUI 3 用于过渡期发布与回退 |
 
 ---
 
 ## 3. 五层全景架构图与分层职责
 
 ```text
-┌──────────────┐ ┌──────────────┐ ┌──────────────┐ ┌──────────────┐ ┌──────────────┐
-│ macOS 原生UI │ │ Windows原生UI│ │  Web 原生UI  │ │  iOS 原生UI  │ │Android 原生UI│
-│SwiftUI+AppKit│ │ C# + WinUI 3 │ │  React + TS  │ │   SwiftUI    │ │Kotlin+Compose│
-│ (桌面基准真源)│ │ (对齐 macOS) │ │(宽/窄对齐双源)│ │ (移动基准真源)│ │  (对齐 iOS)  │
-└──────┬───────┘ └──────┬───────┘ └──────┬───────┘ └──────┬───────┘ └──────┬───────┘
-       │                │                │                │                │
-═══════╪════════════════╪════════════════╪════════════════╪════════════════╪═══════
-  L4 独立原生 UI 层（纯声明式渲染：布局适配平台，组件语义/状态/文案/视觉严格一致）
-═══════╪════════════════╪════════════════╪════════════════╪════════════════╪═══════
-       ▼                ▼                ▼                ▼                ▼
-┌──────────────────────────────────────────────────────────────────────────────────┐
-│ L3 薄客户端通信层（ArgoKit / Kotlin / C# / TS 各语言原生 Transport 客户端）       │
-│    仅负责收发 Argo Protocol JSON-RPC 包、断线重连与绑定运行时推送的 ViewState     │
-│    严禁在各客户端本地重写会话隔离、单飞锁、权限推导或工具步骤翻译逻辑             │
-└──────┬────────────────┬────────────────┬────────────────┬────────────────┬───────┘
-       │ Local HTTP+SSE │ Local HTTP+SSE │ HTTP+SSE 或    │ WKScriptMsg    │ WebMessagePort
-       │ / stdio IPC    │ / Named Pipe   │ Worker Port    │ + 流式回调桥接 │ (零拷贝 Bytes)
-       ▼                ▼                ▼                ▼                ▼
-╔══════════════════════════════════════════════════════════════════════════════════╗
-║ L2 统一运行时协议层：Argo Protocol（argo-rpc，JSON-RPC 2.0 + Typed Event Stream） ║
-║    传输无关 · 能力协商驱动 · seq 递增可重放 · 防腐层隔离 DSH 内部升级变化         ║
-╠══════════════════════════════════════════════════════════════════════════════════╣
-║ L1 共享 DSH 内核层（runtime/src/kernel/* + argo-runtime）                         ║
-║    cordis + dsh-agent-loop + dsh-session + dsh-llm + dsh-tools + dsh-subagent    ║
-║    + argo-runtime 插件（Worker 并发池 / BYOK 配置 / Ticket 状态机 / humanizer /  ║
-║      航海图 / 视图投影）                                                          ║
-╚══════════════╤════════════════════════════════════════════╤══════════════════════╝
-               ▼                                            ▼
-┌──────────────────────────────────────┐ ┌─────────────────────────────────────────┐
-│ L0a 桌面/自托管宿主                  │ │ L0b 移动/纯前端嵌入式宿主（路线 A）       │
-│ @futurefantasy/argo-host-node        │ │ @futurefantasy/argo-host-embedded       │
-│ macOS / Windows：内嵌便携 Node 24     │ │ iOS：0x0 Headless WKWebView（系统 JIT） │
-│ Web 自托管：单容器 Node 24 同源托管   │ │ Android：Headless WebView（V8 JIT）     │
-│ 隔离 FS + 真机 Bash/PowerShell/Python│ │ Web 纯静态：Dedicated Web Worker        │
-│ + MCP + 持久化存储 + 系统凭据库      │ │ + WASM 虚拟 Bash/QuickJS + 原生网络/FS  │
-└──────────────────────────────────────┘ └─────────────────────────────────────────┘
+L4   React 工作台（macOS、Windows、Web）     SwiftUI（iOS）   Compose（Android）
+                        ↓                          ↓               ↓
+L3   Electron 桥 / 浏览器适配器              Swift 传输层      Kotlin 传输层
+                        ↓                          ↓               ↓
+L2   Argo Protocol · JSON-RPC 2.0 + seq 事件流 + 视图投影
+                                    ↓
+L1   共享内核 · Supervisor、Worker 池、会话隔离、权限、步骤与交付状态
+                                    ↓
+L0   argo-host-node（桌面、自托管 Web） / argo-host-embedded（移动、静态 Web）
 ```
 
 | 分层 | 核心职责 | 严禁越界的行为 |
 | --- | --- | --- |
-| **L4 独立原生 UI** | 原生视图渲染、平台特色外壳（桌面三栏+菜单栏 / 移动对话首页+侧栏+弹层）、手势与可访问性 | 禁止硬编码业务状态迁移、禁止自行解析原始 LLM/tool 参数拼接步骤文案、禁止写 `if (isIOS)` 决定核心功能显隐 |
+| **L4 共享 React 与移动原生 UI** | 视图渲染、平台特色外壳（桌面三栏+菜单栏 / 移动对话首页+侧栏+弹层）、手势与可访问性 | 禁止硬编码业务状态迁移、禁止自行解析原始 LLM/tool 参数拼接步骤文案、禁止写 `if (isIOS)` 决定核心功能显隐 |
 | **L3 薄客户端通信层** | 维护与本地运行时的 Transport 通道、JSON-RPC 序列化、订阅递增 `seq` 事件流与 `reconcile` 同步 | 禁止缓存多套真源状态、禁止吞掉 `SESSION_BUSY` / `CONTEXT_ISOLATION_REQUIRED` / `truncated` 错误 |
 | **L2 `Argo Protocol`** | 定义跨语言稳定契约、错误码、能力清单与 View Projection 数据模型 | 禁止将契约绑定到 HTTP 路由细节或特定语言 RPC 框架 |
 | **L1 共享 DSH 内核** | 运行 DSH Cordis 循环、管理 Worker 并发池、维护会话单飞锁与隔离校验、执行工具守卫、计算并广播 `ViewState` | 禁止直接调用 `child_process` 或 `node:fs`（全部通过 L0 `HostAdapter` 注入） |
@@ -95,8 +68,8 @@
 
 | 平台 | 独立分发形态 | DSH 运行载体 | `Argo Protocol` 通道 | 文件 / 网络 / 存储 / 凭据桥接 | 可用工具集（均直连大模型 API） |
 | --- | --- | --- | --- | --- | --- |
-| **macOS** | `.app` / `.dmg`（`Resources/runtime/` 内嵌便携 Node 24） | `argo-host-node`（Sidecar 子进程） | `127.0.0.1` HTTP+SSE 或 `stdio` JSON-RPC | OS 隔离工作区、本地持久化、Keychain、菜单栏与快捷面板 | **Full**：工作区读写、Bash/Python、联网检索/抓取、子代理、MCP |
-| **Windows** | `.zip` / `.msi`（`<AppDir>/runtime/` 内嵌便携 Node 24） | `argo-host-node`（`DshRuntimeSupervisor` 托管 Sidecar） | `127.0.0.1` HTTP+SSE 或 Named Pipe | OS 隔离工作区、本地持久化、Credential Manager | **Full**：工作区读写、PowerShell/Python、联网检索/抓取、子代理、MCP |
+| **macOS** | Electron arm64 DMG | `argo-host-node`（便携 Node 24） | 受限 IPC → 主进程 → 本机 HTTP + SSE | 工作区、Keychain、菜单栏、快速面板 | 文件读写、Bash/Python、联网、Worker、MCP |
+| **Windows** | Electron x64 ZIP | `argo-host-node`（便携 Node 24） | 受限 IPC → 主进程 → 本机 HTTP + SSE | 工作区、系统凭据、托盘、快速面板 | 文件读写、PowerShell/Python、联网、Worker、MCP |
 | **Web（自托管）** | 单容器 Docker / 单服务 | `argo-host-node`（同进程托管静态 UI + 运行时） | 同源 HTTP+SSE / WebSocket | 容器持久化卷、环境变量/密钥库 | **Full**：与桌面端同构，企业或个人一键内网独立部署 |
 | **iOS** | App Store `.ipa`（零外部引擎二进制） | `argo-host-embedded`（`0x0 Headless WKWebView`） | `WKScriptMessageHandlerWithReply` + 流式回调桥接 | `Documents/argo/workspaces/`、`URLSession` 流式代理、原生 SQLite、Keychain | **Embedded（路线 A）**：沙箱文档读写、虚拟 Bash（TS/WASM）、QuickJS/按需 Pyodide、联网、子代理 |
 | **Android** | `.apk` / `.aab`（零外部 `.so` 引擎包） | `argo-host-embedded`（隐藏 `Headless WebView`） | `WebViewCompat.createWebMessageChannel`（`WebMessagePort`） | `filesDir/argo/workspaces/` + SAF/`FileProvider`、`OkHttp` 流式代理、原生 SQLite、Keystore、`ForegroundService` 保活 | **Embedded（路线 A）**：同 iOS，外加任务期后台保活与通知栏实时星舟进度 |
@@ -104,7 +77,7 @@
 
 ### 4.2 桌面与自托管 Web（`argo-host-node`）
 
-1. **客户端托管生命周期（macOS / Windows）**：安装包内嵌对应平台与架构的便携版 Node 24 及生产依赖，新机器免装 Node / `dsh` CLI。应用启动时静默拉起 Sidecar（通过握手返回端口与一次性 Bearer Token），退出时优雅回收；Windows 端通过 `DshRuntimeSupervisor` 单例串行化管理启动与退出，并规划绑定 JobObject 防止异常退出遗留孤儿进程。
+1. **客户端托管生命周期（macOS / Windows）**。Electron 主进程启动随包 Node 24 和 DSH，管理握手、鉴权、重连和退出。所有窗口共用一个宿主。见[进程与凭据边界](electron-desktop.md)。
 2. **单进程 Web 自托管版**：将 `@futurefantasy/argo-web` 构建产物与 `argo-host-node` 打包为单一服务/容器，同时提供静态页面与同源 `Argo Protocol` 接口。
 3. **完整工具集**：继续沿用 DSH 的 `workspace-write` / `readonly` 分级策略，所有路径通过 `realpath` 规范化后收敛在当前会话隔离目录内，支持原生 Bash / PowerShell / Python 脚本执行与 MCP 扩展。
 
@@ -175,20 +148,20 @@
 
 ---
 
-## 6. 五端独立原生 UI 一致性工程机制
+## 6. 共享工作台与移动端一致性
 
-### 6.1 Apple 双基准端作为 Source of Truth
+### 6.1 实现归属与验收基准
 
-- **`macos/`（桌面端真源）**：定义桌面宽屏布局（左栏导航与会话 + 中栏工作台 + 右栏可全屏文件画布 + 顶栏星舟与航海图抽屉），`windows/` 与 `web/` 桌面布局严格对齐。
+- **桌面工作台**在 `web/` 维护。迁移时对照现有 `macos/` 的布局、主副对话、文件画布、星舟与航海图。切换后以共享 React 工作台和验收用例为准。
 - **`ios/`（移动端真源）**：定义移动窄屏布局（对话首页 + 左侧会话与工作区抽屉 + 顶部星舟航海图弹层 + 全屏文件阅读编辑），`android/` 与 `web/` 移动布局严格对齐。
-- **共享非 UI 包 `ArgoKit`（规划中）**：`macos/` 与 `ios/` 保持两套独立原生 SwiftUI UI，仅在非 UI 通信层共用本地 Swift Package `ArgoKit`。
+- **桌面系统功能**在 `desktop/` 适配，分别在 macOS 和 Windows 安装包验证。旧原生工程保留必要修复与回退能力。
 
 ### 6.2 面向跨端复刻的三个轻量锚点
 
-1. **单一可读协议真源**：维护清晰的 [`runtime/src/protocol.ts`](../../runtime/src/protocol.ts)，各端对照翻译为地道的 Swift `Codable`、Kotlin `data class`、C# `record` 与 Web TypeScript 代码。
+1. **单一可读协议真源**：维护清晰的 [`runtime/src/protocol.ts`](../../runtime/src/protocol.ts)，各端对照翻译为地道的 Swift `Codable`、Kotlin `data class` 与共享 TypeScript 类型。
 2. **1:1 页面与组件命名映射（Parity Map）**：
 
-   | 核心组件语义 | 桌面端基准（`macos/`）及对齐端（`windows/`、`web/`） | 移动端基准（`ios/`）及对齐端（`android/`、`web/`） |
+   | 核心组件语义 | 桌面共享组件语义（`web/`） | 移动端基准（`ios/`）及对齐端（`android/`、`web/`） |
    | --- | --- | --- |
    | 工作台主页面 | `WorkbenchView` | `WorkbenchScreen` |
    | 顶栏星舟状态 | `StarboatStatusBar` | `StarboatCapsule` |
@@ -209,7 +182,7 @@
 
 | 阶段 | 核心工作方式 | 自动化范围 |
 | --- | --- | --- |
-| **Stage 1：基准定型期（当前）** | 打通 `runtime` 双宿主与 `macOS + iOS` 双基准端闭环，对齐 Android / Windows / Web | 零重型 Codegen 负担，依靠五端 UI 验收脚本与 `.jsonl` 夹具回放做跨端回归 |
+| **Stage 1：桌面迁移** | React 共享工作台与 Electron 候选包并行验证 | Linux 覆盖共享交互，macOS 与 Windows 分别验证安装包，移动端继续原生验收 |
 | **Stage 2：高频项沉淀期** | 五端主体 UI 已对齐，进入日常需求迭代 | 将稳定的中英文词典（i18n）、语义图标映射与 Design Tokens 抽取为共享 JSON 同步至五端 |
 | **Stage 3：协议稳态期** | `Argo Protocol` 字段趋于稳定 | 接入 CI 协议契约校验与跨端截图回归流水线 |
 
@@ -228,12 +201,12 @@ argo/
 │   │   ├── host-embedded/       # 嵌入式零 Node 运行时入口与 Bundle 构建
 │   │   └── plugin/              # DSH Cordis 插件（持续向 kernel/ 拆分收敛）
 │   └── fixtures/                # 黄金协议事件流样本（.jsonl）
-├── shared-apple/                # 【规划中】macOS 与 iOS 共用的非 UI Swift Package（ArgoKit）
-├── macos/                       # 【桌面端基准真源】SwiftUI + AppKit + 内嵌 Node 24 Sidecar
-├── ios/                         # 【移动端基准真源】SwiftUI（目标：Headless WKWebView）
+├── desktop/                     # 【规划】Electron 主进程、preload、系统集成和打包
+├── macos/                       # 【迁移参照与回退】SwiftUI + AppKit 桌面客户端
+├── ios/                         # SwiftUI + Headless WKWebView
 ├── android/                     # 【对齐 ios/】Kotlin Compose（目标：Headless WebView + ForegroundService）
-├── windows/                     # 【对齐 macos/】C# WinUI 3 + 内嵌便携 Node 24 Sidecar
-└── web/                         # 【对齐双基准】React 19 + TS（支持自托管 Node 网关；目标补齐纯前端 Worker）
+├── windows/                     # 【迁移参照与回退】C# WinUI 3 桌面客户端
+└── web/                         # React + TS 工作台，面向浏览器与 Electron
 ```
 
 ---
@@ -247,9 +220,9 @@ argo/
    - 待完成：彻底拆解 `runtime/src/plugin/index.ts`、落地单库 SQLite（WAL）持久化。
 2. **Phase 2：桌面端独立包闭环与移动端真源对齐（进行中）**
    - 已完成：`macos/` 与 `windows/` 随包内嵌便携 Node 24 + DSH 运行时；`ios/`、`android/`、`web/` 完成 UI 对齐与真实 HTTP 网关交付闭环。
-   - 待完成：抽离 `shared-apple/ArgoKit`；在 `ios/` 跑通 `0x0 Headless WKWebView` + `URLSession` 原生流式桥接与 WASM 工具箱。
+   - 待完成：按 [Electron 桌面决策](electron-desktop.md) 交付共享工作台和两个候选包，演练升级回退。继续完善移动端工具能力。
 3. **Phase 3：全五端脱离网关独立运行（待推进）**
-   - 在 `android/` 接入 `Headless WebView` + `WebMessagePort` + `OkHttp` + `ForegroundService`。
+   - 完善 Android 无界面 WebView 的后台任务与恢复验证。
    - 在 `web/` 补齐纯静态 `Dedicated Web Worker` + OPFS 模式，与自托管 Node 模式并存。
 4. **Phase 4：沉淀高频自动化与契约回归（待推进）**
    - 抽取共享 i18n 词典、语义图标与 Design Tokens，补全 CI 协议契约测试与跨端截图回归。

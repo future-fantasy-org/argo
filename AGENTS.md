@@ -8,17 +8,17 @@ Standalone cross-platform **Super Agent** powered by **DeepSeek Harness (DSH)** 
 - **Dual local host profiles**:
   - `argo-host-node`: Embedded portable Node 24 sidecar/server for `macOS`, `Windows`, and self-hosted `Web`.
   - `argo-host-embedded`: Headless system WebView / Web Worker (system JS + WASM JIT, in-process virtual Bash / QuickJS WASM, native HTTP/FS/SQLite bridges) for `iOS`, `Android`, and zero-backend `Web`.
-- **Five independent native UIs, dual reference truth**: Keep each platform's native UI idiomatic while matching presentation and behavior:
-  - Desktop truth: `macos/` (`SwiftUI + AppKit`) → replicate to `windows/` (`WinUI 3`) and desktop `web/` (`React + TS`).
-  - Mobile truth: `ios/` (`SwiftUI`) → replicate to `android/` (`Jetpack Compose`) and mobile `web/`.
-- **`futurefantasy` org naming**: NPM `@futurefantasy/argo-*`, Apple `com.futurefantasy.argo.{macos,ios}` (shared non-UI Swift package `ArgoKit`), Android `com.futurefantasy.argo`, Windows `FutureFantasy.Argo`.
+- **Five deployment targets, three UI implementations**. Build desktop features once in `web/` (React + TypeScript) for browsers and both Electron apps. Use `desktop/` (planned) for main, preload, OS integration and packaging. Keep browser builds independent of Electron.
+  - Read [the desktop decision](docs/architecture/electron-desktop.md) before touching desktop IPC, packaging, data migration or release workflows. Keep the existing `macos/` and `windows/` clients available for parity, fixes, release and rollback until both replacements pass acceptance.
+  - Keep iOS SwiftUI as the touch reference for Android Compose and narrow Web. Mobile headless WebViews host the runtime only.
+- **`futurefantasy` org naming**: NPM `@futurefantasy/argo-*`, Apple `com.futurefantasy.argo.{macos,ios}`, Android `com.futurefantasy.argo`, Windows `FutureFantasy.Argo`.
 - **Single runtime host + pooled worker nodes**: Each client runs **1** local DSH runtime host containing **1 Super Agent (Supervisor)** + **N isolated worker nodes** (`1..maxWorkers`) with independent sessions and workspaces—never spawn N separate OS/WebView runtime processes per client.
 
 ## Clean Code & Modular Structure
 
-- **Strict layer separation**: Keep protocol contracts (`runtime/src/protocol.ts`), domain/kernel logic (`runtime/src/kernel/*`), host adapters (`host-node` / `host-embedded`), and native UI views cleanly separated. Never import `node:*` modules inside shared kernel or `host-embedded` files.
+- **Strict layer separation**: Keep protocol contracts (`runtime/src/protocol.ts`), domain/kernel logic (`runtime/src/kernel/*`), host adapters (`host-node` / `host-embedded`), and UI views cleanly separated. Never import `node:*` modules inside shared kernel or `host-embedded` files.
 - **No monolith files**: Decompose by single responsibility (router, config, pool, llmClient, workspace, store, views). Do not keep growing legacy monolithic files (such as `runtime/src/plugin/index.ts`); extract cohesive modules with clear interfaces instead.
-- **Thin native UIs, fat runtime projection**: Compute session stages, `allowedActions`, humanized step labels, and Starboat aggregates once in `runtime/` and bind declaratively in each platform's UI—never duplicate business state machines across 5 languages.
+- **Thin UIs, shared runtime projection**: Compute session stages, `allowedActions`, humanized step labels, and Starboat aggregates once in `runtime/` and bind declaratively in each platform's UI—never duplicate business state machines across clients.
 - **Small, readable, self-documenting units**: Prefer short pure functions, explicit typed error codes over string matching, and focused view subcomponents (matching the desktop/mobile component parity map).
 - **Zero hardcoded secrets**: Never commit, log, or echo plaintext API keys (`apiKey` is stored in host secret storage and exposed only as masked views).
 
@@ -29,7 +29,7 @@ Standalone cross-platform **Super Agent** powered by **DeepSeek Harness (DSH)** 
 - DSH execution semantics, worker pool, BYOK config, session resume codes, and sandbox boundaries: `docs/architecture/dsh-runtime-and-boundaries.md`
 - Product scope, workbench delivery flow, and Voyage drawer specs: `docs/product/README.md`
 - Current per-platform implementation status and acceptance scenarios: `docs/verification/platform-matrix.md`, `docs/verification/acceptance-scenarios.md`, `acceptance/README.md`
-- Before changing UI, follow [the five-client UI and interaction guide](docs/verification/ui-parity.md). Compare the live macOS workbench for desktop behavior and the iOS app for narrow-screen interaction. Exercise relevant UI01–UI10 cases and document evidence.
+- Before changing UI, follow [the five-client UI and interaction guide](docs/verification/ui-parity.md). During migration compare the live native macOS workbench for existing desktop behavior and the iOS app for narrow-screen interaction. Exercise relevant UI01–UI10 cases and document evidence.
 - Human contributor & DCO guide: `CONTRIBUTING.md`
 
 ## Mandatory GitHub-Native Development Flow

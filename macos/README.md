@@ -2,6 +2,8 @@
 
 [文档中心](../docs/README.md) · [项目现状](../docs/STATUS.md) · [五端能力对照](../docs/verification/platform-matrix.md)
 
+> [桌面统一 Electron 的迁移决策](../docs/architecture/electron-desktop.md)已采纳。本文记录当前 SwiftUI + AppKit 客户端的运行与验收。迁移期间保留此发布和回退路径。
+
 ## 使用 Super Agent
 
 打开「工作台」，在「Main chat」输入目标并附上可读资料，或点「Side chats」旁的加号并行处理其他任务。可以在原会话追问、停止执行、预览和编辑产物，需要协作时再转为事项。
