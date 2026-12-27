@@ -64,6 +64,7 @@ public sealed partial class MainWindow : Window
         SearchIconHost.Content = ArgoUI.Lucide("search", "muted", 13);
         InboxIconHost.Content = ArgoUI.Lucide("inbox", "default", 16);
         SettingsUtilBtn.Content = ArgoUI.Lucide("settings-2", "default", 15);
+        AutomationProperties.SetAutomationId(SettingsUtilBtn, "sidebar.settings");
         LangUtilBtn.Content = ArgoUI.Lucide("languages", "default", 15);
         LockUtilBtn.Content = ArgoUI.Lucide("lock", "default", 15);
 
@@ -198,6 +199,7 @@ public sealed partial class MainWindow : Window
         SearchIconHost.Content = ArgoUI.Lucide("search", "muted", 13);
         InboxIconHost.Content = ArgoUI.Lucide("inbox", "default", 16);
         SettingsUtilBtn.Content = ArgoUI.Lucide("settings-2", "default", 15);
+        AutomationProperties.SetAutomationId(SettingsUtilBtn, "sidebar.settings");
         ThemeUtilBtn.Content = ArgoUI.Lucide(dark ? "sun" : "moon", "default", 15);
         LangUtilBtn.Content = ArgoUI.Lucide("languages", "default", 15);
         AdminUtilBtn.Content = ArgoUI.Lucide("shield-check", _store.SelectedDestination == NavDestination.Admin ? "accent" : "default", 15);
@@ -475,9 +477,13 @@ public sealed partial class MainWindow : Window
         });
 
         var baseUrlBox = new TextBox { Header = "Base URL", Text = "https://api.deepseek.com/anthropic" };
+        AutomationProperties.SetAutomationId(baseUrlBox, "settings.byok.baseUrl");
         var apiKeyBox = new PasswordBox { Header = "API Key", PlaceholderText = lang.T("留空则保持已保存密钥", "Leave empty to keep saved key") };
+        AutomationProperties.SetAutomationId(apiKeyBox, "settings.byok.apiKey");
         var modelBox = new TextBox { Header = lang.T("默认模型", "Default model"), Text = "deepseek-chat" };
+        AutomationProperties.SetAutomationId(modelBox, "settings.byok.model");
         var statusText = new TextBlock { FontSize = 12, Foreground = ArgoPalette.Secondary, TextWrapping = TextWrapping.Wrap };
+        AutomationProperties.SetAutomationId(statusText, "settings.byok.status");
 
         if (DshRuntimeSupervisor.Shared.Client is { } existingClient)
         {
@@ -495,6 +501,7 @@ public sealed partial class MainWindow : Window
 
         var btnRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         var saveTestBtn = ArgoUI.CreatePrimaryButton(lang.T("保存并测试连接", "Save & Test"));
+        AutomationProperties.SetAutomationId(saveTestBtn, "settings.byok.saveTest");
         saveTestBtn.Click += async (_, _) =>
         {
             var client = DshRuntimeSupervisor.Shared.Client;
@@ -518,7 +525,7 @@ public sealed partial class MainWindow : Window
             }
             catch (Exception ex)
             {
-                statusText.Text = ex.Message;
+                statusText.Text = RuntimeErrorClassifier.ClassifyException(ex).Summary(lang);
             }
         };
         var reconnectBtn = ArgoUI.CreateSecondaryButton(lang.T("重新连接 DSH", "Reconnect DSH"));

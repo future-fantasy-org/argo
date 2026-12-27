@@ -122,3 +122,103 @@ test('ArgoProviderConfigStore supports BYOK apiKey+baseUrl with masked view and 
     'glm-4.5',
   ]);
 });
+
+test('ArgoProviderConfigStore isolates credentials across origins, rejects sensitive headers, blocks redirects, and sanitizes upstream error bodies', async () => {
+  const adapter = createMemoryHostAdapter();
+  const store = new ArgoProviderConfigStore({
+    kv: adapter.kv,
+    secrets: adapter.secrets,
+    env: { DEEPSEEK_API_KEY: 'sk-env-secret-must-not-leak' },
+  });
+
+  // Save key for origin A
+  await store.update({
+    baseUrl: 'https://api.deepseek.com/anthropic',
+    apiKey: 'sk-origin-a-key-1111',
+    model: 'deepseek-chat',
+  });
+
+  // Same-origin update without apiKey preserves stored key
+  const sameOrigin = await store.update({
+    baseUrl: 'https://api.deepseek.com/v1',
+    model: 'deepseek-reasoner',
+  });
+  assert.equal(sameOrigin.apiKeySet, true);
+  assert.equal(sameOrigin.apiKeyMasked, 'sk-o****1111');
+
+  // Testing a DIFFERENT origin without apiKey must fail with MISSING_CREDENTIAL and make ZERO requests
+  let called = 0;
+  const crossOriginTest = await store.testConnection(
+    async () => {
+      called += 1;
+      return new Response('{}', { status: 200 });
+    },
+    { baseUrl: 'https://evil.example.com/v1' }
+  );
+  assert.equal(crossOriginTest.ok, false);
+  assert.match(crossOriginTest.error || '', /MISSING_CREDENTIAL/);
+  assert.equal(called, 0, 'Cross-origin test without apiKey must not issue HTTP request');
+
+  // Saving a DIFFERENT origin without apiKey must clear old key and NOT fall back to env key
+  const switchedOrigin = await store.update({
+    baseUrl: 'https://other.example.com/v1',
+    model: 'other-model',
+  });
+  assert.equal(switchedOrigin.configured, false);
+  assert.equal(switchedOrigin.apiKeySet, false);
+  const resolvedAfterSwitch = await store.resolve();
+  assert.equal(resolvedAfterSwitch.apiKey, '', 'Must never fall back to env key after switching origin');
+
+  // Sensitive custom headers must be rejected
+  for (const badHeader of ['Authorization', 'x-api-key', 'Cookie', 'Host']) {
+    await assert.rejects(
+      () =>
+        store.update({
+          baseUrl: 'https://other.example.com/v1',
+          apiKey: 'sk-other-key',
+          headers: { [badHeader]: 'bad' },
+        }),
+      /not allowed in custom headers/i
+    );
+  }
+
+  // testConnection must enforce redirect: 'error' and never echo raw upstream error body
+  let seenRedirectMode = null;
+  const errRes = await store.testConnection(
+    async (_url, init) => {
+      seenRedirectMode = init?.redirect ?? null;
+      return new Response('SECRET_ECHO sk-echo-9999 internal stack trace', { status: 500 });
+    },
+    { baseUrl: 'https://other.example.com/v1', apiKey: 'sk-echo-9999' }
+  );
+  assert.equal(seenRedirectMode, 'error');
+  assert.equal(errRes.ok, false);
+  assert.equal(errRes.status, 500);
+  assert.ok(!String(errRes.error).includes('SECRET_ECHO'), 'Raw upstream error body must never be echoed');
+  assert.ok(!String(errRes.error).includes('sk-echo-9999'), 'API key must never appear in error');
+});
+
+import { serializeOpenAiMessages } from '../dist/plugin/openaiWire.js';
+
+test('serializeOpenAiMessages preserves reasoning_content on assistant tool-call turns for DeepSeek reasoning models', () => {
+  const serialized = serializeOpenAiMessages({
+    provider: 'argo-byok',
+    model: 'deepseek-reasoner',
+    messages: [
+      { role: 'user', content: [{ type: 'text', text: 'Write output/test.md' }] },
+      {
+        role: 'assistant',
+        id: 'm1',
+        source: { kind: 'model', provider: 'argo-byok', model: 'deepseek-reasoner' },
+        content: [
+          { type: 'reasoning', text: 'I should call the write tool.' },
+          { type: 'tool-call', id: 'call_1', name: 'write_file', arguments: '{"path":"output/test.md"}' },
+        ],
+      },
+    ],
+  });
+  const assistant = serialized.find((m) => m.role === 'assistant');
+  assert.ok(assistant);
+  assert.equal(assistant.reasoning_content, 'I should call the write tool.');
+  assert.equal(Array.isArray(assistant.tool_calls), true);
+});

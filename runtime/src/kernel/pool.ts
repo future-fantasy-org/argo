@@ -24,6 +24,7 @@ import {
   type PoolWorkerStatus,
   type StarboatAggregate,
 } from '../protocol.js';
+import { classifyRunError } from './runErrors.js';
 
 export interface PoolToolDefinition {
   name: string;
@@ -343,9 +344,11 @@ export class WorkerPoolManager {
     try {
       await this.onStartWorker(node, params);
     } catch (err) {
+      const failure = classifyRunError(err);
       this.updateStatus(node.id, {
         status: 'blocked',
-        errorDetail: err instanceof Error ? err.message : String(err),
+        errorDetail: failure.detail,
+        errorCode: failure.code,
       });
     }
   }
@@ -387,6 +390,7 @@ export class WorkerPoolManager {
         | 'currentStepLabel'
         | 'attentionQuestion'
         | 'errorDetail'
+        | 'errorCode'
         | 'artifactCount'
         | 'contextUsed'
         | 'contextSize'

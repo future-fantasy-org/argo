@@ -81,6 +81,16 @@ final class DesktopUI: XCTestCase {
         let data = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         app.launchEnvironment["ARGO_RUNTIME_DATA_DIR"] = data.path
         app.launchEnvironment["ARGO_SKIP_DEV_GATEWAY"] = "1"
+        // The app passes its environment to the bundled runtime. With ARGO_LIVE_UI=1 the live
+        // delivery runs against the loopback model double (acceptance/test-anthropic-model.mjs);
+        // without those variables the test stops at the composer.
+        let env = ProcessInfo.processInfo.environment
+        if let baseUrl = env["ARGO_LLM_BASE_URL"], let apiKey = env["ARGO_LLM_API_KEY"] {
+            app.launchEnvironment["ARGO_LLM_BASE_URL"] = baseUrl
+            app.launchEnvironment["ARGO_LLM_API_KEY"] = apiKey
+            app.launchEnvironment["ARGO_LLM_PROTOCOL"] = "anthropic"
+            app.launchEnvironment["ARGO_LLM_MODEL"] = env["ARGO_LLM_MODEL"] ?? "deepseek-chat"
+        }
         app.launch()
         defer { app.terminate() }
 
@@ -88,12 +98,13 @@ final class DesktopUI: XCTestCase {
         XCTAssertTrue(app.staticTexts["DSH 在线"].waitForExistence(timeout: 55))
         XCTAssertTrue(app.buttons["Main chat"].exists)
 
-        // 1. Verify center Main chat empty state specifically (never match the left sidebar "Main chat" button alone)
-        let emptyPredicate = NSPredicate(
-            format: "label CONTAINS '这里是你的 Main chat' OR value CONTAINS '这里是你的 Main chat' OR label CONTAINS 'Welcome to Main chat' OR value CONTAINS 'Welcome to Main chat' OR label CONTAINS '整理项目本周进展' OR value CONTAINS '整理项目本周进展'"
+        // 1. Verify the center Main chat empty state by identifier. Never scan `descendants(matching: .any)`
+        //    with CONTAINS predicates here: building that snapshot times out on CI runners.
+        XCTAssertTrue(
+            app.staticTexts["chat.emptyState.title"].waitForExistence(timeout: 10),
+            "Expected the center Main chat empty-state title (chat.emptyState.title)"
         )
-        let emptyElement = app.descendants(matching: .any).matching(emptyPredicate).firstMatch
-        XCTAssertTrue(emptyElement.waitForExistence(timeout: 10), "Expected center Main chat empty state welcome/suggestion to be visible")
+        XCTAssertTrue(app.buttons["chat.suggestion.1"].exists, "Expected the empty-state suggestion pills")
         attachScreenshot("01-main-empty", app: app)
 
         // 2. Open Nautical Chart (Starboat) -> switch to Cabin (船舱) -> close cleanly
@@ -117,7 +128,8 @@ final class DesktopUI: XCTestCase {
         XCTAssertTrue(input.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["chat.send"].isEnabled)
 
-        let prompt = "Compute 639 + 278. Write just the answer to output/check9b.md"
+        // Same acceptance prompt as the Windows UIA run: the loopback model double only answers it.
+        let prompt = "Compute 913 + 246 and save only the number to output/check9win.md"
         typePromptReliably(prompt, into: input, app: app)
         XCTAssertTrue(app.buttons["chat.send"].isEnabled)
         attachScreenshot("03-composer", app: app)
@@ -127,41 +139,70 @@ final class DesktopUI: XCTestCase {
 
         app.activate()
         app.buttons["chat.send"].click()
-        let approval = app.buttons.matching(NSPredicate(format: "label CONTAINS '签收'")).firstMatch
-        XCTAssertTrue(approval.waitForExistence(timeout: 100))
+        let approval = app.buttons["ticket.approve"]
+        XCTAssertTrue(approval.waitForExistence(timeout: 100), "Expected ticket.approve button once deliverable is awaiting review")
 
         let files = FileManager.default.enumerator(at: data, includingPropertiesForKeys: nil)!
-        let output = try XCTUnwrap(files.compactMap { $0 as? URL }.first { $0.lastPathComponent == "check9b.md" })
-        XCTAssertEqual(try String(contentsOf: output, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines), "917")
+        let output = try XCTUnwrap(files.compactMap { $0 as? URL }.first { $0.lastPathComponent == "check9win.md" })
+        XCTAssertEqual(try String(contentsOf: output, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines), "1159")
 
-        // 4. Before sign-off, manually open the deliverable preview, verify real canvas toolbar opens, then close and verify closed
-        let fileCard = app.buttons.matching(NSPredicate(format: "label CONTAINS 'check9b.md'")).firstMatch
-        XCTAssertTrue(fileCard.waitForExistence(timeout: 15), "Expected check9b.md deliverable card")
+        // 4. Before sign-off, manually open the deliverable preview, verify exact canvas AX controls & standalone 1159 body, then close and verify closed
+        let fileCard = app.buttons.matching(NSPredicate(format: "label CONTAINS 'check9win.md'")).firstMatch
+        XCTAssertTrue(fileCard.waitForExistence(timeout: 15), "Expected check9win.md deliverable card")
         fileCard.click()
 
-        let editTab = app.buttons.matching(NSPredicate(format: "label == '编辑' OR label == 'Edit'")).firstMatch
-        let previewTab = app.buttons.matching(NSPredicate(format: "label == '预览' OR label == 'Preview'")).firstMatch
+        let previewTab = app.buttons["canvas.tab.preview"]
+        let editTab = app.buttons["canvas.tab.edit"]
+        let closePreview = app.buttons["canvas.close"]
+        let canvasBody = app.scrollViews["canvas.body"]
         XCTAssertTrue(
-            editTab.waitForExistence(timeout: 15) && previewTab.exists,
-            "Expected document preview canvas toolbar (预览/编辑) to open after clicking check9b.md"
+            previewTab.waitForExistence(timeout: 15) && editTab.exists && closePreview.exists,
+            "Expected document preview canvas toolbar (canvas.tab.preview / canvas.tab.edit / canvas.close) after clicking check9win.md"
         )
-        let previewText = app.staticTexts.matching(NSPredicate(format: "value CONTAINS '917' OR label CONTAINS '917'")).firstMatch
-        XCTAssertTrue(previewText.waitForExistence(timeout: 10), "Expected 917 inside opened file preview")
+        XCTAssertTrue(canvasBody.waitForExistence(timeout: 10), "Expected canvas.body scroll view inside file preview")
+        let standaloneAnswer = canvasBody.staticTexts.matching(
+            NSPredicate(format: "value == '1159' OR label == '1159'")
+        ).firstMatch
+        XCTAssertTrue(
+            standaloneAnswer.waitForExistence(timeout: 10),
+            "Expected standalone staticText '1159' inside canvas.body (must not match chat bubble paragraph)"
+        )
         attachScreenshot("04-file-preview", app: app)
 
-        let closePreview = app.buttons.matching(NSPredicate(format: "label == 'xmark' OR label == 'Close' OR label CONTAINS '关闭'")).allElementsBoundByIndex.last
-        XCTAssertNotNil(closePreview, "Expected canvas close button")
-        if let closePreview, closePreview.exists {
-            closePreview.click()
-        }
+        closePreview.click()
         XCTAssertTrue(
             editTab.waitForNonExistence(timeout: 8),
-            "Document preview canvas toolbar (编辑) must disappear after closing preview"
+            "canvas.tab.edit must disappear after closing preview"
         )
+        XCTAssertFalse(previewTab.exists, "canvas.tab.preview must disappear after closing preview")
+        XCTAssertFalse(canvasBody.exists, "canvas.body must disappear after closing preview")
+        XCTAssertTrue(approval.exists && approval.isHittable, "ticket.approve must be visible and clickable after closing preview")
         attachScreenshot("05-after-preview-close", app: app)
 
-        // 5. Sign off delivery
+        // 5. Sign off delivery and verify Side ticket transitions to ended/completed
         approval.click()
-        XCTAssertTrue(approval.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(approval.waitForNonExistence(timeout: 10), "ticket.approve should disappear after sign-off")
+
+        let ticketsFile = data.appendingPathComponent("superagent-tickets.json")
+        var verifiedCompleted = false
+        let stateDeadline = Date().addingTimeInterval(10)
+        while Date() < stateDeadline {
+            if let raw = try? Data(contentsOf: ticketsFile),
+               let arr = try? JSONSerialization.jsonObject(with: raw) as? [[String: Any]] {
+                if arr.contains(where: { ticket in
+                    let isSide = (ticket["chatKind"] as? String) == "side"
+                        || (ticket["prompt"] as? String)?.contains("check9win.md") == true
+                    return isSide
+                        && (ticket["stage"] as? String) == "ended"
+                        && (ticket["outcome"] as? String) == "completed"
+                }) {
+                    verifiedCompleted = true
+                    break
+                }
+            }
+            Thread.sleep(forTimeInterval: 0.25)
+        }
+        XCTAssertTrue(verifiedCompleted, "Expected signed-off Side ticket in superagent-tickets.json to have stage=ended and outcome=completed")
+        attachScreenshot("06-approved", app: app)
     }
 }

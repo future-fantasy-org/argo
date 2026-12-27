@@ -35,6 +35,7 @@ import {
 } from '../protocol.js';
 import { humanizeToolCall, type HumanizedStep } from '../humanizer.js';
 import { ArgoProviderConfigStore } from '../kernel/config.js';
+import { classifyRunError, redactSecrets } from '../kernel/runErrors.js';
 import { runLlmTurn, type LlmMessage } from '../kernel/llmClient.js';
 import {
   POOL_TOOL_DEFINITIONS,
@@ -283,6 +284,7 @@ export function createEmbeddedArgoRuntime(
       workspacePath: ws,
       currentStepLabel: worker.role === 'supervisor' ? '正在协调任务池…' : '正在分析任务…',
       errorDetail: undefined,
+      errorCode: undefined,
     });
     router.emit('status', { status: 'working', role: worker.role }, { runId, traceId, workerId: worker.id, argoSessionId: worker.argoSessionId });
 
@@ -405,15 +407,19 @@ export function createEmbeddedArgoRuntime(
         );
         pushAudit('run.stopped', `worker=${worker.id}`, worker.id);
       } else {
-        const msg = err instanceof Error ? err.message : String(err);
+        // Same stable `errorCode` as the node host; the saved key never reaches projected text.
+        const failure = classifyRunError(err);
+        const used = await configStore.resolve().catch(() => null);
+        const msg = redactSecrets(failure.detail, [used?.apiKey ?? '']);
         pool.updateStatus(worker.id, {
           status: 'blocked',
           activeRunId: undefined,
           errorDetail: msg,
+          errorCode: failure.code,
         });
         router.emit(
           'failed',
-          { error: msg },
+          { error: msg, errorCode: failure.code },
           { runId, traceId, workerId: worker.id, argoSessionId: worker.argoSessionId }
         );
         pushAudit('run.failed', `worker=${worker.id} error=${msg}`, worker.id);

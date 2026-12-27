@@ -308,6 +308,7 @@ struct SuperAgentChatView: View {
                                     dashedActionPill(lang.t("签收完成本次交付", "Approve & complete")) {
                                         Task { await store.approveSuperagentTicket(ticketId: ticket.id) }
                                     }
+                                    .accessibilityIdentifier("ticket.approve")
                                 }
                                 if !ticket.responseText.isEmpty {
                                     dashedActionPill(lang.t("转为正式协作事项", "Convert to formal work item")) {
@@ -949,6 +950,7 @@ struct SuperAgentChatView: View {
                                 .clipShape(RoundedRectangle(cornerRadius: 6))
                         }
                         .buttonStyle(.plain)
+                        .accessibilityIdentifier("canvas.tab.preview")
 
                         Button {
                             editingText = content
@@ -963,6 +965,7 @@ struct SuperAgentChatView: View {
                                 .clipShape(RoundedRectangle(cornerRadius: 6))
                         }
                         .buttonStyle(.plain)
+                        .accessibilityIdentifier("canvas.tab.edit")
                     }
                     .padding(3)
                     .background(ArgoPalette.soft)
@@ -1025,6 +1028,7 @@ struct SuperAgentChatView: View {
                         .frame(width: 26, height: 26)
                 }
                 .buttonStyle(.plain)
+                .accessibilityIdentifier("canvas.close")
             }
             .padding(.horizontal, 16)
             .frame(height: 50)
@@ -1117,6 +1121,7 @@ struct SuperAgentChatView: View {
                         .padding(.vertical, 26)
                         .frame(maxWidth: .infinity)
                 }
+                .accessibilityIdentifier("canvas.body")
                 .background(ArgoPalette.paper)
             }
         }
@@ -1371,10 +1376,11 @@ struct SuperAgentChatView: View {
             )
             .font(.system(size: 17, weight: .semibold))
             .foregroundStyle(ArgoPalette.ink)
+            .accessibilityIdentifier("chat.emptyState.title")
 
             Text(lang.t(
-                "直接发消息即可驱动真实 DSH Super-Agent；点击顶部头像可随时查看活动轨迹、审批记录、编辑 SOUL / MEMORY 或配置助手专属邮箱。",
-                "Send a message to run real DSH Super-Agent. Click the floating avatar above to open Activity, Approvals, SOUL / MEMORY, and Inbox."
+                "直接发消息即可驱动真实 DSH Super-Agent；点击顶部星舟可随时查看活动轨迹、企业建议、审批记录或编辑 SOUL / MEMORY。",
+                "Send a message to run real DSH Super-Agent. Click the top Starboat button to open Activity, Ideas, Approvals, and SOUL / MEMORY."
             ))
             .font(.system(size: 13))
             .foregroundStyle(ArgoPalette.muted)
@@ -1385,10 +1391,12 @@ struct SuperAgentChatView: View {
                     composerText = lang.t("整理当前项目本周进展，在 output/ 中生成 Markdown 风险周报和交互 HTML 看板。", "Summarize project progress and build a Markdown report and interactive HTML dashboard in output/.")
                     sendComposer()
                 }
-                dashedActionPill(lang.t("核对排期与合同冲突并起草客户说明", "Audit schedule vs contract and draft client note")) {
+                .accessibilityIdentifier("chat.suggestion.1")
+                dashedActionPill(lang.t("梳理工作区待办与风险并生成进度说明", "Review workspace tasks & draft status note")) {
                     composerText = lang.t("梳理当前工作区中的待办与风险项，并在 output/ 中生成结构化进度说明。", "Review open tasks and risks in this workspace and write a structured status note in output/.")
                     sendComposer()
                 }
+                .accessibilityIdentifier("chat.suggestion.2")
             }
             .padding(.top, 8)
         }

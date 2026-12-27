@@ -29,6 +29,66 @@ export const DEFAULT_ANTHROPIC_VERSION = '2023-06-01';
 const KV_KEY_CONFIG = 'argo.llm.config';
 const SECRET_KEY_API_KEY = 'argo.llm.api_key';
 
+const FORBIDDEN_CUSTOM_HEADERS = new Set([
+  'authorization',
+  'x-api-key',
+  'api-key',
+  'cookie',
+  'set-cookie',
+  'host',
+  'proxy-authorization',
+  'forwarded',
+  'x-forwarded-for',
+  'x-forwarded-host',
+  'x-forwarded-proto',
+  'connection',
+  'transfer-encoding',
+  'content-length',
+]);
+
+export function originOf(url: string): string | null {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return null;
+  }
+}
+
+export function validateCustomHeaders(headers?: Record<string, string>): Record<string, string> | undefined {
+  if (!headers) return undefined;
+  const clean: Record<string, string> = {};
+  for (const [rawKey, rawVal] of Object.entries(headers)) {
+    const key = rawKey.trim();
+    if (!key) continue;
+    const lower = key.toLowerCase();
+    if (FORBIDDEN_CUSTOM_HEADERS.has(lower)) {
+      throw new ArgoRpcDomainError(
+        ARGO_RPC_ERROR_CODES.CONFIG_INVALID,
+        `Header "${key}" is not allowed in custom headers`
+      );
+    }
+    if (/[\r\n]/u.test(key) || /[\r\n]/u.test(String(rawVal))) {
+      throw new ArgoRpcDomainError(
+        ARGO_RPC_ERROR_CODES.CONFIG_INVALID,
+        `Header "${key}" contains invalid control characters`
+      );
+    }
+    clean[key] = String(rawVal);
+  }
+  return clean;
+}
+
+export function stripSensitiveHeaders(headers?: Record<string, string>): Record<string, string> {
+  if (!headers) return {};
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(headers)) {
+    if (!FORBIDDEN_CUSTOM_HEADERS.has(k.trim().toLowerCase())) {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
 interface StoredProviderMeta {
   baseUrl: string;
   protocol: LlmWireProtocol;
@@ -139,7 +199,7 @@ export function buildAuthHeaders(
 ): Record<string, string> {
   const headers: Record<string, string> = {
     'content-type': 'application/json',
-    ...extra,
+    ...stripSensitiveHeaders(extra),
   };
   if (apiKey) {
     if (protocol === 'anthropic') {
@@ -242,7 +302,9 @@ export class ArgoProviderConfigStore {
     const stored = this.cachedMeta;
 
     if (stored) {
-      const apiKey = (this.cachedKey ?? env.apiKey ?? '').trim();
+      // Never fall back to env.apiKey for a stored baseUrl: prevents leaking an env credential
+      // onto an arbitrary user-entered origin.
+      const apiKey = (this.cachedKey ?? '').trim();
       const baseUrl = stored.baseUrl;
       const protocol = inferWireProtocol(baseUrl, stored.protocol);
       return {
@@ -251,7 +313,7 @@ export class ArgoProviderConfigStore {
         protocol,
         model: stored.model || env.model || DEFAULT_DEEPSEEK_MODEL,
         apiKey,
-        headers: stored.headers ?? {},
+        headers: stripSensitiveHeaders(stored.headers),
         source: 'stored',
       };
     }
@@ -305,6 +367,10 @@ export class ArgoProviderConfigStore {
     const baseUrl = normalizeBaseUrl(input.baseUrl);
     const protocol = inferWireProtocol(baseUrl, input.protocol);
     const model = (input.model ?? this.cachedMeta?.model ?? DEFAULT_DEEPSEEK_MODEL).trim();
+    const validatedHeaders = validateCustomHeaders(input.headers);
+    const prevOrigin = this.cachedMeta ? originOf(this.cachedMeta.baseUrl) : null;
+    const nextOrigin = originOf(baseUrl);
+    const originChanged = Boolean(prevOrigin && nextOrigin && prevOrigin !== nextOrigin);
 
     if (input.apiKey !== undefined) {
       const trimmedKey = input.apiKey.trim();
@@ -315,14 +381,18 @@ export class ArgoProviderConfigStore {
         await this.secrets.deleteSecret(SECRET_KEY_API_KEY);
         this.cachedKey = undefined;
       }
+    } else if (originChanged) {
+      // Changing endpoint origin without providing a new apiKey must NEVER reuse the old origin's key.
+      await this.secrets.deleteSecret(SECRET_KEY_API_KEY);
+      this.cachedKey = undefined;
     }
 
     const meta: StoredProviderMeta = {
       baseUrl,
       protocol,
       model: model || DEFAULT_DEEPSEEK_MODEL,
-      headers: input.headers ?? this.cachedMeta?.headers,
-      availableModels: this.cachedMeta?.availableModels,
+      headers: validatedHeaders ?? (originChanged ? undefined : this.cachedMeta?.headers),
+      availableModels: originChanged ? undefined : this.cachedMeta?.availableModels,
       updatedAt: new Date().toISOString(),
     };
     this.cachedMeta = meta;
@@ -349,8 +419,10 @@ export class ArgoProviderConfigStore {
     const startedAt = Date.now();
 
     let baseUrl: string;
+    let validatedHeaders: Record<string, string> | undefined;
     try {
       baseUrl = override?.baseUrl ? normalizeBaseUrl(override.baseUrl) : current.baseUrl;
+      validatedHeaders = validateCustomHeaders(override?.headers);
     } catch (err) {
       return {
         ok: false,
@@ -363,7 +435,18 @@ export class ArgoProviderConfigStore {
     }
 
     const protocol = inferWireProtocol(baseUrl, override?.protocol ?? current.protocol);
-    const apiKey = (override?.apiKey !== undefined ? override.apiKey : current.apiKey).trim();
+    const currentOrigin = originOf(current.baseUrl);
+    const targetOrigin = originOf(baseUrl);
+    const isDifferentOrigin = Boolean(
+      override?.baseUrl && currentOrigin && targetOrigin && currentOrigin !== targetOrigin
+    );
+    const apiKey = (
+      override?.apiKey !== undefined
+        ? override.apiKey
+        : isDifferentOrigin
+          ? ''
+          : current.apiKey
+    ).trim();
     const endpoint = buildModelsUrl(baseUrl, protocol);
 
     if (!apiKey) {
@@ -373,18 +456,33 @@ export class ArgoProviderConfigStore {
         resolvedProtocol: protocol,
         endpoint,
         models: [],
-        error: 'MISSING_CREDENTIAL: apiKey is required',
+        error: isDifferentOrigin
+          ? 'MISSING_CREDENTIAL: apiKey is required when testing a different endpoint origin'
+          : 'MISSING_CREDENTIAL: apiKey is required',
       };
     }
 
     try {
       const resp = await fetchImpl(endpoint, {
         method: 'GET',
-        headers: buildAuthHeaders(protocol, apiKey, override?.headers ?? current.headers),
+        headers: buildAuthHeaders(
+          protocol,
+          apiKey,
+          validatedHeaders ?? (isDifferentOrigin ? undefined : current.headers)
+        ),
+        redirect: 'error',
       });
       const latencyMs = Date.now() - startedAt;
       if (!resp.ok) {
-        const text = await resp.text().catch(() => '');
+        // Never include raw upstream response body in errors (may reflect credentials).
+        const reason =
+          resp.status === 401 || resp.status === 403
+            ? 'authentication rejected'
+            : resp.status === 404
+              ? 'endpoint not found'
+              : resp.status >= 500
+                ? 'upstream server error'
+                : 'request rejected';
         return {
           ok: false,
           status: resp.status,
@@ -392,7 +490,7 @@ export class ArgoProviderConfigStore {
           resolvedProtocol: protocol,
           endpoint,
           models: [],
-          error: text.slice(0, 240) || `HTTP ${resp.status}`,
+          error: `HTTP ${resp.status} (${reason})`,
         };
       }
       const data = await resp.json().catch(() => ({}));
@@ -409,13 +507,15 @@ export class ArgoProviderConfigStore {
         models,
       };
     } catch (err) {
+      const rawMsg = err instanceof Error ? err.message : String(err);
+      const safeMsg = apiKey ? rawMsg.split(apiKey).join('[REDACTED]') : rawMsg;
       return {
         ok: false,
         latencyMs: Date.now() - startedAt,
         resolvedProtocol: protocol,
         endpoint,
         models: [],
-        error: err instanceof Error ? err.message : String(err),
+        error: safeMsg,
       };
     }
   }

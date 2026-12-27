@@ -14,8 +14,9 @@ const PRODUCTION_TARGETS = [
   'windows/src',
   'macos/Sources',
   'ios/Sources',
+  'ios/App',
   'android/app/src/main',
-  'runtime/src/identity.ts',
+  'runtime/src',
 ]
 
 const SKIP_DIRS = new Set(['node_modules', '.git', 'bin', 'obj', '.build', 'build', '.gradle'])
