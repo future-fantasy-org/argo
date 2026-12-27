@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 import type {
   ArgoBridgeStreamEvent,
   ArgoDesktopBridge,
+  CompatHttpMethod,
   DesktopRuntimeStatusView,
   EventPushEnvelope,
   RuntimeHealthView,
@@ -15,6 +16,7 @@ const CHANNELS = {
   RUNTIME_STATUS: 'argo:runtime:status',
   RUNTIME_HEALTH: 'argo:runtime:health',
   RUNTIME_RPC: 'argo:runtime:rpc',
+  RUNTIME_COMPAT: 'argo:runtime:compat',
   RUNTIME_EVENTS_SUBSCRIBE: 'argo:runtime:events:subscribe',
   RUNTIME_EVENTS_UNSUBSCRIBE: 'argo:runtime:events:unsubscribe',
   RUNTIME_EVENT_PUSH: 'argo:runtime:event',
@@ -59,6 +61,14 @@ const bridge: ArgoDesktopBridge = Object.freeze({
 
   async rpc<R = unknown>(method: string, params?: Record<string, unknown>): Promise<R> {
     return (await ipcRenderer.invoke(CHANNELS.RUNTIME_RPC, method, params ?? {})) as R;
+  },
+
+  async compatRequest<R = unknown>(
+    method: CompatHttpMethod,
+    path: string,
+    body?: Record<string, unknown>
+  ): Promise<R> {
+    return (await ipcRenderer.invoke(CHANNELS.RUNTIME_COMPAT, method, path, body)) as R;
   },
 
   async subscribeEvents(

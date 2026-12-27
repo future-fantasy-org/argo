@@ -420,7 +420,8 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
   let resolvedModelRoute: [string, string] | null = null;
 
   async function applyProviderConfigUpdate(
-    input: ArgoProviderConfigInput
+    input: ArgoProviderConfigInput,
+    options: { emitEvent?: boolean } = {}
   ): Promise<Awaited<ReturnType<ArgoProviderConfigStore['update']>>> {
     runFailure.rememberSecret(input.apiKey);
     // Routes the harness executes through its own credential lookup (`deepseek-official`) do not read Argo's
@@ -443,7 +444,9 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
       teardowns.push(releaseSession(entry.handle));
     }
     await settleWithin(teardowns, 5_000);
-    argoRouter.emit('config_update', { provider: updated });
+    if (options.emitEvent !== false) {
+      argoRouter.emit('config_update', { provider: updated });
+    }
     try {
       ctx.events.emit('llm/models-updated', ARGO_BYOK_PROVIDER);
     } catch {
@@ -1366,6 +1369,60 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
   // ---------------------------------------------------------------------------
   // 5. Unified Argo Protocol (`argo-rpc`) Router + HTTP/SSE Server
   // ---------------------------------------------------------------------------
+  function projectNodeTicketDelivery(ticket: SuperAgentTicket) {
+    const rec = store.get(ticket.argoSessionId);
+    const review = ticket.stage === 'awaiting_review' || ticket.outcome === 'completed';
+    const files = ticket.artifacts.filter((file) => file.isOutput && /^(md|txt|csv|json)$/i.test(file.ext));
+    const chosen = review ? files.find((file) => file.ext === 'md') ?? files[0] : undefined;
+    const base = mobileTicket(ticket, (relPath) => {
+      if (!rec) return '';
+      try {
+        return materializer.readArtifact(rec.workspacePath, relPath).content;
+      } catch {
+        return '';
+      }
+    });
+    return {
+      ...base,
+      workerId: ticket.id,
+      argoSessionId: ticket.argoSessionId,
+      artifactPath: chosen?.path ?? '',
+    };
+  }
+
+  function approveTicketChecked(ticketId: string): SuperAgentTicket {
+    const ticket = superagent.getTicket(ticketId);
+    if (!ticket) {
+      throw new ArgoRpcDomainError(ARGO_RPC_ERROR_CODES.NOT_FOUND, `Ticket not found: ${ticketId}`);
+    }
+    const hasActiveRun = Boolean(ticket.activeRunId && runsById.has(ticket.activeRunId));
+    if (ticket.stage === 'working' || ticket.stage === 'queued' || hasActiveRun) {
+      throw new ArgoRpcDomainError(
+        ARGO_RPC_ERROR_CODES.SESSION_BUSY,
+        `Ticket ${ticketId} is currently executing (stage: ${ticket.stage})`
+      );
+    }
+    if (ticket.stage !== 'awaiting_review') {
+      throw new ArgoRpcDomainError(
+        ARGO_RPC_ERROR_CODES.INVALID_PARAMS,
+        `Ticket ${ticketId} is not awaiting review (stage: ${ticket.stage})`
+      );
+    }
+    ticket.stage = 'ended';
+    ticket.outcome = 'completed';
+    ticket.activeRunId = undefined;
+    superagent.upsertTicket(ticket);
+    const node = ticketToPoolNode(ticket);
+    workerPool.syncNode(node);
+    argoRouter.emit(
+      'status',
+      { status: 'completed', stage: 'ended', outcome: 'completed', signedOff: true },
+      { workerId: node.id, argoSessionId: ticket.argoSessionId }
+    );
+    void drainTicketQueue();
+    return ticket;
+  }
+
   async function dispatchPoolTicket(params: {
     spaceId: string;
     actorId: string;
@@ -1468,7 +1525,7 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
       };
     },
     configGet: () => providerConfig.getView(),
-    configSet: (input) => applyProviderConfigUpdate(input),
+    configSet: (input) => applyProviderConfigUpdate(input, { emitEvent: false }),
     configTest: (override) => providerConfig.testConnection(globalThis.fetch, override),
     poolOverview: async (spaceId) => {
       syncPoolFromTickets(spaceId);
@@ -1525,6 +1582,25 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
       const node = ticketToPoolNode(tk);
       workerPool.syncNode(node);
       return node;
+    },
+    ticketStart: async (params) => {
+      const node = await dispatchPoolTicket(params);
+      const tk = superagent.getTicket(node.ticketId);
+      if (!tk) {
+        throw new ArgoRpcDomainError(ARGO_RPC_ERROR_CODES.NOT_FOUND, `Ticket not found: ${node.ticketId}`);
+      }
+      return projectNodeTicketDelivery(tk);
+    },
+    ticketGet: async ({ ticketId }) => {
+      const tk = superagent.getTicket(ticketId);
+      if (!tk) {
+        throw new ArgoRpcDomainError(ARGO_RPC_ERROR_CODES.NOT_FOUND, `Ticket not found: ${ticketId}`);
+      }
+      return projectNodeTicketDelivery(tk);
+    },
+    ticketApprove: async ({ ticketId }) => {
+      const approved = approveTicketChecked(ticketId);
+      return projectNodeTicketDelivery(approved);
     },
     sessionList: async (spaceId) =>
       superagent.listTickets(spaceId).map((t) => ({
@@ -2389,17 +2465,22 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
       const ticketApproveMatch = pathname.match(/^\/v1\/superagent\/tickets\/([^/]+)\/approve$/);
       if (req.method === 'POST' && ticketApproveMatch) {
         const ticketId = decodeURIComponent(ticketApproveMatch[1]);
-        const ticket = superagent.getTicket(ticketId);
-        if (!ticket) {
-          sendJson(res, 404, { error: 'Ticket not found' });
-          return;
+        try {
+          const approved = approveTicketChecked(ticketId);
+          sendJson(res, 200, approved);
+        } catch (err) {
+          if (err instanceof ArgoRpcDomainError) {
+            const status =
+              err.code === ARGO_RPC_ERROR_CODES.NOT_FOUND
+                ? 404
+                : err.code === ARGO_RPC_ERROR_CODES.SESSION_BUSY || err.code === ARGO_RPC_ERROR_CODES.INVALID_PARAMS
+                  ? 409
+                  : 400;
+            sendJson(res, status, { error: err.message, code: err.code });
+            return;
+          }
+          throw err;
         }
-        ticket.stage = 'ended';
-        ticket.outcome = 'completed';
-        ticket.activeRunId = undefined;
-        superagent.upsertTicket(ticket);
-        void drainTicketQueue();
-        sendJson(res, 200, ticket);
         return;
       }
 
@@ -2605,14 +2686,35 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
           return;
         }
         if (req.method === 'PUT') {
-          const body = await readJsonBody<{ content: string }>(req);
-          const saved = materializer.writeArtifact(rec.workspacePath, relPath, body.content ?? '');
-          const ticket = superagent.findTicketBySessionId(argoSessionId);
-          if (ticket) {
-            ticket.artifacts = materializer.listArtifacts(rec.workspacePath);
-            superagent.upsertTicket(ticket);
+          const body = await readJsonBody<{
+            content: string;
+            expectedEtag?: string;
+            sourceTruncated?: boolean;
+          }>(req);
+          try {
+            const saved = materializer.writeArtifactChecked(rec.workspacePath, relPath, body.content ?? '', {
+              expectedEtag: body.expectedEtag,
+              sourceTruncated: body.sourceTruncated,
+            });
+            const ticket = superagent.findTicketBySessionId(argoSessionId);
+            if (ticket) {
+              ticket.artifacts = materializer.listArtifacts(rec.workspacePath);
+              superagent.upsertTicket(ticket);
+            }
+            sendJson(res, 200, saved);
+          } catch (err) {
+            if (err instanceof ArgoRpcDomainError) {
+              const status =
+                err.code === ARGO_RPC_ERROR_CODES.ETAG_MISMATCH
+                  ? 409
+                  : err.code === ARGO_RPC_ERROR_CODES.TRUNCATED_WRITE_FORBIDDEN
+                    ? 422
+                    : 400;
+              sendJson(res, status, { error: err.message, code: err.code });
+              return;
+            }
+            throw err;
           }
-          sendJson(res, 200, saved);
           return;
         }
         const file = materializer.readArtifact(rec.workspacePath, relPath);

@@ -3,6 +3,7 @@ import {
   fetchPoolOverview,
   getDshBaseUrl,
   getProviderConfig,
+  isDesktopHost,
   probeDshHealth,
   saveProviderConfig,
   setDshBaseUrl,
@@ -88,28 +89,38 @@ export function RuntimeSettingsPane({ t, spaceId }: RuntimeSettingsPaneProps) {
     }
   }
 
+  const desktopMode = isDesktopHost()
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       <div className="form-group">
-        <span>{t('本地 DSH 运行时地址', 'Local DSH Runtime Endpoint')}</span>
-        <div style={{ display: 'flex', gap: 8 }}>
-          <input
-            value={endpoint}
-            onChange={(e) => setEndpoint(e.target.value)}
-            placeholder="http://127.0.0.1:4310"
-            style={{ flex: 1 }}
-          />
-          <button type="button" className="btn" onClick={handleReconnect}>
-            {t('重新连接', 'Reconnect')}
-          </button>
-        </div>
-        <small>
+        <span>
+          {desktopMode
+            ? t('内置本地 DSH 运行时（桌面托管）', 'Embedded Local DSH Runtime (Desktop Host)')
+            : t('本地 DSH 运行时地址', 'Local DSH Runtime Endpoint')}
+        </span>
+        {!desktopMode && (
+          <div style={{ display: 'flex', gap: 8 }}>
+            <input
+              value={endpoint}
+              onChange={(e) => setEndpoint(e.target.value)}
+              placeholder="http://127.0.0.1:4310"
+              style={{ flex: 1 }}
+            />
+            <button type="button" className="btn" onClick={handleReconnect}>
+              {t('重新连接', 'Reconnect')}
+            </button>
+          </div>
+        )}
+        <small data-testid="runtime-host-status">
           {health?.ok
             ? t(
                 `已连接 DSH ${health.dshVersion ?? ''} · 单宿主（1 Supervisor + ${pool ? `${pool.activeCount}/${pool.maxWorkers}` : 'N'} Worker 池）`,
                 `Connected DSH ${health.dshVersion ?? ''} · Single host (Supervisor + ${pool ? `${pool.activeCount}/${pool.maxWorkers}` : 'N'} Worker Pool)`,
               )
-            : t('未检测到本地 DSH 运行时（运行 cd runtime && npm start）', 'Local DSH runtime offline')}
+            : desktopMode
+              ? t('本地内置 DSH 运行时正在启动或重连中…', 'Embedded local DSH runtime starting or reconnecting…')
+              : t('未检测到本地 DSH 运行时（运行 cd runtime && npm start）', 'Local DSH runtime offline')}
         </small>
       </div>
 

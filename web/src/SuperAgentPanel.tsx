@@ -53,6 +53,7 @@ import {
   visibleArtifactContent,
 } from './artifactPreview'
 import type { ArtifactLoaderState } from './artifactPreview'
+import { buildIsolatedArtifactHtml } from './runtimeTransport'
 
 function stageLabel(t: (zh: string, en: string) => string, ticket: SuperAgentTicket): string {
   switch (ticket.stage) {
@@ -505,7 +506,7 @@ export function SuperAgentPanel() {
   }, [selected, openArtifact])
 
   const attachStream = useCallback(
-    (ticketId: string, runId: string) => {
+    (ticketId: string, runId: string, argoSessionId?: string) => {
       unsubRef.current?.()
       unsubRef.current = subscribeRunEvents(
         runId,
@@ -549,6 +550,7 @@ export function SuperAgentPanel() {
           })
         },
         () => void refresh(),
+        { argoSessionId },
       )
     },
     [refresh],
@@ -575,7 +577,7 @@ export function SuperAgentPanel() {
       if (selected && !creatingNewSideChat) {
         const res = await replySuperagentTicket(selected.id, actorId, text, docsPayload)
         await refresh()
-        attachStream(selected.id, res.run.runId)
+        attachStream(selected.id, res.run.runId, selected.argoSessionId)
       } else {
         const res = await createSuperagentTicket({
           spaceId,
@@ -590,7 +592,7 @@ export function SuperAgentPanel() {
           previewCtrlRef.current?.setSession(res.ticket.argoSessionId)
           setShowCanvas(false)
           await refresh()
-          if (res.run) attachStream(res.ticket.id, res.run.runId)
+          if (res.run) attachStream(res.ticket.id, res.run.runId, res.ticket.argoSessionId)
         } else {
           say(res.evalDecision.reason)
         }
@@ -973,7 +975,19 @@ export function SuperAgentPanel() {
                       </button>
                     )}
                     {selected.stage === 'awaiting_review' && (
-                      <button data-testid="chat-signoff" className="btn" style={{ borderRadius: 10 }} onClick={() => void approveSuperagentTicket(selected.id).then(refresh)}>
+                      <button
+                        data-testid="chat-signoff"
+                        className="btn"
+                        style={{ borderRadius: 10 }}
+                        onClick={() => {
+                          void approveSuperagentTicket(selected.id)
+                            .then(() => refresh())
+                            .catch((err) => {
+                              say(err instanceof Error ? err.message : String(err))
+                              return refresh()
+                            })
+                        }}
+                      >
                         ✓ {t('签收完成本次交付', 'Approve & Complete')}
                       </button>
                     )}
@@ -1820,12 +1834,26 @@ export function SuperAgentPanel() {
 
             {canvasMode === 'edit' && activeArt && !activeArt.path.startsWith('docs/') && (
               <button
+                data-testid="artifact-save-btn"
                 className="btn primary"
                 style={{ borderRadius: 999, padding: '4px 14px', fontSize: 12, whiteSpace: 'nowrap', flexShrink: 0 }}
                 onClick={async () => {
-                  await saveArtifactContent(selected.argoSessionId, activeArt.path, editingText)
-                  previewCtrlRef.current?.updateLoadedContent(selected.argoSessionId, activeArt.path, editingText)
-                  say(t('已保存', 'Saved'))
+                  try {
+                    const loaded = previewState.loaded
+                    const saved = await saveArtifactContent(selected.argoSessionId, activeArt.path, editingText, {
+                      expectedEtag: loaded?.etag,
+                      sourceTruncated: loaded?.truncated,
+                    })
+                    previewCtrlRef.current?.updateLoadedContent(
+                      selected.argoSessionId,
+                      activeArt.path,
+                      editingText,
+                      saved.etag,
+                    )
+                    say(t('已保存', 'Saved'))
+                  } catch (err) {
+                    say(err instanceof Error ? err.message : String(err))
+                  }
                 }}
               >
                 Save
@@ -1858,7 +1886,14 @@ export function SuperAgentPanel() {
               />
             ) : artifactContent ? (
               isHtml ? (
-                <iframe title={activeArt?.name || 'preview'} srcDoc={artifactContent} style={{ width: '100%', height: '100%', border: 'none' }} sandbox="allow-scripts" />
+                <iframe
+                  data-testid="artifact-html-preview"
+                  title={activeArt?.name || 'preview'}
+                  srcDoc={buildIsolatedArtifactHtml(artifactContent)}
+                  style={{ width: '100%', height: '100%', border: 'none' }}
+                  sandbox="allow-scripts"
+                  referrerPolicy="no-referrer"
+                />
               ) : isCsv ? (
                 <div style={{ padding: '24px 36px' }}><CsvTable csv={artifactContent} /></div>
               ) : (
