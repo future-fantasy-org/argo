@@ -1,0 +1,13 @@
+services:
+  node:
+    build: .
+    init: true
+    restart: unless-stopped
+    environment:
+      ARGO_RUNTIME_TOKEN: ${ARGO_RUNTIME_TOKEN:?Set a random bearer token first}
+    ports:
+      - "127.0.0.1:4310:4310"
+    volumes:
+      - argo-data:/data
+volumes:
+  argo-data:

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ListenPolicyError, resolveListenPolicy } from './host-node/listenPolicy.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -22,6 +23,19 @@ const provider = process.env.ARGO_DSH_PROVIDER || '';
 const model = process.env.ARGO_DSH_MODEL || process.env.ARGO_LLM_MODEL || '';
 const llmBaseUrl = process.env.ARGO_LLM_BASE_URL || process.env.DEEPSEEK_BASE_URL || process.env.OPENAI_BASE_URL || '';
 const llmProtocol = process.env.ARGO_LLM_PROTOCOL || '';
+const tlsCert = process.env.ARGO_RUNTIME_TLS_CERT || '';
+const tlsKey = process.env.ARGO_RUNTIME_TLS_KEY || '';
+
+// Fail before the kernel boots: a network-reachable gateway without a strong token must never listen.
+try {
+  resolveListenPolicy(host, token);
+} catch (err) {
+  if (err instanceof ListenPolicyError) {
+    process.stderr.write(`argo-host-node: ${err.message}\n`);
+    process.exit(2);
+  }
+  throw err;
+}
 
 fs.mkdirSync(dataDir, { recursive: true });
 const pluginPatchPath = path.join(dataDir, 'argo-plugin.patch.yml');
@@ -32,14 +46,22 @@ const pluginPatchYaml = [
   '      config:',
   `        host: ${JSON.stringify(host)}`,
   `        port: ${Number.isFinite(port) ? port : 4310}`,
-  `        token: ${JSON.stringify(token)}`,
   `        dataDir: ${JSON.stringify(dataDir)}`,
   `        provider: ${JSON.stringify(provider)}`,
   `        model: ${JSON.stringify(model)}`,
   `        runtimeMode: ${JSON.stringify(mode)}`,
+  ...(tlsCert && tlsKey
+    ? [`        tlsCert: ${JSON.stringify(tlsCert)}`, `        tlsKey: ${JSON.stringify(tlsKey)}`]
+    : []),
   '',
 ].join('\n');
-fs.writeFileSync(pluginPatchPath, pluginPatchYaml, 'utf8');
+// The host receives its bearer token through the environment only.
+fs.writeFileSync(pluginPatchPath, pluginPatchYaml, { encoding: 'utf8', mode: 0o600 });
+try {
+  fs.chmodSync(pluginPatchPath, 0o600);
+} catch {
+  // Windows ACLs handle user-local directory isolation
+}
 
 const desktop = process.env.ARGO_DESKTOP_SECRETS === 'ipc';
 const child = spawn(

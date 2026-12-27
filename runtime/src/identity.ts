@@ -1,6 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
+import { openArgoDatabase, type ArgoDatabase } from './store/sqliteDatabase.js';
+
+/** Scalar profile fields; the collections live in their own tables. */
+const PROFILE_KV_KEY = 'argo.identity.profile';
+
+/** Row shapes kept in the `memories` table. */
+type MemoryKind = 'soul' | 'memory' | 'feed_instructions';
 
 export interface ScopeQuery {
   orgId?: string;
@@ -208,15 +215,19 @@ const DEFAULT_MEMORY = '';
 // Recognize only the byte-for-byte original seed. Never overwrite an edited MEMORY.md.
 const legacyMemoryDigest = '1da3f4ed5d0c0a02bf9734179c87a3d869bd40b0c259851fae5f290433a60581';
 
+/**
+ * Agent identity, goals, proposals, memories, schedules, approvals, activities and inbox.
+ * Collections are mirrored in memory and written through to the single SQLite database on `save()`.
+ * `SOUL.md` / `MEMORY.md` stay files: they are user-editable documents, not JSON state.
+ */
 export class AgentIdentityStore {
-  private readonly profileFile: string;
+  private readonly db: ArgoDatabase;
   private readonly soulFile: string;
   private readonly memoryFile: string;
   private state: AgentProfileState;
 
   constructor(dataDir: string) {
-    fs.mkdirSync(dataDir, { recursive: true });
-    this.profileFile = path.join(dataDir, 'agent-profile.json');
+    this.db = openArgoDatabase(dataDir);
     this.soulFile = path.join(dataDir, 'SOUL.md');
     this.memoryFile = path.join(dataDir, 'MEMORY.md');
 
@@ -255,6 +266,7 @@ export class AgentIdentityStore {
       'apr-init-1': '写入产物 · output/',
       'apr-init-2': '读取资料 · 授权资料快照',
     };
+    const approvalsBefore = this.state.approvals.length;
     this.state.approvals = this.state.approvals.filter(
       (a) =>
         !(
@@ -269,6 +281,7 @@ export class AgentIdentityStore {
       '6729a7d101cda557d550b2f0a1e0d874fcb060279255022099f06bf355a629a1',
       'aec2fd954afd9f38f06de6237f53871a3012bbecfa42400a439142635b0a56e3',
     ]);
+    const tasksBefore = this.state.scheduledTasks.length;
     this.state.scheduledTasks = this.state.scheduledTasks.filter((t) => {
       const fp = sha256(`${t.id}\0${t.title}\0${t.scheduleLabel}\0${t.cadence}`);
       return !(
@@ -282,6 +295,7 @@ export class AgentIdentityStore {
       '70434d7632e6c186247428a01e779f8a080ec5349f681f9b4e5ebcf71b4fbdd3',
       'c63298eb882fc5cdabd0d967d1a6fbcb5c1b9dc9fabb4031397f64fdab004f2d',
     ]);
+    const goalsBefore = (this.state.goals ?? []).length;
     this.state.goals = (this.state.goals ?? []).filter((g) => {
       const fp = sha256(`${g.id}\0${g.title}\0${g.description}`);
       return !(
@@ -294,62 +308,150 @@ export class AgentIdentityStore {
         !g.discussions?.length
       );
     });
-  }
 
-  private load(): void {
-    if (!fs.existsSync(this.profileFile)) return;
-    try {
-      const parsed = JSON.parse(fs.readFileSync(this.profileFile, 'utf8')) as Partial<AgentProfileState>;
-      this.state = { ...this.state, ...parsed };
-      if (!this.state.scopedFeedInstructions) this.state.scopedFeedInstructions = {};
-      if (!this.state.scopedSouls) this.state.scopedSouls = {};
-      if (!this.state.personalMemories) this.state.personalMemories = {};
-
-      // Compatible migration: legacy unscoped records are explicitly preserved as 'legacy_unscoped'
-      // and NEVER auto-assigned to any organization, space, or user.
-      if (Array.isArray(this.state.goals)) {
-        for (const g of this.state.goals) {
-          if (!g.isolationScope) {
-            g.isolationScope = g.orgId && g.spaceId ? 'scoped' : 'legacy_unscoped';
-          }
-        }
-      }
-      if (Array.isArray(this.state.feedItems)) {
-        for (const f of this.state.feedItems) {
-          if (!f.isolationScope) {
-            f.isolationScope = f.orgId && f.spaceId ? 'scoped' : 'legacy_unscoped';
-          }
-          // Sync suggestedPrompt <-> actionPrompt for Web/macOS/test compatibility
-          const promptVal = f.suggestedPrompt || f.actionPrompt;
-          if (promptVal) {
-            f.suggestedPrompt = promptVal;
-            f.actionPrompt = promptVal;
-          }
-        }
-      }
-      if (Array.isArray(this.state.activities)) {
-        for (const a of this.state.activities) {
-          if (!a.isolationScope) {
-            a.isolationScope = a.orgId && a.spaceId ? 'scoped' : 'legacy_unscoped';
-          }
-        }
-      }
-      if (Array.isArray(this.state.approvals)) {
-        for (const ap of this.state.approvals) {
-          if (!ap.isolationScope) {
-            ap.isolationScope = ap.orgId && ap.spaceId ? 'scoped' : 'legacy_unscoped';
-          }
-        }
-      }
-    } catch {
-      // keep defaults
+    // Persist a strip right away so the tables show what the profile shows (idempotent on restart).
+    if (
+      approvalsBefore !== this.state.approvals.length ||
+      tasksBefore !== this.state.scheduledTasks.length ||
+      goalsBefore !== (this.state.goals ?? []).length
+    ) {
+      this.save();
     }
   }
 
+  private readAll<T>(table: string): T[] {
+    const rows = this.db.stmt(`SELECT document FROM ${table} ORDER BY rowid`).all() as Array<{
+      document: string;
+    }>;
+    const items: T[] = [];
+    for (const row of rows) {
+      try {
+        items.push(JSON.parse(row.document) as T);
+      } catch {
+        // skip an unreadable row
+      }
+    }
+    return items;
+  }
+
+  private load(): void {
+    const profileRow = this.db.stmt('SELECT value FROM kv WHERE key = ?').get(PROFILE_KV_KEY) as
+      | { value: string }
+      | undefined;
+    if (profileRow) {
+      try {
+        const parsed = JSON.parse(profileRow.value) as Partial<AgentProfileState>;
+        this.state = { ...this.state, ...parsed };
+      } catch {
+        // keep defaults
+      }
+    }
+    if (!this.state.scopedFeedInstructions) this.state.scopedFeedInstructions = {};
+    if (!this.state.scopedSouls) this.state.scopedSouls = {};
+    if (!this.state.personalMemories) this.state.personalMemories = {};
+
+    const memoryRows = this.db
+      .stmt('SELECT kind, scope_key, content, updated_at, updated_by FROM memories ORDER BY rowid')
+      .all() as Array<{ kind: MemoryKind; scope_key: string; content: string; updated_at: string; updated_by: string | null }>;
+    for (const row of memoryRows) {
+      if (row.kind === 'feed_instructions') {
+        this.state.scopedFeedInstructions[row.scope_key] = row.content;
+        continue;
+      }
+      const entry: ScopedTextEntry = { content: row.content, updatedAt: row.updated_at };
+      if (row.updated_by) entry.updatedBy = row.updated_by;
+      if (row.kind === 'soul') this.state.scopedSouls[row.scope_key] = entry;
+      else this.state.personalMemories[row.scope_key] = entry;
+    }
+
+    this.state.activities = this.readAll<AgentActivityItem>('activities');
+    this.state.approvals = this.readAll<AgentApprovalItem>('approvals');
+    this.state.scheduledTasks = this.readAll<AgentScheduledTask>('schedules');
+    this.state.inboxMessages = this.readAll<AgentInboxMessage>('inbox_messages');
+    this.state.goals = this.readAll<AgentGoalItem>('goals');
+    this.state.feedItems = this.readAll<AgentFeedItem>('proposals');
+
+    // Compatible migration: legacy unscoped records are explicitly preserved as 'legacy_unscoped'
+    // and NEVER auto-assigned to any organization, space, or user.
+    for (const g of this.state.goals) {
+      if (!g.isolationScope) {
+        g.isolationScope = g.orgId && g.spaceId ? 'scoped' : 'legacy_unscoped';
+      }
+    }
+    for (const f of this.state.feedItems) {
+      if (!f.isolationScope) {
+        f.isolationScope = f.orgId && f.spaceId ? 'scoped' : 'legacy_unscoped';
+      }
+      // Sync suggestedPrompt <-> actionPrompt for Web/macOS/test compatibility
+      const promptVal = f.suggestedPrompt || f.actionPrompt;
+      if (promptVal) {
+        f.suggestedPrompt = promptVal;
+        f.actionPrompt = promptVal;
+      }
+    }
+    for (const a of this.state.activities) {
+      if (!a.isolationScope) {
+        a.isolationScope = a.orgId && a.spaceId ? 'scoped' : 'legacy_unscoped';
+      }
+    }
+    for (const ap of this.state.approvals) {
+      if (!ap.isolationScope) {
+        ap.isolationScope = ap.orgId && ap.spaceId ? 'scoped' : 'legacy_unscoped';
+      }
+    }
+  }
+
+  /** Writes the whole profile snapshot in one transaction; readers never see a half-updated state. */
   private save(): void {
-    const tmp = `${this.profileFile}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(this.state, null, 2), 'utf8');
-    fs.renameSync(tmp, this.profileFile);
+    const { name, email, inboxEnabled, feedInstructions, soulUpdatedAt, memoryUpdatedAt } = this.state;
+    const { scopedSouls, personalMemories, scopedFeedInstructions } = this.state;
+    const scalars = { name, email, inboxEnabled, feedInstructions, soulUpdatedAt, memoryUpdatedAt };
+    this.db.transaction(() => {
+      this.db
+        .stmt(
+          'INSERT INTO kv (key, value, updated_at) VALUES (?, ?, ?) ' +
+            'ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at'
+        )
+        .run(PROFILE_KV_KEY, JSON.stringify(scalars), new Date().toISOString());
+
+      const replace = (
+        table: string,
+        items: unknown[],
+        columns: string[],
+        stamp: (item: unknown) => string
+      ) => {
+        this.db.stmt(`DELETE FROM ${table}`).run();
+        const insert = this.db.stmt(`INSERT INTO ${table} (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`);
+        for (const item of items) {
+          const id = (item as { id?: string }).id;
+          if (!id) continue;
+          const document = JSON.stringify(item);
+          if (columns.length === 2) insert.run(id, document);
+          else insert.run(id, stamp(item), document);
+        }
+      };
+      replace('goals', this.state.goals ?? [], ['id', 'updated_at', 'document'], (g) => (g as AgentGoalItem).updatedAt ?? '');
+      replace('proposals', this.state.feedItems ?? [], ['id', 'created_at', 'document'], (f) => (f as AgentFeedItem).createdAt ?? '');
+      replace('activities', this.state.activities, ['id', 'timestamp', 'document'], (a) => (a as AgentActivityItem).timestamp ?? '');
+      replace('approvals', this.state.approvals, ['id', 'timestamp', 'document'], (a) => (a as AgentApprovalItem).timestamp ?? '');
+      replace('schedules', this.state.scheduledTasks, ['id', 'document'], () => '');
+      replace('inbox_messages', this.state.inboxMessages, ['id', 'received_at', 'document'], (m) => (m as AgentInboxMessage).receivedAt ?? '');
+
+      this.db.stmt('DELETE FROM memories').run();
+      const insertMemory = this.db.stmt(
+        'INSERT INTO memories (kind, scope_key, content, updated_at, updated_by) VALUES (?, ?, ?, ?, ?)'
+      );
+      const now = new Date().toISOString();
+      for (const [key, text] of Object.entries(scopedFeedInstructions ?? {})) {
+        insertMemory.run('feed_instructions', key, text, now, null);
+      }
+      for (const [key, entry] of Object.entries(scopedSouls ?? {})) {
+        insertMemory.run('soul', key, entry.content, entry.updatedAt, entry.updatedBy ?? null);
+      }
+      for (const [key, entry] of Object.entries(personalMemories ?? {})) {
+        insertMemory.run('memory', key, entry.content, entry.updatedAt, null);
+      }
+    });
   }
 
   getSoul(query?: ScopeQuery): { content: string; updatedAt: string; scope: IsolationScope } {

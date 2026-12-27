@@ -16,6 +16,10 @@ import {
   isRpcRequest,
   makeRpcError,
   makeRpcSuccess,
+  type SessionReconcileResult,
+  type ArgoNodeListResult,
+  type ArgoNodeProbeResult,
+  type ArgoNodeUpsertParams,
   type ArgoProviderConfigInput,
   type ArgoProviderConfigView,
   type ArgoProviderTestResult,
@@ -23,6 +27,7 @@ import {
   type ArgoRpcResponse,
   type ArgoStreamEvent,
   type ArgoStreamEventType,
+  type ArgoTargetNode,
   type McpServerDescriptor,
   type MobileDeliveryView,
   type PluginDescriptor,
@@ -48,6 +53,13 @@ export interface ArgoKernelHandlers {
   configSet(input: ArgoProviderConfigInput): Promise<ArgoProviderConfigView>;
   configTest(override?: Partial<ArgoProviderConfigInput>): Promise<ArgoProviderTestResult>;
 
+  /** Node routing layer: list/select the routing target and manage remote gateways. */
+  nodesList?(): Promise<ArgoNodeListResult>;
+  nodesSelect?(target: ArgoTargetNode): Promise<ArgoNodeListResult>;
+  nodesUpsert?(params: ArgoNodeUpsertParams): Promise<ArgoNodeListResult>;
+  nodesRemove?(id: string): Promise<ArgoNodeListResult>;
+  nodesProbe?(id: string): Promise<ArgoNodeProbeResult>;
+
   poolOverview(spaceId?: string): Promise<PoolSnapshot>;
   poolList(spaceId?: string): Promise<PoolWorkerNode[]>;
   poolDispatch(params: PoolDispatchParams): Promise<PoolWorkerNode>;
@@ -61,7 +73,7 @@ export interface ArgoKernelHandlers {
   ticketApprove?(params: TicketParams): Promise<MobileDeliveryView>;
 
   sessionList?(spaceId?: string): Promise<unknown[]>;
-  sessionReconcile?(argoSessionId: string): Promise<Record<string, unknown>>;
+  sessionReconcile?(argoSessionId: string): Promise<SessionReconcileResult>;
   sessionClose?(argoSessionId: string): Promise<Record<string, unknown>>;
 
   runStart?(params: Record<string, unknown>): Promise<Record<string, unknown>>;
@@ -90,16 +102,61 @@ export interface ArgoKernelHandlers {
 
 export type ArgoEventListener = (event: ArgoStreamEvent) => void;
 
-export class ArgoProtocolRouter {
-  private readonly handlers: ArgoKernelHandlers;
-  private readonly maxBufferSize: number;
-  private readonly eventLog: ArgoStreamEvent[] = [];
-  private readonly listeners = new Set<ArgoEventListener>();
+/**
+ * Durable home of the monotonic `seq` event stream. The router only ever appends and asks for
+ * `seq > fromSeq`; whether that is a process-local ring buffer or a database is the host's choice.
+ */
+export interface ArgoKernelEventLog {
+  readonly latestSeq: number;
+  append(event: ArgoStreamEvent): void;
+  since(fromSeq: number): ArgoStreamEvent[];
+}
+
+/** Process-local bounded log: the default, and the only log `host-embedded` needs. */
+export class MemoryEventLog implements ArgoKernelEventLog {
+  private readonly events: ArgoStreamEvent[] = [];
+  private readonly capacity: number;
   private seq = 0;
 
-  constructor(handlers: ArgoKernelHandlers, options: { maxBufferSize?: number } = {}) {
+  constructor(capacity = 1000) {
+    this.capacity = Math.max(50, capacity);
+  }
+
+  get latestSeq(): number {
+    return this.seq;
+  }
+
+  append(event: ArgoStreamEvent): void {
+    this.seq = Math.max(this.seq, event.seq);
+    this.events.push(event);
+    if (this.events.length > this.capacity) {
+      this.events.splice(0, this.events.length - this.capacity);
+    }
+  }
+
+  since(fromSeq: number): ArgoStreamEvent[] {
+    return fromSeq <= 0 ? [...this.events] : this.events.filter((e) => e.seq > fromSeq);
+  }
+}
+
+export interface ArgoProtocolRouterOptions {
+  /** Retained events when the default in-memory log is used. */
+  maxBufferSize?: number;
+  /** Durable log (e.g. SQLite). `seq` continues from its `latestSeq`, never restarting at 1. */
+  eventLog?: ArgoKernelEventLog;
+}
+
+export class ArgoProtocolRouter {
+  private readonly handlers: ArgoKernelHandlers;
+  private readonly eventLog: ArgoKernelEventLog;
+  private readonly listeners = new Set<ArgoEventListener>();
+  private seq: number;
+
+  constructor(handlers: ArgoKernelHandlers, options: ArgoProtocolRouterOptions = {}) {
     this.handlers = handlers;
-    this.maxBufferSize = Math.max(50, options.maxBufferSize ?? 1000);
+    this.eventLog = options.eventLog ?? new MemoryEventLog(options.maxBufferSize);
+    // Resume after the last persisted event so a replaying client never sees a `seq` twice.
+    this.seq = this.eventLog.latestSeq;
   }
 
   get latestSeq(): number {
@@ -118,10 +175,7 @@ export class ArgoProtocolRouter {
       ...meta,
       payload,
     };
-    this.eventLog.push(event);
-    if (this.eventLog.length > this.maxBufferSize) {
-      this.eventLog.splice(0, this.eventLog.length - this.maxBufferSize);
-    }
+    this.eventLog.append(event);
     for (const listener of this.listeners) {
       try {
         listener(event);
@@ -133,8 +187,7 @@ export class ArgoProtocolRouter {
   }
 
   eventsSince(fromSeq = 0): ArgoStreamEvent[] {
-    if (fromSeq <= 0) return [...this.eventLog];
-    return this.eventLog.filter((e) => e.seq > fromSeq);
+    return this.eventLog.since(fromSeq);
   }
 
   subscribe(listener: ArgoEventListener, fromSeq?: number): () => void {
@@ -224,6 +277,48 @@ export class ArgoProtocolRouter {
             ? (params as Partial<ArgoProviderConfigInput>)
             : undefined
         );
+
+      case 'runtime.nodes.list':
+        if (!this.handlers.nodesList) break;
+        return this.handlers.nodesList();
+      case 'runtime.nodes.select': {
+        if (!this.handlers.nodesSelect) break;
+        const target = parseTargetNode(params.target, 'runtime.nodes.select requires target');
+        return this.handlers.nodesSelect(target);
+      }
+      case 'runtime.nodes.upsert': {
+        if (!this.handlers.nodesUpsert) break;
+        if (typeof params.id !== 'string' || typeof params.url !== 'string') {
+          throw new ArgoRpcDomainError(
+            ARGO_RPC_ERROR_CODES.INVALID_PARAMS,
+            'runtime.nodes.upsert requires id and url'
+          );
+        }
+        return this.handlers.nodesUpsert({
+          id: params.id,
+          url: params.url,
+          label: typeof params.label === 'string' ? params.label : undefined,
+          token: typeof params.token === 'string' ? params.token : undefined,
+        });
+      }
+      case 'runtime.nodes.remove':
+        if (!this.handlers.nodesRemove) break;
+        if (typeof params.id !== 'string' || !params.id.trim()) {
+          throw new ArgoRpcDomainError(
+            ARGO_RPC_ERROR_CODES.INVALID_PARAMS,
+            'runtime.nodes.remove requires id'
+          );
+        }
+        return this.handlers.nodesRemove(params.id);
+      case 'runtime.nodes.probe':
+        if (!this.handlers.nodesProbe) break;
+        if (typeof params.id !== 'string' || !params.id.trim()) {
+          throw new ArgoRpcDomainError(
+            ARGO_RPC_ERROR_CODES.INVALID_PARAMS,
+            'runtime.nodes.probe requires id'
+          );
+        }
+        return this.handlers.nodesProbe(params.id);
 
       case 'pool.overview':
         return this.handlers.poolOverview(
@@ -471,6 +566,8 @@ export class ArgoProtocolRouter {
 }
 
 function parseDispatchParams(params: Record<string, unknown>): PoolDispatchParams {
+  const idempotencyKey =
+    typeof params.idempotencyKey === 'string' ? params.idempotencyKey.trim() : '';
   return {
     spaceId: typeof params.spaceId === 'string' ? params.spaceId : 'default',
     actorId: typeof params.actorId === 'string' ? params.actorId : 'user',
@@ -483,7 +580,21 @@ function parseDispatchParams(params: Record<string, unknown>): PoolDispatchParam
       ? (params.docs as PoolDispatchParams['docs'])
       : undefined,
     language: params.language === 'en' ? 'en' : 'zh',
+    targetNode:
+      params.targetNode === undefined
+        ? undefined
+        : parseTargetNode(params.targetNode, 'pool.dispatch has an invalid targetNode'),
+    idempotencyKey: idempotencyKey || undefined,
   };
+}
+
+/** Accepts `local` or `remote:<name>`; the name is lowercase letters, digits and dashes. */
+export function parseTargetNode(value: unknown, message: string): ArgoTargetNode {
+  if (value === 'local') return 'local';
+  if (typeof value === 'string' && /^remote:[a-z0-9][a-z0-9-]{0,31}$/.test(value)) {
+    return value as ArgoTargetNode;
+  }
+  throw new ArgoRpcDomainError(ARGO_RPC_ERROR_CODES.INVALID_PARAMS, message);
 }
 
 function parseTicketParams(params: Record<string, unknown>, method: string): TicketParams {
