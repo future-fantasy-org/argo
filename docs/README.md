@@ -22,6 +22,7 @@ docs/
 │   └── voyage-and-context.md                  # 航海图（航程 / 船舱）与企业上下文
 └── verification/                              # 多端对齐与验收
     ├── README.md                              # 验收文档索引
+    ├── ui-parity.md                           # 桌面与移动端基准、字体、交互及 UI01–UI07 回归用例
     ├── platform-matrix.md                     # 五端能力对照矩阵与实现差距
     └── acceptance-scenarios.md                # Super Agent 核心场景与 16 条关键边界验收清单
 ```
@@ -37,7 +38,7 @@ docs/
 | **快速了解项目现在做到哪一步** | [当前项目现状](STATUS.md) → [五端能力对照矩阵](verification/platform-matrix.md) |
 | **理解产品定位与交互闭环** | [产品定位与范围](product/positioning-and-scope.md) → [工作台与交付](product/workbench-and-delivery.md) → [航海图与企业上下文](product/voyage-and-context.md) |
 | **参与运行时 / 协议 / 架构开发** | [五端统一运行时架构](architecture/five-platform-architecture.md) → [DSH 运行机制与边界](architecture/dsh-runtime-and-boundaries.md) → [`runtime/README.md`](../runtime/README.md) |
-| **参与五端原生 UI 开发或对齐** | [五端能力对照矩阵](verification/platform-matrix.md) → [五端统一运行时架构（组件映射与双基准端）](architecture/five-platform-architecture.md#6-五端独立原生-ui-一致性工程机制) → 各端 README |
+| **参与五端原生 UI 开发或对齐** | [五端 UI 与交互一致性指南](verification/ui-parity.md) → [五端能力对照矩阵](verification/platform-matrix.md) → [五端统一运行时架构（组件映射与双基准端）](architecture/five-platform-architecture.md#6-五端独立原生-ui-一致性工程机制) → 各端 README |
 | **执行功能与端到端验收** | [Super Agent 场景验收](verification/acceptance-scenarios.md) → [五端 UI 验收手册](../acceptance/README.md) → [五端实测记录](../acceptance/issue-9-results.md) |
 
 ---
@@ -71,6 +72,7 @@ docs/
 | 文档 | 说明 | 适用对象 |
 | --- | --- | --- |
 | [`platform-matrix.md`](verification/platform-matrix.md) | 五端跨端交互规则、当前代码真实落地状态、已知边界与各端源码核对入口 | 客户端研发 / QA |
+| [`ui-parity.md`](verification/ui-parity.md) | 新增功能时按 macOS、iOS 基准核对布局、字体、交互与回归路径 | 设计 / 客户端研发 / QA |
 | [`acceptance-scenarios.md`](verification/acceptance-scenarios.md) | 主交付冒烟流程 + `SA01`–`SA16` 关键边界验收清单与记录口径 | QA / 研发自测 |
 
 ---

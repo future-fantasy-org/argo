@@ -51,6 +51,8 @@ Full design documentation: [`docs/architecture/five-platform-architecture.md`](.
 
 > Note: See [`docs/STATUS.md`](./docs/STATUS.md) and [`docs/verification/platform-matrix.md`](./docs/verification/platform-matrix.md) for the exact per-platform status.
 
+Before changing the interface, check the [five-client UI and interaction guide](./docs/verification/ui-parity.md) for reference screens, typography and regression cases.
+
 ### Quick Start & Verification
 
 #### Runtime (`Node.js 24+`)
@@ -153,6 +155,8 @@ Licensed under the [Apache License, Version 2.0](./LICENSE). See [`NOTICE`](./NO
 | [`docs/`](./docs/README.md) | 文档中心（TOC）、当前项目现状、架构设计、产品规格与多端验收矩阵 | 核心文档真源 |
 
 > 说明：各端真实实现进度、端内独立运行时与网关模式的差异见 [`docs/STATUS.md`](./docs/STATUS.md) 与 [`docs/verification/platform-matrix.md`](./docs/verification/platform-matrix.md)。
+
+新增功能前先看[五端 UI 与交互一致性指南](./docs/verification/ui-parity.md)，按基准界面核对字号、布局、状态与回归用例。
 
 ### 快速启动与验证
 
