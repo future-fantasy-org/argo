@@ -45,7 +45,7 @@
 | iOS | `swift run ArgoIOSCoreTests` | 6/6 |
 | Android | `./gradlew :app:testDebugUnitTest` | 25/25 |
 | 演示数据 | `node acceptance/verify-no-demo-data.mjs` | 177 个文件通过（含 `web/dist`） |
-| Windows | 本机无 .NET SDK | 由 CI `windows-core` 与 UI Acceptance 的 Windows 作业验证 |
+| Windows `Argo.Core.Tests` | `dotnet test`（.NET 8.0.428 SDK，与 CI 同版本） | 17/17 |
 
 ## GitHub 工作流
 
