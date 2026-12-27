@@ -28,12 +28,29 @@ export const ALLOWED_RPC_NAMESPACES = new Set([
   'runtime',
   'config',
   'pool',
+  'ticket',
   'session',
   'workspace',
   'identity',
   'plugin',
   'mcp',
 ]);
+
+const ALLOWED_COMPAT_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
+const ALLOWED_COMPAT_PATH_PATTERNS: readonly RegExp[] = [
+  /^\/v1\/superagent\/overview$/,
+  /^\/v1\/superagent\/policy$/,
+  /^\/v1\/superagent\/tickets$/,
+  /^\/v1\/superagent\/tickets\/[^/?#]+$/,
+  /^\/v1\/superagent\/tickets\/[^/?#]+\/(?:reply|approve|stop)$/,
+  /^\/v1\/agent\/profile$/,
+  /^\/v1\/agent\/(?:soul|memory|feed-instructions)$/,
+  /^\/v1\/agent\/goals$/,
+  /^\/v1\/agent\/goals\/[^/?#]+$/,
+  /^\/v1\/agent\/goals\/[^/?#]+\/discussions$/,
+  /^\/v1\/agent\/feed\/generate$/,
+  /^\/v1\/agent\/feed\/[^/?#]+\/(?:like|feedback|adopt)$/,
+];
 
 const RPC_METHOD_PATTERN = /^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$/;
 const FORBIDDEN_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
@@ -89,7 +106,7 @@ export function buildContentSecurityPolicy(options: SecurityOriginOptions = {}):
     `img-src ${mediaSources}`,
     `font-src ${mediaSources}`,
     `connect-src ${connectSources}`,
-    `frame-src 'none'`,
+    `frame-src 'self'`,
     `object-src 'none'`,
     `base-uri 'none'`,
     `form-action 'none'`,
@@ -201,6 +218,57 @@ export function validateSubscriptionId(raw: unknown): string {
     throw new DesktopBridgeError('INVALID_PARAMS', 'Invalid subscriptionId');
   }
   return raw;
+}
+
+export function validateCompatRequest(
+  rawMethod: unknown,
+  rawPath: unknown,
+  rawBody: unknown
+): { method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; path: string; body?: Record<string, unknown> } {
+  if (typeof rawMethod !== 'string' || !ALLOWED_COMPAT_METHODS.has(rawMethod)) {
+    throw new DesktopBridgeError('METHOD_FORBIDDEN', 'Disallowed compatibility HTTP method');
+  }
+  if (typeof rawPath !== 'string' || !rawPath.startsWith('/v1/') || rawPath.length > 512) {
+    throw new DesktopBridgeError('METHOD_FORBIDDEN', 'Disallowed compatibility path');
+  }
+  if (rawPath.includes('\0') || rawPath.includes('\\') || rawPath.includes('..')) {
+    throw new DesktopBridgeError('METHOD_FORBIDDEN', 'Invalid compatibility path');
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(rawPath, 'http://127.0.0.1');
+  } catch {
+    throw new DesktopBridgeError('INVALID_PARAMS', 'Malformed compatibility path');
+  }
+
+  if (parsed.origin !== 'http://127.0.0.1' || parsed.searchParams.has('token')) {
+    throw new DesktopBridgeError('METHOD_FORBIDDEN', 'Forbidden query or origin in compatibility path');
+  }
+
+  const pathname = parsed.pathname;
+  if (!ALLOWED_COMPAT_PATH_PATTERNS.some((pattern) => pattern.test(pathname))) {
+    throw new DesktopBridgeError('METHOD_FORBIDDEN', `Compatibility route "${pathname}" is not allowlisted`);
+  }
+
+  if (rawBody === undefined || rawBody === null) {
+    return {
+      method: rawMethod as 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
+      path: `${pathname}${parsed.search}`,
+    };
+  }
+  if (typeof rawBody !== 'object' || Array.isArray(rawBody)) {
+    throw new DesktopBridgeError('INVALID_PARAMS', 'Compatibility request body must be a plain object');
+  }
+  if (hasForbiddenKey(rawBody)) {
+    throw new DesktopBridgeError('INVALID_PARAMS', 'Compatibility request body contains forbidden keys');
+  }
+
+  return {
+    method: rawMethod as 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
+    path: `${pathname}${parsed.search}`,
+    body: rawBody as Record<string, unknown>,
+  };
 }
 
 /**

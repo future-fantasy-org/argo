@@ -9,6 +9,7 @@ import {
 import type { RuntimeSupervisor } from './runtimeSupervisor.js';
 import {
   authorizeIpcSender,
+  validateCompatRequest,
   validateRpcMethodAndParams,
   validateSubscribeOptions,
   validateSubscriptionId,
@@ -95,6 +96,15 @@ export function registerDesktopIpcBridge(options: DesktopIpcBridgeOptions): Desk
   });
 
   ipcMain.handle(
+    IPC_CHANNELS.RUNTIME_COMPAT,
+    async (event, rawMethod: unknown, rawPath: unknown, rawBody: unknown) => {
+      authorizeIpcSender(event, trustedWebContentsIds, securityOptions);
+      const { method, path, body } = validateCompatRequest(rawMethod, rawPath, rawBody);
+      return await supervisor.compatRequest(method, path, body);
+    }
+  );
+
+  ipcMain.handle(
     IPC_CHANNELS.RUNTIME_EVENTS_SUBSCRIBE,
     async (event, rawOptions: unknown): Promise<SubscribeEventsResult> => {
       authorizeIpcSender(event, trustedWebContentsIds, securityOptions);
@@ -164,6 +174,7 @@ export function registerDesktopIpcBridge(options: DesktopIpcBridgeOptions): Desk
       IPC_CHANNELS.RUNTIME_STATUS,
       IPC_CHANNELS.RUNTIME_HEALTH,
       IPC_CHANNELS.RUNTIME_RPC,
+      IPC_CHANNELS.RUNTIME_COMPAT,
       IPC_CHANNELS.RUNTIME_EVENTS_SUBSCRIBE,
       IPC_CHANNELS.RUNTIME_EVENTS_UNSUBSCRIBE,
     ]) {

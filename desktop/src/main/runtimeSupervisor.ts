@@ -269,6 +269,23 @@ export class RuntimeSupervisor {
     return sanitizeForRenderer(parsed.result as R, secrets);
   }
 
+  async compatRequest<R = unknown>(
+    method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
+    pathname: string,
+    body?: Record<string, unknown>
+  ): Promise<R> {
+    await this.ensureStarted();
+    const init: RequestInit = { method };
+    if (body !== undefined && method !== 'GET') {
+      init.headers = { 'Content-Type': 'application/json' };
+      init.body = JSON.stringify(body);
+    }
+    const response = await this.authorizedFetch(pathname, init);
+    const payload = (await response.json()) as R;
+    const secrets = this.runtimeToken ? [this.runtimeToken] : [];
+    return sanitizeForRenderer(payload, secrets);
+  }
+
   async subscribeEvents(
     fromSeq: number,
     callback: (event: ArgoBridgeStreamEvent) => void
@@ -537,7 +554,19 @@ export class RuntimeSupervisor {
     }
 
     if (!response.ok) {
-      throw new DesktopBridgeError('RUNTIME_UNAVAILABLE', `Runtime HTTP ${response.status} on ${pathname}`);
+      let detail = '';
+      try {
+        const errPayload = (await response.json()) as { error?: string; code?: number };
+        if (errPayload?.error) {
+          detail = `: ${errPayload.error}${errPayload.code ? ` (${errPayload.code})` : ''}`;
+        }
+      } catch {
+        // Ignore non-JSON error body.
+      }
+      throw new DesktopBridgeError(
+        'RUNTIME_UNAVAILABLE',
+        this.redact(`Runtime HTTP ${response.status} on ${pathname}${detail}`)
+      );
     }
     return response;
   }

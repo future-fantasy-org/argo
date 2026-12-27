@@ -17,6 +17,7 @@ import {
   createSecureWebPreferences,
   parseLoopbackDevOrigin,
   resolveLocalAssetPath,
+  validateCompatRequest,
   validateNavigationUrl,
   validateRpcMethodAndParams,
   validateSubscribeOptions,
@@ -80,6 +81,9 @@ test('validateRpcMethodAndParams enforces namespace allowlist and rejects protot
   assert.equal(ok.method, 'runtime.handshake');
   assert.deepEqual(ok.params, { client: 'desktop' });
 
+  const ticketOk = validateRpcMethodAndParams('ticket.approve', { ticketId: 'T-1' });
+  assert.equal(ticketOk.method, 'ticket.approve');
+
   for (const badMethod of ['shell.exec', 'fs.readFile', 'process.exit', 'runtime', 'runtime..bad', '../etc']) {
     assert.throws(
       () => validateRpcMethodAndParams(badMethod, {}),
@@ -95,6 +99,44 @@ test('validateRpcMethodAndParams enforces namespace allowlist and rejects protot
 
   assert.throws(
     () => validateRpcMethodAndParams('pool.list', ['not-an-object']),
+    (err) => err instanceof DesktopBridgeError && err.code === 'INVALID_PARAMS'
+  );
+});
+
+test('validateCompatRequest allows only transitional workbench routes and rejects arbitrary paths or secrets', () => {
+  const okOverview = validateCompatRequest('GET', '/v1/superagent/overview?spaceId=sp-1', undefined);
+  assert.equal(okOverview.method, 'GET');
+  assert.equal(okOverview.path, '/v1/superagent/overview?spaceId=sp-1');
+
+  const okApprove = validateCompatRequest('POST', '/v1/superagent/tickets/T-123/approve', undefined);
+  assert.equal(okApprove.path, '/v1/superagent/tickets/T-123/approve');
+
+  const okGoal = validateCompatRequest('POST', '/v1/agent/goals', { title: 'Ship Electron' });
+  assert.equal(okGoal.body?.title, 'Ship Electron');
+
+  for (const badPath of [
+    '/v1/sessions/s1/files/content?path=output/a.md',
+    '/v1/config',
+    '/v1/rpc',
+    '/v1/superagent/overview?token=leaked',
+    '/v1/superagent/../../etc/passwd',
+    'https://evil.example/v1/superagent/overview',
+    '/etc/passwd',
+  ]) {
+    assert.throws(
+      () => validateCompatRequest('GET', badPath, undefined),
+      (err) => err instanceof DesktopBridgeError && err.code === 'METHOD_FORBIDDEN'
+    );
+  }
+
+  assert.throws(
+    () => validateCompatRequest('TRACE', '/v1/superagent/overview', undefined),
+    (err) => err instanceof DesktopBridgeError && err.code === 'METHOD_FORBIDDEN'
+  );
+
+  const poisonedBody = JSON.parse('{"__proto__":{"admin":true}}');
+  assert.throws(
+    () => validateCompatRequest('POST', '/v1/superagent/policy', poisonedBody),
     (err) => err instanceof DesktopBridgeError && err.code === 'INVALID_PARAMS'
   );
 });
@@ -136,7 +178,8 @@ test('navigation guard, dev origin validation, and CSP enforce strict defaults',
 
   const prodCsp = buildContentSecurityPolicy();
   assert.match(prodCsp, /connect-src 'none'/);
-  assert.match(prodCsp, /frame-src 'none'/);
+  assert.match(prodCsp, /frame-src 'self'/);
+  assert.doesNotMatch(prodCsp, /frame-src[^;]*(?:https?:|\*)/);
   assert.match(prodCsp, /object-src 'none'/);
 });
 

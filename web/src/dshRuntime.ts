@@ -186,76 +186,54 @@ export interface RunSseEvent {
   payload: Record<string, unknown>
 }
 
-const DEFAULT_BASE_URL = 'http://127.0.0.1:4310'
+import {
+  getDshBaseUrl as transportGetDshBaseUrl,
+  getDshToken as transportGetDshToken,
+  getRuntimeTransport,
+  isDesktopHost,
+  setDshBaseUrl as transportSetDshBaseUrl,
+  type ArgoProtocolEvent,
+  type ArtifactReadResult,
+  type ArtifactWriteOptions,
+  type ArtifactWriteResult,
+} from './runtimeTransport'
+
+export { isDesktopHost }
+export type { ArgoProtocolEvent, ArtifactReadResult, ArtifactWriteOptions, ArtifactWriteResult }
 
 export function getDshBaseUrl(): string {
-  try {
-    return localStorage.getItem('argo.dsh.url') || DEFAULT_BASE_URL
-  } catch {
-    return DEFAULT_BASE_URL
-  }
+  return transportGetDshBaseUrl()
 }
 
 export function setDshBaseUrl(url: string): void {
-  try {
-    localStorage.setItem('argo.dsh.url', url.replace(/\/+$/, ''))
-  } catch {
-    // ignore
-  }
+  transportSetDshBaseUrl(url)
 }
 
 export function getDshToken(): string {
-  try {
-    return localStorage.getItem('argo.dsh.token') || ''
-  } catch {
-    return ''
-  }
-}
-
-function authHeaders(json = false): Record<string, string> {
-  const h: Record<string, string> = {}
-  if (json) h['Content-Type'] = 'application/json'
-  const tok = getDshToken()
-  if (tok) h['Authorization'] = `Bearer ${tok}`
-  return h
+  return transportGetDshToken()
 }
 
 export async function probeDshHealth(): Promise<DshHealth | null> {
-  try {
-    const ctrl = new AbortController()
-    const timer = window.setTimeout(() => ctrl.abort(), 1800)
-    const res = await fetch(`${getDshBaseUrl()}/v1/health`, {
-      headers: authHeaders(),
-      signal: ctrl.signal,
-    })
-    window.clearTimeout(timer)
-    if (!res.ok) return null
-    return (await res.json()) as DshHealth
-  } catch {
-    return null
-  }
+  const h = await getRuntimeTransport().probeHealth()
+  return h as DshHealth | null
 }
 
 export async function fetchSuperagentOverview(spaceId: string): Promise<SuperAgentOverview> {
-  const res = await fetch(
-    `${getDshBaseUrl()}/v1/superagent/overview?spaceId=${encodeURIComponent(spaceId)}`,
-    { headers: authHeaders() },
+  return await getRuntimeTransport().compatRequest<SuperAgentOverview>(
+    'GET',
+    `/v1/superagent/overview?spaceId=${encodeURIComponent(spaceId)}`,
   )
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  return (await res.json()) as SuperAgentOverview
 }
 
 export async function updateSuperagentPolicy(patch: {
   acceptMode?: AcceptMode
   maxConcurrency?: number
 }): Promise<SuperAgentPolicy> {
-  const res = await fetch(`${getDshBaseUrl()}/v1/superagent/policy`, {
-    method: 'POST',
-    headers: authHeaders(true),
-    body: JSON.stringify(patch),
-  })
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  return (await res.json()) as SuperAgentPolicy
+  return await getRuntimeTransport().compatRequest<SuperAgentPolicy>(
+    'POST',
+    '/v1/superagent/policy',
+    patch as Record<string, unknown>,
+  )
 }
 
 export async function createSuperagentTicket(params: {
@@ -266,17 +244,15 @@ export async function createSuperagentTicket(params: {
   docs?: Array<{ id: string; name: string; version: number; body: string }>
   language?: 'zh' | 'en'
 }): Promise<{ accepted: boolean; evalDecision: EvalDecision; ticket: SuperAgentTicket | null; run: RunStart | null }> {
-  const res = await fetch(`${getDshBaseUrl()}/v1/superagent/tickets`, {
-    method: 'POST',
-    headers: authHeaders(true),
-    body: JSON.stringify({
+  return await getRuntimeTransport().compatRequest(
+    'POST',
+    '/v1/superagent/tickets',
+    {
       ...params,
       sourceKind: 'workbench',
       explicitMention: true,
-    }),
-  })
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  return await res.json()
+    },
+  )
 }
 
 export async function replySuperagentTicket(
@@ -285,69 +261,48 @@ export async function replySuperagentTicket(
   message: string,
   docs?: Array<{ id: string; name: string; version: number; body: string }>,
 ): Promise<{ ticket: SuperAgentTicket; run: RunStart }> {
-  const res = await fetch(`${getDshBaseUrl()}/v1/superagent/tickets/${encodeURIComponent(ticketId)}/reply`, {
-    method: 'POST',
-    headers: authHeaders(true),
-    body: JSON.stringify({ actorId, message, ...(docs && docs.length > 0 ? { docs } : {}) }),
-  })
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  return await res.json()
+  return await getRuntimeTransport().compatRequest(
+    'POST',
+    `/v1/superagent/tickets/${encodeURIComponent(ticketId)}/reply`,
+    { actorId, message, ...(docs && docs.length > 0 ? { docs } : {}) },
+  )
 }
 
 export async function approveSuperagentTicket(ticketId: string): Promise<SuperAgentTicket> {
-  const res = await fetch(`${getDshBaseUrl()}/v1/superagent/tickets/${encodeURIComponent(ticketId)}/approve`, {
-    method: 'POST',
-    headers: authHeaders(),
-  })
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  return (await res.json()) as SuperAgentTicket
+  return await getRuntimeTransport().compatRequest<SuperAgentTicket>(
+    'POST',
+    `/v1/superagent/tickets/${encodeURIComponent(ticketId)}/approve`,
+  )
 }
 
 export async function stopSuperagentTicket(ticketId: string): Promise<SuperAgentTicket> {
-  const res = await fetch(`${getDshBaseUrl()}/v1/superagent/tickets/${encodeURIComponent(ticketId)}/stop`, {
-    method: 'POST',
-    headers: authHeaders(),
-  })
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  return (await res.json()) as SuperAgentTicket
+  return await getRuntimeTransport().compatRequest<SuperAgentTicket>(
+    'POST',
+    `/v1/superagent/tickets/${encodeURIComponent(ticketId)}/stop`,
+  )
 }
 
 export async function deleteSuperagentTicket(ticketId: string): Promise<{ deleted: boolean }> {
-  const res = await fetch(`${getDshBaseUrl()}/v1/superagent/tickets/${encodeURIComponent(ticketId)}`, {
-    method: 'DELETE',
-    headers: authHeaders(),
-  })
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  return (await res.json()) as { deleted: boolean }
+  return await getRuntimeTransport().compatRequest<{ deleted: boolean }>(
+    'DELETE',
+    `/v1/superagent/tickets/${encodeURIComponent(ticketId)}`,
+  )
 }
 
 export async function fetchArtifactContent(
   argoSessionId: string,
   relPath: string,
-): Promise<{ path: string; content: string; sizeBytes: number; truncated: boolean }> {
-  const res = await fetch(
-    `${getDshBaseUrl()}/v1/sessions/${encodeURIComponent(argoSessionId)}/files/content?path=${encodeURIComponent(relPath)}`,
-    { headers: authHeaders() },
-  )
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  return await res.json()
+): Promise<ArtifactReadResult> {
+  return await getRuntimeTransport().readArtifact(argoSessionId, relPath)
 }
 
 export async function saveArtifactContent(
   argoSessionId: string,
   relPath: string,
   content: string,
-): Promise<{ path: string; sizeBytes: number }> {
-  const res = await fetch(
-    `${getDshBaseUrl()}/v1/sessions/${encodeURIComponent(argoSessionId)}/files/content?path=${encodeURIComponent(relPath)}`,
-    {
-      method: 'PUT',
-      headers: authHeaders(true),
-      body: JSON.stringify({ content }),
-    },
-  )
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  return await res.json()
+  options?: ArtifactWriteOptions,
+): Promise<ArtifactWriteResult> {
+  return await getRuntimeTransport().writeArtifact(argoSessionId, relPath, content, options)
 }
 
 export interface ScopeQuery {
@@ -484,37 +439,24 @@ export interface AgentProfileState {
 }
 
 export async function fetchAgentProfile(scope?: ScopeQuery): Promise<AgentProfileState> {
-  const res = await fetch(`${getDshBaseUrl()}/v1/agent/profile${scopeQueryString(scope)}`, {
-    headers: authHeaders(),
-  })
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  return (await res.json()) as AgentProfileState
+  return await getRuntimeTransport().compatRequest<AgentProfileState>(
+    'GET',
+    `/v1/agent/profile${scopeQueryString(scope)}`,
+  )
 }
 
 export async function saveAgentSoul(
   content: string,
   scope?: ScopeQuery,
 ): Promise<{ content: string; updatedAt: string }> {
-  const res = await fetch(`${getDshBaseUrl()}/v1/agent/soul`, {
-    method: 'PUT',
-    headers: authHeaders(true),
-    body: JSON.stringify({ content, ...scope }),
-  })
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  return await res.json()
+  return await getRuntimeTransport().compatRequest('PUT', '/v1/agent/soul', { content, ...scope })
 }
 
 export async function saveAgentMemory(
   content: string,
   scope?: ScopeQuery,
 ): Promise<{ content: string; updatedAt: string }> {
-  const res = await fetch(`${getDshBaseUrl()}/v1/agent/memory`, {
-    method: 'PUT',
-    headers: authHeaders(true),
-    body: JSON.stringify({ content, ...scope }),
-  })
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  return await res.json()
+  return await getRuntimeTransport().compatRequest('PUT', '/v1/agent/memory', { content, ...scope })
 }
 
 export async function createAgentGoal(input: {
@@ -530,13 +472,7 @@ export async function createAgentGoal(input: {
   linkedWorkIds?: string[]
   subGoals?: Array<{ title: string; done?: boolean }>
 }): Promise<AgentGoalItem> {
-  const res = await fetch(`${getDshBaseUrl()}/v1/agent/goals`, {
-    method: 'POST',
-    headers: authHeaders(true),
-    body: JSON.stringify(input),
-  })
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  return await res.json()
+  return await getRuntimeTransport().compatRequest('POST', '/v1/agent/goals', input as Record<string, unknown>)
 }
 
 export async function updateAgentGoal(
@@ -558,13 +494,11 @@ export async function updateAgentGoal(
   >,
   scope?: ScopeQuery,
 ): Promise<AgentGoalItem> {
-  const res = await fetch(`${getDshBaseUrl()}/v1/agent/goals/${encodeURIComponent(id)}`, {
-    method: 'PATCH',
-    headers: authHeaders(true),
-    body: JSON.stringify({ ...patch, ...scope }),
-  })
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  return await res.json()
+  return await getRuntimeTransport().compatRequest(
+    'PATCH',
+    `/v1/agent/goals/${encodeURIComponent(id)}`,
+    { ...patch, ...scope },
+  )
 }
 
 export async function addAgentGoalDiscussion(
@@ -573,26 +507,21 @@ export async function addAgentGoalDiscussion(
   text: string,
   scope?: ScopeQuery,
 ): Promise<AgentGoalItem> {
-  const res = await fetch(`${getDshBaseUrl()}/v1/agent/goals/${encodeURIComponent(id)}/discussions`, {
-    method: 'POST',
-    headers: authHeaders(true),
-    body: JSON.stringify({ actorId, text, ...scope }),
-  })
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  return await res.json()
+  return await getRuntimeTransport().compatRequest(
+    'POST',
+    `/v1/agent/goals/${encodeURIComponent(id)}/discussions`,
+    { actorId, text, ...scope },
+  )
 }
 
 export async function saveFeedInstructions(
   feedInstructions: string,
   scope?: ScopeQuery,
 ): Promise<{ feedInstructions: string }> {
-  const res = await fetch(`${getDshBaseUrl()}/v1/agent/feed-instructions`, {
-    method: 'PUT',
-    headers: authHeaders(true),
-    body: JSON.stringify({ feedInstructions, ...scope }),
+  return await getRuntimeTransport().compatRequest('PUT', '/v1/agent/feed-instructions', {
+    feedInstructions,
+    ...scope,
   })
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  return await res.json()
 }
 
 export async function generateFeedAndIdeas(params: {
@@ -601,23 +530,19 @@ export async function generateFeedAndIdeas(params: {
   actorId: string
   docs?: Array<{ id: string; name: string; version: number; body: string }>
 }): Promise<{ generated: number; items: AgentFeedItem[]; allItems: AgentFeedItem[]; reason?: string }> {
-  const res = await fetch(`${getDshBaseUrl()}/v1/agent/feed/generate`, {
-    method: 'POST',
-    headers: authHeaders(true),
-    body: JSON.stringify(params),
-  })
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  return await res.json()
+  return await getRuntimeTransport().compatRequest(
+    'POST',
+    '/v1/agent/feed/generate',
+    params as Record<string, unknown>,
+  )
 }
 
 export async function toggleFeedLike(id: string, scope?: ScopeQuery): Promise<AgentFeedItem> {
-  const res = await fetch(`${getDshBaseUrl()}/v1/agent/feed/${encodeURIComponent(id)}/like`, {
-    method: 'POST',
-    headers: authHeaders(true),
-    body: JSON.stringify(scope ?? {}),
-  })
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  return await res.json()
+  return await getRuntimeTransport().compatRequest(
+    'POST',
+    `/v1/agent/feed/${encodeURIComponent(id)}/like`,
+    (scope ?? {}) as Record<string, unknown>,
+  )
 }
 
 export async function sendFeedFeedback(
@@ -625,13 +550,11 @@ export async function sendFeedFeedback(
   feedback: 'more_like_this' | 'not_interested',
   scope?: ScopeQuery,
 ): Promise<AgentFeedItem> {
-  const res = await fetch(`${getDshBaseUrl()}/v1/agent/feed/${encodeURIComponent(id)}/feedback`, {
-    method: 'POST',
-    headers: authHeaders(true),
-    body: JSON.stringify({ feedback, ...scope }),
-  })
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  return await res.json()
+  return await getRuntimeTransport().compatRequest(
+    'POST',
+    `/v1/agent/feed/${encodeURIComponent(id)}/feedback`,
+    { feedback, ...scope },
+  )
 }
 
 export async function setFeedAdoption(
@@ -640,56 +563,27 @@ export async function setFeedAdoption(
   adoptedRunId?: string,
   scope?: ScopeQuery,
 ): Promise<AgentFeedItem> {
-  const res = await fetch(`${getDshBaseUrl()}/v1/agent/feed/${encodeURIComponent(id)}/adopt`, {
-    method: 'POST',
-    headers: authHeaders(true),
-    body: JSON.stringify({ adoptionState, adoptedRunId, ...scope }),
-  })
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  return await res.json()
+  return await getRuntimeTransport().compatRequest(
+    'POST',
+    `/v1/agent/feed/${encodeURIComponent(id)}/adopt`,
+    { adoptionState, adoptedRunId, ...scope },
+  )
 }
 
 export function subscribeRunEvents(
   runId: string,
   onEvent: (ev: RunSseEvent) => void,
   onDone?: () => void,
+  options?: { argoSessionId?: string },
 ): () => void {
-  const tok = getDshToken()
-  const qs = tok ? `?token=${encodeURIComponent(tok)}` : ''
-  const es = new EventSource(`${getDshBaseUrl()}/v1/runs/${encodeURIComponent(runId)}/events${qs}`)
-  const types: RunSseEvent['type'][] = [
-    'status',
-    'text_delta',
-    'reasoning_delta',
-    'tool',
-    'todo_update',
-    'artifacts_update',
-    'usage',
-    'permission_denied',
-    'completed',
-    'stopped',
-    'uncertain',
-    'failed',
-  ]
-  for (const type of types) {
-    es.addEventListener(type, (msg) => {
-      try {
-        const parsed = JSON.parse((msg as MessageEvent).data) as RunSseEvent
-        onEvent(parsed)
-        if (type === 'completed' || type === 'stopped' || type === 'uncertain' || type === 'failed') {
-          es.close()
-          onDone?.()
-        }
-      } catch {
-        // ignore malformed frame
-      }
-    })
-  }
-  es.onerror = () => {
-    es.close()
-    onDone?.()
-  }
-  return () => es.close()
+  return getRuntimeTransport().subscribeRunEvents(runId, onEvent, onDone, options)
+}
+
+export function subscribeProtocolEvents(
+  options: { fromSeq?: number; onReconnect?: () => void },
+  listener: (ev: ArgoProtocolEvent) => void,
+): () => void {
+  return getRuntimeTransport().subscribeProtocolEvents(options, listener)
 }
 
 // ---------------------------------------------------------------------------
@@ -743,14 +637,7 @@ export async function callArgoRpc<R = unknown>(
   method: string,
   params: Record<string, unknown> = {},
 ): Promise<R> {
-  const res = await fetch(`${getDshBaseUrl()}/v1/rpc`, {
-    method: 'POST',
-    headers: authHeaders(true),
-    body: JSON.stringify({ jsonrpc: '2.0', id: Date.now(), method, params }),
-  })
-  const payload = (await res.json()) as { result?: R; error?: { code: number; message: string } }
-  if (payload.error) throw new Error(`${payload.error.message} (${payload.error.code})`)
-  return payload.result as R
+  return await getRuntimeTransport().rpc<R>(method, params)
 }
 
 export async function getProviderConfig(): Promise<ArgoProviderConfigView> {

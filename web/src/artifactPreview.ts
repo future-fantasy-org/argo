@@ -2,6 +2,8 @@ export interface ArtifactSnapshot {
   sessionId: string
   path: string
   content: string
+  etag?: string
+  truncated?: boolean
 }
 
 export interface ArtifactLoaderState {
@@ -22,7 +24,10 @@ export function artifactKey(sessionId: string, path: string): string {
  * from overwriting the active session's preview body.
  */
 export function createArtifactPreviewController(
-  fetcher: (sessionId: string, path: string) => Promise<{ content: string }>,
+  fetcher: (
+    sessionId: string,
+    path: string,
+  ) => Promise<{ content: string; etag?: string; truncated?: boolean }>,
   onChange: (state: ArtifactLoaderState) => void,
 ) {
   let seq = 0
@@ -75,7 +80,13 @@ export function createArtifactPreviewController(
         if (token !== seq || state.activeSessionId !== sessionId || state.activePath !== path) {
           return null
         }
-        const snapshot: ArtifactSnapshot = { sessionId, path, content: res.content }
+        const snapshot: ArtifactSnapshot = {
+          sessionId,
+          path,
+          content: res.content,
+          etag: res.etag,
+          truncated: res.truncated,
+        }
         emit({
           activeSessionId: sessionId,
           activePath: path,
@@ -99,11 +110,17 @@ export function createArtifactPreviewController(
       }
     },
 
-    updateLoadedContent(sessionId: string, path: string, content: string) {
+    updateLoadedContent(sessionId: string, path: string, content: string, etag?: string) {
       if (state.activeSessionId !== sessionId || state.activePath !== path) return
       emit({
         ...state,
-        loaded: { sessionId, path, content },
+        loaded: {
+          sessionId,
+          path,
+          content,
+          etag: etag ?? state.loaded?.etag,
+          truncated: false,
+        },
       })
     },
 

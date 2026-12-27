@@ -12,11 +12,14 @@ export const IPC_CHANNELS = {
   RUNTIME_STATUS: 'argo:runtime:status',
   RUNTIME_HEALTH: 'argo:runtime:health',
   RUNTIME_RPC: 'argo:runtime:rpc',
+  RUNTIME_COMPAT: 'argo:runtime:compat',
   RUNTIME_EVENTS_SUBSCRIBE: 'argo:runtime:events:subscribe',
   RUNTIME_EVENTS_UNSUBSCRIBE: 'argo:runtime:events:unsubscribe',
   RUNTIME_EVENT_PUSH: 'argo:runtime:event',
   RUNTIME_STATE_PUSH: 'argo:runtime:state',
 } as const;
+
+export type CompatHttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 export type DesktopBridgeErrorCode =
   | 'UNAUTHORIZED_CALLER'
@@ -114,6 +117,11 @@ export interface ArgoDesktopBridge {
   getHostStatus(): Promise<DesktopRuntimeStatusView>;
   getHealth(): Promise<RuntimeHealthView>;
   rpc<R = unknown>(method: string, params?: Record<string, unknown>): Promise<R>;
+  compatRequest<R = unknown>(
+    method: CompatHttpMethod,
+    path: string,
+    body?: Record<string, unknown>
+  ): Promise<R>;
   subscribeEvents(
     options: SubscribeEventsOptions,
     listener: (event: ArgoBridgeStreamEvent) => void
