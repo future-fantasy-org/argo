@@ -10,15 +10,15 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v0.2.0-alpha.1)"
+        description: "Release tag (e.g. v0.3.0-rc.1)"
         required: true
-        default: "v0.2.0-alpha.1"
+        default: "v0.3.0-rc.1"
         type: string
       desktop:
-        description: "Desktop build (Electron candidate is dry-run only)"
+        description: "Desktop build (default: electron; native = fallback)"
         type: choice
-        options: [native, electron]
-        default: native
+        options: [electron, native]
+        default: electron
       publish_release:
         description: "Create/update a GitHub Release (false = dry-run artifacts only)"
         required: false
@@ -27,13 +27,18 @@ on:
   workflow_call:
     inputs:
       tag:
-        description: "Release tag to build and publish (e.g. v0.2.0)"
+        description: "Release tag to build and publish (e.g. v0.3.0)"
         required: true
         type: string
       ref:
         description: "Git ref (tag/branch/SHA) to checkout"
         required: false
         default: ""
+        type: string
+      desktop:
+        description: "Desktop build (electron or native fallback)"
+        required: false
+        default: "electron"
         type: string
       publish_release:
         description: "Publish GitHub Release"
@@ -65,7 +70,7 @@ jobs:
       - id: meta
         shell: bash
         env:
-          DESKTOP: ${{ inputs.desktop || 'native' }}
+          DESKTOP: ${{ inputs.desktop || 'electron' }}
           EVENT_NAME: ${{ github.event_name }}
           REF_NAME: ${{ github.ref_name }}
           RELEASE_TAG: ${{ github.event.release.tag_name }}
@@ -95,8 +100,8 @@ jobs:
             echo "::error::Expected a version tag such as v0.3.0-rc.1"
             exit 1
           fi
-          if [[ "$DESKTOP" == electron && "$SHOULD_PUBLISH" != false ]]; then
-            echo "::error::Electron candidate builds are dry-run only"
+          if [[ "$DESKTOP" != electron && "$DESKTOP" != native ]]; then
+            echo "::error::Unsupported desktop build mode '$DESKTOP' (expected electron or native)"
             exit 1
           fi
           echo "desktop=$DESKTOP" >> "$GITHUB_OUTPUT"
@@ -435,17 +440,26 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.prepare.outputs.tag }}
+          DESKTOP: ${{ needs.prepare.outputs.desktop }}
           IS_PRERELEASE: ${{ needs.prepare.outputs.is_prerelease }}
         run: |
+          if [ "$DESKTOP" = "native" ]; then
+            DESKTOP_MAC_DESC="standalone native \`Argo.app\` with embedded Node 24 & DSH runtime (fallback build)."
+            DESKTOP_WIN_DESC="self-contained WinUI 3 app with embedded Node 24 & DSH runtime (fallback build)."
+          else
+            DESKTOP_MAC_DESC="standalone Electron \`Argo.app\` with shared React workbench and embedded Node 24 & DSH runtime."
+            DESKTOP_WIN_DESC="self-contained Electron app with shared React workbench and embedded Node 24 & DSH runtime."
+          fi
+
           cat > release-notes.md <<EOF
           ## Argo ${TAG} (0.x Preview)
 
           Automated multi-platform build (macOS, Windows, Android, iOS) powered by GitHub Actions.
 
           ### Included Artifacts
-          - **macOS (Apple Silicon)**: \`Argo-${TAG}-macos-arm64.dmg\` — standalone \`Argo.app\` with embedded Node 24 & DSH runtime.
+          - **macOS (Apple Silicon)**: \`Argo-${TAG}-macos-arm64.dmg\` — ${DESKTOP_MAC_DESC}
             - *Unsigned 0.x preview*: if macOS Gatekeeper blocks launch, run \`xattr -cr /Applications/Argo.app\`.
-          - **Windows (x64)**: \`Argo-${TAG}-windows-x64.zip\` — self-contained WinUI 3 app with embedded Node 24 & DSH runtime.
+          - **Windows (x64)**: \`Argo-${TAG}-windows-x64.zip\` — ${DESKTOP_WIN_DESC}
           - **Android**: \`Argo-${TAG}-android-preview.apk\` (installable preview build) & \`Argo-${TAG}-android-release-unsigned.apk\`.
           - **iOS**: \`Argo-${TAG}-ios-unsigned.ipa\` (for sideloading/resigning) & \`Argo-${TAG}-ios-simulator.app.zip\` (for Xcode Simulator).
           - **Checksums**: \`SHA256SUMS.txt\`

@@ -152,6 +152,7 @@ jobs:
     with:
       tag: ${{ needs.plan-release.outputs.tag }}
       ref: ${{ needs.plan-release.outputs.tag }}
+      desktop: electron
       publish_release: true
 
   comment-pr:

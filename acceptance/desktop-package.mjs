@@ -13,7 +13,13 @@ import {
   isolatedEnvironment,
   verifyInstalledIcon,
 } from './desktop/archive.mjs'
-import { deliver, exerciseSystemIntegration, verifyRestart } from './desktop/workbench.mjs'
+import {
+  configureFirstRun,
+  deliver,
+  exerciseSystemIntegration,
+  verifyRestart,
+} from './desktop/workbench.mjs'
+import { verifyUpgradeAndRollback } from './desktop/migration.mjs'
 
 // A freshly installed, ad-hoc signed bundle can need a while before its first window on a clean system.
 const FIRST_WINDOW_MS = 90_000
@@ -67,7 +73,11 @@ try {
     try {
       page = await app.firstWindow({ timeout: FIRST_WINDOW_MS })
       page.setDefaultTimeout(15000)
-      await page.getByTestId('chat-input').waitFor()
+      if (phase === 'clean') {
+        await page.getByTestId('first-run-setup').waitFor({ state: 'visible', timeout: 30_000 })
+      } else {
+        await page.getByTestId('chat-input').waitFor()
+      }
       report[phase + 'Ms'] = Math.round(performance.now() - start)
       assert.match(page.url(), /^argo-app:\/\/renderer\//)
       assert(await app.evaluate(({ app }) => app.isPackaged))
@@ -77,13 +87,14 @@ try {
       pid = bundledHost(electronPid, directory)
       console.log(`Verified embedded Node 24 host (${phase})`)
       if (phase === 'clean') {
+        marker = await configureFirstRun(page, baseUrl, out)
         report.icon = await verifyInstalledIcon(executablePath)
         report.electronWorkingSetKiB = await app.evaluate(({ app }) =>
           app.getAppMetrics().reduce((total, proc) => total + proc.memory.workingSetSize, 0))
         report.system = await exerciseSystemIntegration(app, page, out)
         assert.equal(bundledHost(electronPid, directory), pid)
         console.log('System integration verified, starting delivery')
-        marker = await deliver(page, baseUrl, out)
+        await deliver(page, marker, out)
       } else {
         await verifyRestart(page, marker, out)
       }
@@ -97,6 +108,14 @@ try {
       await closeApplication(app, pid)
     }
   }
+  report.migration = await verifyUpgradeAndRollback({
+    electron,
+    executablePath,
+    baseEnv: env,
+    directory,
+    mockKeychain,
+    out,
+  })
   report.passed = true
 } finally {
   model.kill()
