@@ -14,7 +14,7 @@ import { DesktopWindowManager } from './windowManager.js';
 
 registerAppSchemePrivileges();
 
-const disableSingleInstanceLock = process.env.ARGO_DESKTOP_DISABLE_SINGLE_INSTANCE === '1';
+const disableSingleInstanceLock = !app.isPackaged && process.env.ARGO_DESKTOP_DISABLE_SINGLE_INSTANCE === '1';
 const gotLock = disableSingleInstanceLock ? true : app.requestSingleInstanceLock();
 
 if (!gotLock) {
@@ -29,7 +29,7 @@ async function bootstrapDesktopApp(): Promise<void> {
     resourcesPath: process.resourcesPath,
   });
 
-  const devRendererUrl = process.env.ARGO_DESKTOP_DEV_URL?.trim() || null;
+  const devRendererUrl = app.isPackaged ? null : process.env.ARGO_DESKTOP_DEV_URL?.trim() || null;
   const devOrigin = parseLoopbackDevOrigin(devRendererUrl);
   const securityOptions = { devOrigin };
   const headless = process.env.ARGO_DESKTOP_HEADLESS === '1';
@@ -47,7 +47,13 @@ async function bootstrapDesktopApp(): Promise<void> {
     }
   }
 
+  const credentialStore = new DesktopCredentialStore({
+    dataDir: paths.dataDir,
+    safeStorage,
+  });
+
   const supervisor = new RuntimeSupervisor({
+    keychain: process.platform === 'win32' || process.platform === 'darwin' ? credentialStore : undefined,
     nodeBin: paths.nodeBin,
     launcherPath: paths.launcherPath,
     runtimeCwd: paths.runtimeCwd,
@@ -58,11 +64,6 @@ async function bootstrapDesktopApp(): Promise<void> {
       else if (level === 'warn') console.warn(message);
       else console.log(message);
     },
-  });
-
-  const credentialStore = new DesktopCredentialStore({
-    dataDir: paths.dataDir,
-    safeStorage,
   });
 
   const nativeFiles = new NativeFileAccessService({
@@ -222,7 +223,7 @@ async function bootstrapDesktopApp(): Promise<void> {
   const primaryWindow = await windowManager.createWindow();
 
   // Optional smoke-test hook enabled ONLY when explicitly requested via env var.
-  if (process.env.ARGO_DESKTOP_SMOKE_MODE === '1') {
+  if (!app.isPackaged && process.env.ARGO_DESKTOP_SMOKE_MODE === '1') {
     await runSmokeVerification(windowManager, supervisor, primaryWindow);
     await shutdownRuntimeAndQuit();
     app.exit(0);

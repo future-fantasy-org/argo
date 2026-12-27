@@ -214,14 +214,14 @@ export function inspectLegacyDataDir(
 
   for (const fileName of NON_SECRET_MIGRATION_FILES) {
     const full = path.join(absSource, fileName);
-    if (fs.existsSync(full) && fs.statSync(full).isFile()) {
+    if (fs.existsSync(full) && fs.lstatSync(full).isFile()) {
       foundFiles.push(fileName);
     }
   }
 
   for (const dirName of NON_SECRET_MIGRATION_DIRS) {
     const full = path.join(absSource, dirName);
-    if (fs.existsSync(full) && fs.statSync(full).isDirectory()) {
+    if (fs.existsSync(full) && fs.lstatSync(full).isDirectory()) {
       foundDirs.push(dirName);
     }
   }
@@ -262,7 +262,7 @@ function copyDirectorySkippingSecrets(srcDir: string, dstDir: string): void {
   fs.mkdirSync(dstDir, { recursive: true });
   const entries = fs.readdirSync(srcDir, { withFileTypes: true });
   for (const entry of entries) {
-    if (SECRET_FILENAMES_NEVER_COPY.has(entry.name)) {
+    if (SECRET_FILENAMES_NEVER_COPY.has(entry.name.toLowerCase()) || /^\.env\./i.test(entry.name)) {
       continue;
     }
     const srcPath = path.join(srcDir, entry.name);
@@ -311,11 +311,20 @@ export function migrateFromLegacy(options: MigrationRunOptions): MigrationRunRes
     return { outcome: 'source_missing', manifest: existingManifest };
   }
 
+  fs.mkdirSync(absTarget, { recursive: true });
+  assertIsolatedTargetDir(fs.realpathSync(absSource), fs.realpathSync(absTarget));
+  if (existingManifest && existingManifest.sourceDir !== absSource) {
+    throw new DesktopBridgeError('INVALID_PARAMS', 'Cannot resume migration from another source');
+  }
   const descriptor = getLegacyClientDescriptor(platform);
   const stagingDir = path.join(absTarget, MIGRATION_STAGING_DIR);
   const wasInterrupted = existingManifest?.status === 'in_progress' || fs.existsSync(stagingDir);
   const attemptCount = (existingManifest?.attemptCount ?? 0) + 1;
   const now = new Date().toISOString();
+
+  if (!wasInterrupted && fs.readdirSync(absTarget).length > 0) {
+    throw new DesktopBridgeError('INVALID_PARAMS', 'Migration requires a new, empty candidate directory');
+  }
 
   // Clean up any partial staging left by a prior interrupted run.
   fs.rmSync(stagingDir, { recursive: true, force: true });
@@ -362,14 +371,14 @@ export function migrateFromLegacy(options: MigrationRunOptions): MigrationRunRes
   for (const fileName of migratedFiles) {
     const stagedFile = path.join(stagingDir, fileName);
     const finalFile = path.join(absTarget, fileName);
-    fs.rmSync(finalFile, { force: true });
+    if (fs.existsSync(finalFile)) continue;
     fs.renameSync(stagedFile, finalFile);
   }
 
   for (const dirName of migratedDirs) {
     const stagedSubdir = path.join(stagingDir, dirName);
     const finalSubdir = path.join(absTarget, dirName);
-    fs.rmSync(finalSubdir, { recursive: true, force: true });
+    if (fs.existsSync(finalSubdir)) continue;
     fs.renameSync(stagedSubdir, finalSubdir);
   }
 
@@ -404,11 +413,17 @@ export function rollbackMigration(options: RollbackOptions): RollbackResult {
     throw new DesktopBridgeError('INVALID_PARAMS', 'No migration manifest found in target directory');
   }
 
+  if (manifest.status !== 'completed' || manifest.targetDir !== absTarget ||
+      !manifest.migratedFiles.every(file => (NON_SECRET_MIGRATION_FILES as readonly string[]).includes(file)) ||
+      !manifest.migratedDirs.every(dir => (NON_SECRET_MIGRATION_DIRS as readonly string[]).includes(dir))) {
+    throw new DesktopBridgeError('INVALID_PARAMS', 'Invalid rollback manifest');
+  }
   const backupParent = options.backupParentDir
     ? path.resolve(options.backupParentDir)
     : path.dirname(absTarget);
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const backupDir = path.join(backupParent, `${path.basename(absTarget)}.rollback-backup-${stamp}`);
+  assertIsolatedTargetDir(absTarget, backupDir);
   fs.mkdirSync(backupDir, { recursive: true });
 
   const preservedEntries: string[] = [];

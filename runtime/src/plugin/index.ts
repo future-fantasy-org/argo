@@ -44,6 +44,7 @@ import { createRunFailureDescriber } from './runFailure.js';
 import { isSessionOwnedError, releaseSession, settleWithin } from './sessionTeardown.js';
 import { WorkerPoolManager } from '../kernel/pool.js';
 import { ArgoProtocolRouter } from '../kernel/router.js';
+import { desktopSecrets } from '../host-node/desktopSecrets.js';
 import { createNodeKvAdapter, createNodeSecretAdapter } from '../kernel/nodeAdapters.js';
 import { ARGO_BYOK_PROVIDER, registerArgoByokProvider } from './byokProvider.js';
 import {
@@ -316,13 +317,13 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
   const materializer = new WorkspaceMaterializer(dataDir);
   const providerConfig = new ArgoProviderConfigStore({
     kv: createNodeKvAdapter(dataDir),
-    secrets: createNodeSecretAdapter(dataDir),
+    secrets: process.env.ARGO_DESKTOP_SECRETS === 'ipc' ? desktopSecrets() : createNodeSecretAdapter(dataDir),
     env: process.env,
   });
   registerArgoByokProvider(ctx, providerConfig);
   // Single choke point where provider/runtime errors become ticket text: classify + redact.
   const runFailure = createRunFailureDescriber();
-  const harnessCredentials: HarnessCredentialBridgeTarget = { credentials: ctx.credentials, env: process.env };
+  const harnessCredentials: HarnessCredentialBridgeTarget = { credentials: process.env.ARGO_DESKTOP_SECRETS === 'ipc' ? undefined : ctx.credentials, env: process.env };
   void providerConfig
     .resolve()
     .then((resolved) => {
