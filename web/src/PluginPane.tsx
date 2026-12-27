@@ -3,7 +3,15 @@ import type { ArgoDesktopBridge } from '../../desktop/src/shared/bridge'
 import type { Translate } from './DesktopNodePane'
 
 interface Inventory {
-  bundles: { name: string; installed: boolean; enabled: boolean; removable: boolean; official: boolean }[]
+  bundles: {
+    name: string
+    installed: boolean
+    optional: boolean
+    installTarget?: { spec: string }
+    enabled: boolean
+    removable: boolean
+    official: boolean
+  }[]
   pendingApprovals: { approvalId: string; spec: string; pendingBuilds: string[] }[]
 }
 interface Result {
@@ -70,68 +78,74 @@ export function PluginPane({ bridge, t }: { bridge: ArgoDesktopBridge; t: Transl
           ))}
         </div>
       ))}
-      {inventory?.bundles.map(({ name, enabled, installed, removable, official }) => (
-        <div key={name} style={{ display: 'flex', alignItems: 'center', gap: 6, marginBlock: 6 }}>
-          <small style={{ flex: 1, overflowWrap: 'anywhere' }}>{name}</small>
-          {installed ? (
-            <>
-              <button
-                type="button"
-                disabled={busy}
-                className="btn"
-                onClick={() =>
-                  void refresh(() =>
-                    bridge.rpc<Result>(enabled ? 'plugin.disable' : 'plugin.enable', { id: name }),
-                  )
-                }
-              >
-                {enabled ? t('停用', 'Disable') : t('启用', 'Enable')}
-              </button>
-              {removable && (
+      {inventory?.bundles.map(
+        ({ name, enabled, installed, removable, official, optional, installTarget }) => (
+          <div key={name} style={{ display: 'flex', alignItems: 'center', gap: 6, marginBlock: 6 }}>
+            <small style={{ flex: 1, overflowWrap: 'anywhere' }}>{name}</small>
+            {installed || optional ? (
+              <>
                 <button
                   type="button"
                   disabled={busy}
                   className="btn"
-                  onClick={() => {
-                    if (window.confirm(t('确认卸载', 'Remove') + ' ' + name + '?'))
-                      void refresh(() => bridge.rpc<Result>('plugin.remove', { name }))
-                  }}
-                >
-                  {t('卸载', 'Remove')}
-                </button>
-              )}
-            </>
-          ) : (
-            official && (
-              <button
-                type="button"
-                className="btn"
-                disabled={busy}
-                onClick={() =>
-                  void refresh(async () => {
-                    const inspection = await bridge.rpc<{ status: string }>('plugin.inspect', { name })
-                    if (inspection.status !== 'accepted') throw Error()
-                    if (
-                      !window.confirm(
-                        name +
-                          ' · ' +
-                          t(
-                            '插件将以节点进程的权限运行。确认安装？',
-                            'This plugin runs with host privileges. Install?',
-                          ),
-                      )
+                  onClick={() =>
+                    void refresh(() =>
+                      bridge.rpc<Result>(enabled ? 'plugin.disable' : 'plugin.enable', { id: name }),
                     )
-                      return
-                    return bridge.rpc<Result>('plugin.install', { name, requestId: crypto.randomUUID() })
-                  })
-                }
-              >
-                {t('安装', 'Install')}
-              </button>
-            )
-          )}
-        </div>
-      ))}
+                  }
+                >
+                  {enabled ? t('停用', 'Disable') : t('启用', 'Enable')}
+                </button>
+                {removable && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    className="btn"
+                    onClick={() => {
+                      if (window.confirm(t('确认卸载', 'Remove') + ' ' + name + '?'))
+                        void refresh(() => bridge.rpc<Result>('plugin.remove', { name }))
+                    }}
+                  >
+                    {t('卸载', 'Remove')}
+                  </button>
+                )}
+              </>
+            ) : (
+              official &&
+              installTarget && (
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={busy}
+                  onClick={() =>
+                    void refresh(async () => {
+                      const inspection = await bridge.rpc<{ status: string; official: boolean }>(
+                        'plugin.inspect',
+                        { name },
+                      )
+                      if (inspection.status !== 'accepted' || !inspection.official) throw Error()
+                      if (
+                        !window.confirm(
+                          name +
+                            ' · ' +
+                            t(
+                              '插件将以节点进程的权限运行。确认安装？',
+                              'This plugin runs with host privileges. Install?',
+                            ),
+                        )
+                      )
+                        return
+                      return bridge.rpc<Result>('plugin.install', { name, requestId: crypto.randomUUID() })
+                    })
+                  }
+                >
+                  {t('安装', 'Install')}
+                </button>
+              )
+            )}
+          </div>
+        ),
+      )}
     </details>
   )
 }
