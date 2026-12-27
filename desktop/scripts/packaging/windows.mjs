@@ -1,3 +1,4 @@
+import { applyWindowsBrand } from './windowsBrand.mjs';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -29,7 +30,10 @@ function runPowerShell(script, args, { capture = false } = {}) {
   let lastErr = null;
   for (const bin of candidates) {
     try {
-      return execFileSync(bin, ['-NoProfile', '-NonInteractive', '-Command', script, ...args], {
+      return execFileSync(bin, ['-NoProfile', '-NonInteractive', '-Command', script], {
+        env: { ...process.env, ARGO_ARCHIVE_SRC: args[0], ARGO_ARCHIVE_DEST: args[1] },
+        // The DSH dependency tree produces several MiB of ZIP entry names.
+        maxBuffer: 32 * 1024 * 1024,
         encoding: capture ? 'utf8' : undefined,
         stdio: capture ? ['ignore', 'pipe', 'pipe'] : 'inherit',
       });
@@ -49,7 +53,7 @@ function createZipArchive(sourceDir, zipPath) {
   if (process.platform === 'win32') {
     const script = [
       'Add-Type -AssemblyName System.IO.Compression.FileSystem;',
-      '[System.IO.Compression.ZipFile]::CreateFromDirectory($args[0], $args[1], [System.IO.Compression.CompressionLevel]::Optimal, $false);',
+      '[System.IO.Compression.ZipFile]::CreateFromDirectory($env:ARGO_ARCHIVE_SRC, $env:ARGO_ARCHIVE_DEST, [System.IO.Compression.CompressionLevel]::Optimal, $false);',
     ].join(' ');
     runPowerShell(script, [sourceDir, zipPath]);
   } else {
@@ -64,7 +68,7 @@ function listZipEntries(zipPath) {
   if (process.platform === 'win32') {
     const script = [
       'Add-Type -AssemblyName System.IO.Compression.FileSystem;',
-      '$z = [System.IO.Compression.ZipFile]::OpenRead($args[0]);',
+      '$z = [System.IO.Compression.ZipFile]::OpenRead($env:ARGO_ARCHIVE_SRC);',
       'try { $z.Entries | ForEach-Object { $_.FullName -replace "\\\\", "/" } } finally { $z.Dispose() }',
     ].join(' ');
     const output = runPowerShell(script, [zipPath], { capture: true });
@@ -73,7 +77,7 @@ function listZipEntries(zipPath) {
       .map((line) => line.trim())
       .filter(Boolean);
   }
-  const output = execFileSync('unzip', ['-Z1', zipPath], { encoding: 'utf8' });
+  const output = execFileSync('unzip', ['-Z1', zipPath], { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 });
   return output
     .split(/\r?\n/)
     .map((line) => line.trim())
@@ -96,39 +100,6 @@ export function verifyWindowsZip(zipPath) {
   return { entryCount: entries.size };
 }
 
-function maybePatchWindowsExecutable(exePath, iconPath, { numericVersion }) {
-  const rceditPath = process.env.RCEDIT_PATH?.trim();
-  if (!rceditPath || process.platform !== 'win32' || !fs.existsSync(rceditPath)) {
-    return { patched: false };
-  }
-  execFileSync(
-    rceditPath,
-    [
-      exePath,
-      '--set-icon',
-      iconPath,
-      '--set-file-version',
-      numericVersion,
-      '--set-product-version',
-      numericVersion,
-      '--set-version-string',
-      'ProductName',
-      APP_NAME,
-      '--set-version-string',
-      'FileDescription',
-      'Argo Super Agent',
-      '--set-version-string',
-      'CompanyName',
-      'Future Fantasy',
-      '--set-version-string',
-      'OriginalFilename',
-      `${APP_NAME}.exe`,
-    ],
-    { stdio: 'pipe' }
-  );
-  return { patched: true, rceditPath };
-}
-
 export function packageWindows({
   repoRoot,
   electronDist,
@@ -139,6 +110,7 @@ export function packageWindows({
   numericVersion,
   nodeBin,
   skipArchive,
+  skipSign,
 }) {
   const appStageDir = path.join(stageRoot, 'argo-windows-x64');
   fs.rmSync(appStageDir, { recursive: true, force: true });
@@ -177,7 +149,7 @@ export function packageWindows({
   fs.mkdirSync(appAssetsDir, { recursive: true });
   fs.copyFileSync(sourceIco, path.join(appAssetsDir, 'AppIcon.ico'));
 
-  const pePatch = maybePatchWindowsExecutable(newExe, stagedIco, { numericVersion });
+  const pePatch = skipSign ? { patched: false } : applyWindowsBrand(newExe, stagedIco, numericVersion);
 
   verifyStagedResources({ resourcesDir, platform: 'win32' });
 

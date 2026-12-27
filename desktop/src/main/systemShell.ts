@@ -3,17 +3,13 @@ import type { DesktopRuntimeStatusView } from '../shared/bridge.js';
 
 export const DEFAULT_QUICK_PANEL_SHORTCUT = 'Alt+Shift+A' as const;
 
-// Minimal valid 16x16 monochrome PNG (template icon for macOS menu bar & Windows tray).
-const FALLBACK_TRAY_ICON_DATA_URL =
-  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAWElEQVR42mNgGAX4gP///wxo4j///8eQ+P8fG0aXwG4Amk04XYBLAz4XkGUAg624DAZ5BZsYLsNQXYCXGcgGsH0G8gK7Gdg0EKUBm+GY7sFmAK5wG0oDAAClG39/5a1/8AAAAABJRU5ErkJggg==';
-
 export interface NativeImageLike {
   setTemplateImage?(option: boolean): void;
   isEmpty?(): boolean;
 }
 
 export interface NativeImageFactoryLike {
-  createFromDataURL(dataURL: string): NativeImageLike;
+  trayIcon(): NativeImageLike;
 }
 
 export interface MenuLike {
@@ -236,9 +232,9 @@ export class DesktopSystemShell {
     // 2. Tray / MenuBarExtra (skip in headless smoke mode unless explicitly provided)
     if (!this.options.headless && this.options.createTray) {
       try {
-        const icon = this.options.nativeImage.createFromDataURL(FALLBACK_TRAY_ICON_DATA_URL);
+        const icon = this.options.nativeImage.trayIcon();
         if (this.platform === 'darwin') {
-          icon.setTemplateImage?.(true);
+          icon.setTemplateImage?.(false);
         }
         const tray = this.options.createTray(icon);
         tray.setToolTip('Argo');

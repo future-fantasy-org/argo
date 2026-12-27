@@ -27,7 +27,7 @@ function createShellMocks(options = {}) {
   };
 
   const nativeImage = {
-    createFromDataURL(_url) {
+    trayIcon() {
       return {
         setTemplateImage(val) {
           templateImageSet = Boolean(val);
@@ -140,7 +140,7 @@ test('DesktopSystemShell installs menu, tray, globalShortcut, updates runtime st
   assert.equal(status.trayCreated, true);
   assert.equal(status.shortcutRegistered, true);
   assert.equal(status.shortcutAccelerator, DEFAULT_QUICK_PANEL_SHORTCUT);
-  assert.equal(mocks.getState().templateImageSet, true);
+  assert.equal(mocks.getState().templateImageSet, false);
 
   // Trigger registered global shortcut callback.
   const cb = mocks.registeredShortcuts.get(DEFAULT_QUICK_PANEL_SHORTCUT);

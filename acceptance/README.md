@@ -9,6 +9,7 @@
 - [CI](../.github/workflows/ci.yml) 在 PR 上执行仓库检查、图标校验、生产代码及 Web 构建产物的演示数据扫描、运行时测试、Web 检查与两端的核心测试。运行时测试包含[真实启动器与配置恢复](../runtime/test/byok-launcher.test.mjs)。
 - [UI Acceptance](../.github/workflows/ui-acceptance.yml) 提供独立的界面验收。选择待审分支运行，核对执行的提交号和每个作业的结论。手动触发命令为 `gh workflow run ui-acceptance.yml --ref "$(git branch --show-current)"`。打开对应运行记录的 Artifacts 下载截图和 Apple 结果包。
 - 新增界面用例要断言用户看得见的结果。涉及文件时，再从工作区校验正文与所属会话。失败后核对界面、请求次数与消息数，不以程序成功退出作为唯一依据。
+- [Desktop checks](../.github/workflows/desktop.yml) 在 Linux 上运行共享 React 工作台的双视口验收、Electron 全量测试和[真实 DSH 交付闭环](electron.playwright.mjs)。[Release](../.github/workflows/release.yml) 以 `desktop=electron`、`publish_release=false` 手动触发时只在 macOS 与 Windows 执行机上构建候选包并运行[安装包验收](desktop-package.mjs)，不发布任何内容。
 
 | 环境 | 验证了什么 | 另需验证 |
 | --- | --- | --- |
@@ -16,6 +17,7 @@
 | Windows 的 `-TestModel` | 真实 WinUI、独立 Node 和 DSH，回环测试服务只扮演外部模型。DSH 工具写入工作区 | 外部提供商、真实用户配置、服务端限流及错误 |
 | macOS（CI，回环模型替身） | 独立应用启动、DSH 在线、空态、导航，以及随包 DSH 写文件、画布预览、签收与 `ended/completed` | 外部提供商、真实用户配置；更窄显示器上的布局（#34） |
 | 本地真实网关 | 在完整 DSH 上执行工具并验证文件、预览与签收 | 网关运行在电脑时，移动端与浏览器仍依赖该电脑 |
+| Electron 候选包（macOS、Windows 执行机，回环模型替身） | 从 DMG / ZIP 安装后启动：签名、应用图标、托盘与全局快捷键、快速面板、窄窗航海图、中文输入、Keychain / DPAPI 存取且无明文密钥文件、随包 DSH 交付、编辑保存、签收、重启恢复与宿主退出 | 外部提供商、真实用户数据迁移、覆盖安装升级 |
 | Android WebView | 独立验证运行时启动、未授权失败、文件读写和配置脱敏 | 实体设备推理、后台保活与系统回收 |
 
 ## 先准备独立环境
@@ -112,3 +114,15 @@ pwsh -File acceptance/windows.ps1 -Exe dist/argo-windows-x64/Argo.Windows.exe -O
 - `-TestModel` 和 `-Live` 二选一。前者使用[本机模型替身](test-anthropic-model.mjs)，后者要求可用的模型账号。交付用例检查 `output/check9win.md`、预览 1159、关闭与签收。核对至少八张关键截图以及真实文件和最终状态。
 - `-ByokUi` 走恢复路径：先清除模型环境变量，在未配置时发送，断言出现写明缺少 API Key 的失败横幅并带「重试」和「配置模型与 API Key」两个按钮；从横幅进入设置保存并测试连接，回到横幅重试同一张工单，再核对落盘、预览与签收。截图为 `byok-failure-banner.png`、`byok-settings-saved.png` 及交付三张。
 - **升级回归** 先在旧版创建失败会话，保留真实 DSH 历史和工作区。新版打开同一目录，先重试旧会话，再新建会话。只记录脱敏结果。手工拼一个缺少 DSH 历史的票据无法覆盖恢复时的模型选择。
+
+## Electron 候选包
+
+先按 [desktop/README.md](../desktop/README.md) 构建候选包，再在仓库根目录运行[安装包验收](desktop-package.mjs)。脚本自行启动模型替身，用临时数据目录和不含开发机 Node 的 PATH 启动应用。
+
+```bash
+node desktop/scripts/package.mjs v0.3.0-rc.1
+node acceptance/desktop-package.mjs dist/desktop/Argo-v0.3.0-rc.1-macos-arm64.dmg --mock-keychain
+# Windows：node acceptance/desktop-package.mjs dist/desktop/Argo-v0.3.0-rc.1-windows-x64.zip
+```
+
+核对 `output/desktop` 中的 `panel.png`、`narrow-chart.png`、`preview.png`、`approved.png`、`reopened.png` 和 `metrics.json`（启动耗时、内存、凭据后端、图标校验）。只有 `metrics.json` 的 `keychain` 为 `system` 才证明系统钥匙串或 DPAPI 可用；`--mock-keychain` 只用于避免开发机产生钥匙串条目，不能作为凭据验收依据。

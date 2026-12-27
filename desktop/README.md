@@ -49,9 +49,17 @@ cd desktop
 npm run check          # TypeScript strict typecheck (main + preload + shared)
 npm run test:unit      # Security, IPC rejection, single-host supervisor, crash & exit cleanup tests
 npm run test:electron  # Real Electron window smoke test (local web/dist, sandbox, multi-window single host, zero orphan exit)
-npm test               # Full suite (unit + Electron smoke)
-node --test test/runtimeLocator.test.mjs test/packaging.test.mjs  # Strict packaged locator & dual-platform packaging tests
+npm test               # Every test/*.test.mjs file serially: unit, Electron smoke, keychain bridge, migration, locator, packaging
 ```
+
+From the repository root, two end-to-end suites drive the real embedded DSH with the loopback test model only:
+
+```bash
+node acceptance/electron.playwright.mjs            # Unpackaged Electron + web/dist: BYOK masking, delivery, ETag guards, sign-off
+node acceptance/desktop-package.mjs dist/desktop/Argo-v0.3.0-macos-arm64.dmg   # Installed candidate (or the Windows ZIP)
+```
+
+`desktop-package.mjs` installs the archive, starts it with an isolated data directory and a PATH without any developer Node, then checks the system tray, global shortcut, Quick Panel, narrow-window Nautical Chart, Chinese input, credential storage without a plaintext `argo-secrets.json`, delivery → preview → edit → save → sign-off, restart recovery, icon, and host exit. It writes screenshots and `metrics.json` to `output/desktop`. On a developer Mac pass `--mock-keychain` so the run does not create Keychain items; CI uses the real Keychain and DPAPI.
 
 ## Candidate Packaging (macOS arm64 DMG & Windows x64 ZIP)
 
@@ -92,7 +100,8 @@ Useful options for isolated local testing:
   - Windows candidate package uses `appId = com.futurefantasy.argo.desktop` and `Argo.exe` at ZIP root.
 - **Original project icons**:
   - macOS embeds `macos/Sources/ArgoMac/Resources/AppIcon.icns`.
-  - Windows bundles `windows/src/Argo.Windows/Assets/AppIcon.ico` into `resources/AppIcon.ico` and `resources/app/assets/AppIcon.ico` (and optionally patches `Argo.exe` PE icon/version metadata when `RCEDIT_PATH` is explicitly configured on Windows).
+  - Windows bundles `windows/src/Argo.Windows/Assets/AppIcon.ico` into `resources/AppIcon.ico` and `resources/app/assets/AppIcon.ico` and embeds the same Starboat icon into `Argo.exe` (via `resedit`, no external tool). Packaging verifies every icon size against the original PNG data.
+  - `npm run build` runs `scripts/starboat.mjs`, which extracts the 16/32/256 px frames of that ICO into `dist/icons/` for the development Dock icon, window icons, and the tray (`tray.png` + `tray@2x.png`).
 - **Embedded runtime & licenses**:
   - Embeds Node 24 (`resources/runtime/bin/node` or `node.exe`), `runtime/dist/`, `runtime/config/`, and production-only `runtime/node_modules/` (including `@deepseek-ai/dsh`, pruning `devDependencies` via `runtime/package-lock.json` without mutating the workspace).
   - Embeds built `web/dist/` into `resources/web/` and desktop main/preload into `resources/app/` (removing `default_app.asar`).

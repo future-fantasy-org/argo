@@ -163,12 +163,14 @@ jobs:
       - name: Post release summary comment to PR
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # This job has no checkout, so gh needs the repository explicitly.
+          GH_REPO: ${{ github.repository }}
           PR_NUMBER: ${{ needs.plan-release.outputs.pr_number }}
           TAG: ${{ needs.plan-release.outputs.tag }}
           RELEASE_BRANCH: ${{ needs.plan-release.outputs.release_branch }}
         run: |
           RELEASE_URL="https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}"
-          gh pr comment "$PR_NUMBER" --body "$(cat <<EOF
+          BODY="$(cat <<EOF
           ### Automated Release Published: [\`${TAG}\`](${RELEASE_URL})
 
           - **Release Branch**: \`${RELEASE_BRANCH}\`
@@ -176,3 +178,4 @@ jobs:
           - **Artifacts**: macOS (arm64 DMG), Windows (x64 ZIP), Android (APK), iOS (unsigned IPA & Simulator), \`SHA256SUMS.txt\`
           EOF
           )"
+          gh pr comment "$PR_NUMBER" --body "$BODY"

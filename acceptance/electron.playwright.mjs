@@ -101,10 +101,11 @@ async function run() {
   let electronApp = null;
 
   try {
-    const args = process.platform === 'linux' ? ['--no-sandbox', desktopRoot] : [desktopRoot];
+    // CI runners and developer machines must not see a Keychain prompt for Chromium safe storage.
+    const flags = process.platform === 'linux' ? ['--no-sandbox'] : process.platform === 'darwin' ? ['--use-mock-keychain'] : [];
     electronApp = await electron.launch({
       executablePath: electronExecutablePath,
-      args,
+      args: [...flags, desktopRoot],
       cwd: desktopRoot,
       env: {
         ...process.env,

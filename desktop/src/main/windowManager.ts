@@ -5,6 +5,7 @@ import { createSecureWebPreferences, validateNavigationUrl, type SecurityOriginO
 
 export interface WindowManagerOptions {
   preloadPath: string;
+  icon: string;
   supervisor: RuntimeSupervisor;
   securityOptions?: SecurityOriginOptions;
   devRendererUrl?: string | null;
@@ -88,6 +89,7 @@ export class DesktopWindowManager {
       minHeight: 600,
       title: windowOptions?.title ?? 'Argo',
       show: !this.options.headless,
+      icon: this.options.icon,
       webPreferences: createSecureWebPreferences(this.options.preloadPath),
     });
 
@@ -135,6 +137,7 @@ export class DesktopWindowManager {
       titleBarStyle: isMac ? 'hiddenInset' : undefined,
       title: 'Argo Quick Panel',
       show: false,
+      icon: this.options.icon,
       webPreferences: createSecureWebPreferences(this.options.preloadPath),
     });
 
