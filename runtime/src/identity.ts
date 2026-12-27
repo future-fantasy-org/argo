@@ -246,40 +246,50 @@ export class AgentIdentityStore {
     };
 
     this.load();
-    // Remove only untouched legacy bootstrap entries. Never delete records edited by a user.
+    // Remove ONLY provably untouched legacy bootstrap entries using exact full-field SHA-256
+    // fingerprints. Any record edited by a user (title, description, attachments, runs, status,
+    // or a different ID) is strictly preserved.
+    const sha256 = (value: string): string => createHash('sha256').update(value, 'utf8').digest('hex');
+
     const untouchedApprovals: Record<string, string> = {
       'apr-init-1': '写入产物 · output/',
       'apr-init-2': '读取资料 · 授权资料快照',
     };
     this.state.approvals = this.state.approvals.filter(
-      (a) => !(untouchedApprovals[a.id] === a.title && a.scope === 'always_allowed' && a.isolationScope === 'legacy_unscoped'),
+      (a) =>
+        !(
+          untouchedApprovals[a.id] === a.title &&
+          a.scope === 'always_allowed' &&
+          a.isolationScope === 'legacy_unscoped' &&
+          !a.detail
+        ),
     );
-    const untouchedTasks: Record<string, { scheduleLabel: string; cadence: string }> = {
-      'sch-1': { scheduleLabel: 'Tomorrow 11:00 AM', cadence: 'Daily' },
-      'sch-2': { scheduleLabel: 'Fri 15:30', cadence: 'Weekly' },
-    };
+
+    const untouchedTaskFingerprints = new Set([
+      '6729a7d101cda557d550b2f0a1e0d874fcb060279255022099f06bf355a629a1',
+      'aec2fd954afd9f38f06de6237f53871a3012bbecfa42400a439142635b0a56e3',
+    ]);
     this.state.scheduledTasks = this.state.scheduledTasks.filter((t) => {
-      const seed = untouchedTasks[t.id];
+      const fp = sha256(`${t.id}\0${t.title}\0${t.scheduleLabel}\0${t.cadence}`);
       return !(
-        seed &&
-        t.scheduleLabel === seed.scheduleLabel &&
-        t.cadence === seed.cadence &&
+        untouchedTaskFingerprints.has(fp) &&
         t.enabled === true &&
         t.isolationScope === 'legacy_unscoped'
       );
     });
+
+    const untouchedGoalFingerprints = new Set([
+      '70434d7632e6c186247428a01e779f8a080ec5349f681f9b4e5ebcf71b4fbdd3',
+      'c63298eb882fc5cdabd0d967d1a6fbcb5c1b9dc9fabb4031397f64fdab004f2d',
+    ]);
     this.state.goals = (this.state.goals ?? []).filter((g) => {
-      const isUntouchedLegacyDelivery =
-        g.id.startsWith('goal-') &&
-        g.id.endsWith('-delivery') &&
-        g.category === '项目交付';
-      const isUntouchedLegacyCadence =
-        g.id === 'goal-weekly-cadence' &&
-        g.title === '建立跨平台每周自动汇总机制';
+      const fp = sha256(`${g.id}\0${g.title}\0${g.description}`);
       return !(
-        (isUntouchedLegacyDelivery || isUntouchedLegacyCadence) &&
+        untouchedGoalFingerprints.has(fp) &&
         g.isolationScope === 'legacy_unscoped' &&
         g.status === 'active' &&
+        !g.linkedDocs?.length &&
+        !g.linkedRunIds?.length &&
         !g.subGoals?.length &&
         !g.discussions?.length
       );
