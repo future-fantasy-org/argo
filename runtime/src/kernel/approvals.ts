@@ -18,14 +18,17 @@ export class ToolApprovals {
     return [...this.pending.values()].map(({ request }) => ({ ...request }));
   }
 
-  wait(request: ToolApproval): Promise<Decision> {
-    if (this.pending.has(request.approvalId)) return Promise.resolve('deny');
+  wait(request: ToolApproval, signal?: AbortSignal): Promise<Decision> {
+    if (signal?.aborted || this.pending.has(request.approvalId)) return Promise.resolve('deny');
     return new Promise((resolve) => {
-      const timer = setTimeout(() => this.decide(request.approvalId, 'deny'), this.timeoutMs);
+      const abort = () => this.decide(request.approvalId, 'deny');
+      const timer = setTimeout(abort, this.timeoutMs);
+      signal?.addEventListener('abort', abort, { once: true });
       this.pending.set(request.approvalId, {
         request,
         settle: (decision) => {
           clearTimeout(timer);
+          signal?.removeEventListener('abort', abort);
           resolve(decision);
         },
       });

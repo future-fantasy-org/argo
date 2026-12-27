@@ -12,7 +12,7 @@ const __dirname = path.dirname(__filename);
 const runtimeRoot = path.resolve(__dirname, '..');
 const launcherPath = path.join(runtimeRoot, 'dist', 'launcher.js');
 
-function startLoopbackModelServer() {
+function startLoopbackModelServer(openAiKey = 'sk-test-openai-2222') {
   const requests = [];
 
   const server = http.createServer((req, res) => {
@@ -101,7 +101,7 @@ function startLoopbackModelServer() {
       // OpenAI Chat Completions SSE (supports multi-turn tool calling with reasoning_content + 500 secret-echo test)
       if (req.method === 'POST' && req.url?.startsWith('/v1/chat/completions')) {
         const auth = req.headers['authorization'];
-        if (auth !== 'Bearer sk-test-openai-2222') {
+        if (auth !== 'Bearer ' + openAiKey) {
           res.writeHead(401, { 'content-type': 'application/json' });
           res.end(JSON.stringify({ error: { message: 'Invalid bearer token', type: 'invalid_request_error' } }));
           return;
@@ -928,5 +928,59 @@ test('a reply that cannot be dispatched leaves the ticket blocked with the reaso
     if (rt) await rt.stop();
     await modelServer.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('remote DSH pauses before writing, rejects a stale grant and preserves edits at sign-off', { timeout: 60_000 }, async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'argo-tool-approval-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const dataDir = path.join(root, 'data');
+  const dshHome = path.join(root, 'dsh');
+  fs.mkdirSync(dataDir);
+  fs.mkdirSync(dshHome);
+  const key = crypto.randomUUID();
+  const model = await startLoopbackModelServer(key);
+  t.after(model.close);
+  const rt = await launchRealRuntime({ dataDir, dshHome, extraEnv: { ARGO_REQUIRE_APPROVAL: '1' } });
+  t.after(rt.stop);
+  const rpc = async (method, params = {}) => {
+    const { body } = await apiJson(rt, 'POST', '/v1/rpc', { jsonrpc: '2.0', id: 'approval-test', method, params });
+    if (body.error) throw new Error(method + ' ' + body.error.code);
+    return body.result;
+  };
+  const config = await apiJson(rt, 'PUT', '/v1/config', {
+    baseUrl: 'http://127.0.0.1:' + model.port + '/v1', protocol: 'openai', model: 'custom-openai-model', apiKey: key,
+  });
+  assert.equal(config.status, 200);
+
+  for (const decision of ['deny', 'allow']) {
+    const created = await apiJson(rt, 'POST', '/v1/superagent/tickets', {
+      spaceId: 'local', ownerId: 'owner', chatKind: 'side', title: decision, prompt: 'WRITE_BYOK_TOOL_1159',
+    });
+    const ticketId = created.body.ticket.id;
+    let pending;
+    for (let i = 0; i < 100 && !pending; i++) {
+      await new Promise(resolve => setTimeout(resolve, 100));
+      pending = (await rpc('approval.list')).approvals[0];
+    }
+    assert.ok(pending, 'the tool must wait for a decision');
+    assert.match(pending.action, /write/i);
+    const { approvalId, argoSessionId } = pending;
+    const file = { argoSessionId, path: 'output/byok-openai-write.md' };
+    await assert.rejects(rpc('workspace.read', file));
+    assert.equal((await rpc('approval.resolve', { approvalId, decision })).ok, true);
+    await assert.rejects(rpc('approval.resolve', { approvalId, decision: 'allow' }), /approval.resolve/);
+    const ticket = await waitForTicketStage(rt, ticketId, item => ['awaiting_review', 'blocked'].includes(item.stage));
+    const output = path.join(ticket.workspacePath, file.path);
+    if (decision === 'deny') {
+      assert.equal(fs.existsSync(output), false);
+      continue;
+    }
+    const source = await rpc('workspace.read', file);
+    assert.equal(source.content.trim(), '1159');
+    await rpc('workspace.write', { ...file, expectedEtag: source.etag, content: 'reviewed', sourceTruncated: false });
+    const signed = await rpc('ticket.approve', { ticketId });
+    assert.equal(signed.signedOff, true);
+    assert.equal(signed.artifactBody.trim(), 'reviewed');
   }
 });

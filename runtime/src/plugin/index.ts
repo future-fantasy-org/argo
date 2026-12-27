@@ -873,16 +873,26 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
   const approvals = new ToolApprovals();
   const requireApproval = process.env.ARGO_REQUIRE_APPROVAL === '1' ||
     !['127.0.0.1', '::1', 'localhost'].includes(host);
+  // Only add a decision to calls the existing policy would allow. Workspace guards still run after a grant.
+  if (requireApproval && runtimeMode === 'superagent') {
+    ctx.on('tools/pre-execute', async (execution, next) => {
+      const policy = await next();
+      const name = execution.name.toLowerCase();
+      if (policy.kind !== 'allow' || READ_ONLY_TOOL_ALLOWLIST.has(name) || name === 'todo_write') return policy;
+      const step = humanizeToolCall(name, execution.arguments);
+      return { kind: 'ask', reason: step.runningLabelZh };
+    });
+  }
   ctx.on('approval/request', async (req) => {
     const activeRun = activeRunByDshId.get(req.agent.session.id);
     if (runtimeMode === 'superagent') {
-      if (!requireApproval) return 'allowed-once';
+      if (!requireApproval || req.signal?.aborted) return 'rejected';
       if (!activeRun || !argoRouter) return 'rejected';
       const request = {
         approvalId: randomUUID(), runId: activeRun.runId, argoSessionId: activeRun.argoSessionId,
         action: req.toolName, purpose: req.reason || '',
       };
-      const decision = approvals.wait(request);
+      const decision = approvals.wait(request, req.signal);
       argoRouter.emit('approval_request', request, {
         runId: activeRun.runId, argoSessionId: activeRun.argoSessionId, traceId: activeRun.traceId,
       });

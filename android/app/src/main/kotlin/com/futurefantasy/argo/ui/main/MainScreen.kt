@@ -40,7 +40,7 @@ fun MainScreen(modifier: Modifier = Modifier) {
         factory = viewModelFactory {
             initializer {
                 val prefs = application.getSharedPreferences("remote_node", 0)
-                val vault = KeystoreSecretStore(application)
+                val vault = KeystoreSecretStore(application, "argo.node.credentials")
                 val node = RemoteNode(
                     read = { vault.get("node.$it") },
                     save = { url, token -> vault.set("node.$url", token) },

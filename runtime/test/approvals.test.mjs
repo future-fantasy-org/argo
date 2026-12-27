@@ -21,3 +21,14 @@ test('timeout fails closed and expires the decision', async () => {
   assert.equal(queue.decide('expired', 'allow'), false);
   assert.deepEqual(queue.list(), []);
 });
+
+test('cancelling a tool invalidates the request before a later approval arrives', async () => {
+  const queue = new ToolApprovals();
+  const controller = new AbortController();
+  const item = {approvalId: 'pending', runId: 'first'};
+  const answer = queue.wait(item, controller.signal);
+  controller.abort();
+  assert.equal(await answer, 'deny');
+  assert.equal(queue.decide(item.approvalId, 'allow'), false);
+  assert.equal(await queue.wait(item, controller.signal), 'deny');
+});
