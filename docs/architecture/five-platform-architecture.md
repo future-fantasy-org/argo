@@ -32,7 +32,7 @@
 | | `@futurefantasy/argo-host-embedded` | 面向 iOS、Android 与纯静态 Web 的嵌入式单文件 Bundle 及进程内 WASM 工具箱 |
 | | `@futurefantasy/argo-web` | 独立浏览器应用与 Electron 共享工作台（`web/`） |
 | **macOS / iOS** | Bundle ID 为 `com.futurefantasy.argo.macos` / `com.futurefantasy.argo.ios` | 桌面迁移保留应用身份，iOS 保持原生 |
-| **Electron（TypeScript）** | `@futurefantasy/argo-desktop`（规划） | macOS 与 Windows 主进程、preload、系统适配及打包 |
+| **Electron（TypeScript）** | `@futurefantasy/argo-desktop`（候选，未发布） | macOS 与 Windows 主进程、preload、系统适配及打包 |
 | **Android（Kotlin）** | Package：`com.futurefantasy.argo` | 独立 Jetpack Compose 原生 UI 工程与宿主桥接层 |
 | **Windows** | `FutureFantasy.Argo` | 保留产品标识。现有 WinUI 3 用于过渡期发布与回退 |
 
@@ -152,7 +152,7 @@ L0   argo-host-node（桌面、自托管 Web） / argo-host-embedded（移动、
 
 ### 6.1 实现归属与验收基准
 
-- **桌面工作台**在 `web/` 维护。迁移时对照现有 `macos/` 的布局、主副对话、文件画布、星舟与航海图。切换后以共享 React 工作台和验收用例为准。
+- **桌面工作台**在 `web/` 维护，布局、主副对话、文件画布、星舟与航海图对照现有 `macos/` 实现，并配套验收用例。发布切换前仍以原生 macOS 为对照基准，切换后以共享 React 工作台和验收用例为准。
 - **`ios/`（移动端真源）**：定义移动窄屏布局（对话首页 + 左侧会话与工作区抽屉 + 顶部星舟航海图弹层 + 全屏文件阅读编辑），`android/` 与 `web/` 移动布局严格对齐。
 - **桌面系统功能**在 `desktop/` 适配，分别在 macOS 和 Windows 安装包验证。旧原生工程保留必要修复与回退能力。
 
@@ -201,7 +201,7 @@ argo/
 │   │   ├── host-embedded/       # 嵌入式零 Node 运行时入口与 Bundle 构建
 │   │   └── plugin/              # DSH Cordis 插件（持续向 kernel/ 拆分收敛）
 │   └── fixtures/                # 黄金协议事件流样本（.jsonl）
-├── desktop/                     # 【规划】Electron 主进程、preload、系统集成和打包
+├── desktop/                     # 【Electron 候选】主进程、preload、系统集成和打包
 ├── macos/                       # 【迁移参照与回退】SwiftUI + AppKit 桌面客户端
 ├── ios/                         # SwiftUI + Headless WKWebView
 ├── android/                     # 【对齐 ios/】Kotlin Compose（目标：Headless WebView + ForegroundService）
@@ -219,8 +219,8 @@ argo/
    - 已落地 `runtime/src/protocol.ts`、`kernel/config.ts`（BYOK）、`kernel/pool.ts`（Worker 并发池）、`kernel/router.ts`（JSON-RPC 路由 + `seq` 重放 + ETag 防截断写保护）及 `host-embedded/` 核心。
    - 待完成：彻底拆解 `runtime/src/plugin/index.ts`、落地单库 SQLite（WAL）持久化。
 2. **Phase 2：桌面端独立包闭环与移动端真源对齐（进行中）**
-   - 已完成：`macos/` 与 `windows/` 随包内嵌便携 Node 24 + DSH 运行时；`ios/`、`android/`、`web/` 完成 UI 对齐与真实 HTTP 网关交付闭环。
-   - 待完成：按 [Electron 桌面决策](electron-desktop.md) 交付共享工作台和两个候选包，演练升级回退。继续完善移动端工具能力。
+   - 已完成：`macos/` 与 `windows/` 随包内嵌便携 Node 24 + DSH 运行时；`ios/`、`android/`、`web/` 完成 UI 对齐与真实 HTTP 网关交付闭环；`desktop/` Electron 宿主、`web/` 共享工作台、系统集成、系统凭据桥接与双端候选包打包脚本已合入（#42–#46、#49），Linux CI 校验见 #43，#51 提供图标统一、安装包验收脚本与演练入口。
+   - 待完成：按 [Electron 桌面决策](electron-desktop.md) 演练升级回退并评审发布切换。双端候选包已通过[干净安装验收](electron-desktop.md#双端干净安装记录)，切换前自动发布只构建原生桌面包。继续完善移动端工具能力。
 3. **Phase 3：全五端脱离网关独立运行（待推进）**
    - 完善 Android 无界面 WebView 的后台任务与恢复验证。
    - 在 `web/` 补齐纯静态 `Dedicated Web Worker` + OPFS 模式，与自托管 Node 模式并存。
