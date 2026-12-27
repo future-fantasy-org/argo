@@ -2,8 +2,19 @@ import AppKit
 import SwiftUI
 import ArgoCore
 
+final class ArgoAppDelegate: NSObject, NSApplicationDelegate {
+    @MainActor static var onWillTerminate: (() -> Void)?
+
+    func applicationWillTerminate(_ notification: Notification) {
+        MainActor.assumeIsolated {
+            Self.onWillTerminate?()
+        }
+    }
+}
+
 @main
 struct ArgoMacApp: App {
+    @NSApplicationDelegateAdaptor(ArgoAppDelegate.self) private var appDelegate
     @State private var store = ArgoStore()
     @State private var showSearchSheet = false
     @State private var showNewWorkSheet = false
@@ -30,6 +41,9 @@ struct ArgoMacApp: App {
             )
             .preferredColorScheme(store.theme == .dark ? .dark : .light)
             .onAppear {
+                ArgoAppDelegate.onWillTerminate = { [store] in
+                    store.disconnectDsh()
+                }
                 NSApp.appearance = NSAppearance(named: store.theme == .dark ? .darkAqua : .aqua)
                 _ = ensureQuickPanel()
                 NSApp.activate(ignoringOtherApps: true)
