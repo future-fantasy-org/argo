@@ -19,7 +19,7 @@ Argo 已完成 **统一运行时协议与内核模块化**、**macOS 与 Windows
 | 模块 / 能力 | 源码位置 | 当前状态 | 说明 |
 | --- | --- | --- | --- |
 | **Argo Protocol (`argo-rpc` v1.0)** | [`runtime/src/protocol.ts`](../runtime/src/protocol.ts) | **已落地** | 传输无关 JSON-RPC 2.0 + 递增 `seq` 事件流 + 能力清单 + `HostAdapter` 抽象，零 `node:*` 依赖 |
-| **BYOK 模型配置（免 `~/.dsh`）** | [`runtime/src/kernel/config.ts`](../runtime/src/kernel/config.ts) | **已落地** | 支持 `apiKey` + `baseUrl` 配置、脱敏视图、自动识别 Anthropic Messages / OpenAI Chat Completions 协议、连通性检测 |
+| **BYOK 模型配置（免 `~/.dsh`）** | [`runtime/src/kernel/config.ts`](../runtime/src/kernel/config.ts) · [`runtime/src/plugin/credentialBridge.ts`](../runtime/src/plugin/credentialBridge.ts) | **已落地** | 支持 `apiKey` + `baseUrl` 配置、脱敏视图、自动识别 Anthropic Messages / OpenAI Chat Completions 协议、连通性检测；Node 宿主保存密钥时同步桥接进 DSH 凭据查找（修复设置"已配置"却报 `MISSING_CREDENTIAL`，#26） |
 | **单宿主多 Worker 并发池** | [`runtime/src/kernel/pool.ts`](../runtime/src/kernel/pool.ts) | **已落地** | 1 个运行时宿主承载 1 个 Supervisor + N 个隔离 Worker（默认 3，上限 8），提供 `pool_*` 编排工具与星舟聚合态 |
 | **JSON-RPC 路由与防截断写保护** | [`runtime/src/kernel/router.ts`](../runtime/src/kernel/router.ts) | **已落地** | 统一 `/v1/rpc`、事件环形缓冲与 `fromSeq` 重放、工作区 `etag` 乐观锁与截断文件写保护 |
 | **纯 JS LLM 客户端** | [`runtime/src/kernel/llmClient.ts`](../runtime/src/kernel/llmClient.ts) | **已落地** | 基于注入 `HostFetch` 的 Anthropic / OpenAI 兼容客户端，支持工具调用，零 Node 依赖 |

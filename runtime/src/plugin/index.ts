@@ -8,6 +8,7 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { Agent, AgentHandle, AgentStatus, AssistantStreamFrame } from '@deepseek-ai/dsh-agent';
 import { installModelSelection } from '@deepseek-ai/dsh-agent';
 import { brandString } from '@deepseek-ai/dsh-brand';
+import type {} from '@deepseek-ai/dsh-credentials';
 import { createUserMessage } from '@deepseek-ai/dsh-llm';
 import type { Session, SessionEvent, SessionId } from '@deepseek-ai/dsh-session';
 import type {} from '@deepseek-ai/dsh-session-persistence';
@@ -38,10 +39,15 @@ import {
   type PoolWorkerNode,
   type PoolWorkerStatus,
 } from '../protocol.js';
-import { ArgoProviderConfigStore } from '../kernel/config.js';
+import { ArgoProviderConfigStore, normalizeBaseUrl } from '../kernel/config.js';
 import { WorkerPoolManager } from '../kernel/pool.js';
 import { ArgoProtocolRouter } from '../kernel/router.js';
 import { createNodeKvAdapter, createNodeSecretAdapter } from '../kernel/nodeAdapters.js';
+import {
+  bridgeProviderApiKey,
+  syncProviderApiKeyAtBoot,
+  type HarnessCredentialBridgeTarget,
+} from './credentialBridge.js';
 import type {
   AskSessionRequest,
   AuthorizedDocInput,
@@ -56,7 +62,7 @@ import type {
 } from '../types.js';
 
 export const name = 'argo-bridge';
-export const inject = ['agents', 'llm', 'sessionPersistence', 'sessions', 'tools'] as const;
+export const inject = ['agents', 'credentials', 'llm', 'sessionPersistence', 'sessions', 'tools'] as const;
 
 export interface ArgoBridgeConfig {
   host?: string;
@@ -310,6 +316,16 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
     secrets: createNodeSecretAdapter(dataDir),
     env: process.env,
   });
+  const harnessCredentials: HarnessCredentialBridgeTarget = { credentials: ctx.credentials, env: process.env };
+  // A key the harness never saw — saved by a build without the bridge, or into a fresh harness home — is handed
+  // over now; later saves go through bridgeProviderApiKey in PUT /v1/config.
+  void providerConfig
+    .resolve()
+    .then((resolved) => syncProviderApiKeyAtBoot(harnessCredentials, resolved))
+    .catch((err: unknown) => {
+      // Without the hand-over a saved key still fails every turn with MISSING_CREDENTIAL.
+      console.error(`[argo-bridge] harness credential sync failed: ${err instanceof Error ? err.message : String(err)}`);
+    });
   const queuedTicketDocs = new Map<string, { docs: AuthorizedDocInput[]; language: 'zh' | 'en' }>();
 
   const nodeCapabilities: ArgoCapability[] =
@@ -1524,6 +1540,10 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
       if (pathname === '/v1/config' && (req.method === 'GET' || req.method === 'PUT')) {
         if (req.method === 'PUT') {
           const body = await readJsonBody<ArgoProviderConfigInput>(req);
+          const baseUrl = normalizeBaseUrl(body.baseUrl);
+          // The harness executes turns from its own credential lookup: hand the key over before Argo's config
+          // reports the provider as configured, so a store failure surfaces here instead of on the next turn.
+          await bridgeProviderApiKey(harnessCredentials, { baseUrl, apiKey: body.apiKey });
           const updated = await providerConfig.update(body);
           argoRouter.emit('config_update', { provider: updated });
           sendJson(res, 200, updated);

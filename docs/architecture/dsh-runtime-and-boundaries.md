@@ -60,6 +60,8 @@
 - 客户端只需配置 `baseUrl` + `apiKey`（及可选 `model` / `protocol`），无需预先配置 `~/.dsh` 或依赖外部 Agent 服务。
 - 自动识别并兼容 **Anthropic Messages**（如 `https://api.deepseek.com/anthropic`）与 **OpenAI Chat Completions**（如 `https://api.deepseek.com/v1`、`https://api.openai.com/v1`、OpenRouter、Ollama、vLLM 等）两类接口。
 - 密钥仅存于宿主安全存储（Node 宿主采用 `0o600` 权限密钥文件，移动端规划接入 Keychain / Keystore），协议与界面永远只暴露脱敏后的视图（`maskedApiKey`）。
+- **Node 宿主的凭据桥接**（[`runtime/src/plugin/credentialBridge.ts`](../../runtime/src/plugin/credentialBridge.ts)）：对话由 DSH 执行，其 `llm-deepseek-api-key` 路由（`deepseek-official`）每轮都从 harness credentials 服务（`$DSH_HOME/.credentials.yaml`）或启动环境变量 `DEEPSEEK_API_KEY` 解析密钥，并不读取 Argo 的配置存储。`PUT /v1/config` 保存密钥时同步写入该凭据服务；运行时启动时把已保存的密钥补交给尚无凭据的 harness（已有的 harness 凭据不会被启动覆盖）。DSH 按请求解析凭据，保存后无需重启。缺少这一步时，设置页显示"已配置"而每轮执行都以 `MISSING_CREDENTIAL` 失败（#26）。
+- 桥接只在 `baseUrl` 与该路由实际发往的部署同源时转发密钥（官方地址，或 `DEEPSEEK_BASE_URL` 指向的部署）；第三方端点的密钥不会被送往 DeepSeek。`model` 与第三方 `baseUrl` 目前只作用于连通性检测与内嵌宿主（iOS / Android / 零后端 Web）的直连执行，尚未作用于 DSH 路由。
 
 ---
 
