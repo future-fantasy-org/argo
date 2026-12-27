@@ -226,11 +226,11 @@ jobs:
               throw "Missing required Windows acceptance screenshot: $p"
             }
           }
-      - name: Run Windows UIA acceptance (Zero-Env BYOK saved via Settings UI)
+      - name: Run Windows UIA acceptance (Zero-Env recovery: missing-key banner -> Settings -> retry)
         shell: pwsh
         run: |
           pwsh -File acceptance/windows.ps1 -Exe dist/argo-windows-x64/Argo.Windows.exe -OutDir output/windows-byok-ui -ByokUi
-          foreach ($shot in @("home.png", "byok-settings-saved.png", "delivery.png", "after-close-canvas.png", "approved.png")) {
+          foreach ($shot in @("home.png", "byok-failure-banner.png", "byok-settings-saved.png", "delivery.png", "after-close-canvas.png", "approved.png")) {
             $p = Join-Path "output/windows-byok-ui" $shot
             if (!(Test-Path $p) -or (Get-Item $p).Length -le 0) {
               throw "Missing required Windows BYOK-UI acceptance screenshot: $p"

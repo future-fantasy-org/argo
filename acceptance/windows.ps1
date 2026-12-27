@@ -78,6 +78,25 @@ function Wait-VisibleText($Parent, $Needle, $Seconds = 15) {
     throw "Visible UIA text containing '$Needle' not found within ${Seconds}s"
 }
 
+function Wait-VisibleTextAny($Parent, $Needles, $Seconds = 15) {
+    $until = [DateTime]::UtcNow.AddSeconds($Seconds)
+    do {
+        try {
+            $all = $Parent.FindAll($scope, [System.Windows.Automation.Condition]::TrueCondition)
+            for ($i = 0; $i -lt $all.Count; $i++) {
+                $nm = $all[$i].Current.Name
+                if ($nm) {
+                    foreach ($needle in $Needles) {
+                        if ($nm.Contains($needle)) { return $all[$i] }
+                    }
+                }
+            }
+        } catch {}
+        Start-Sleep -Milliseconds 400
+    } while ([DateTime]::UtcNow -lt $until)
+    throw "Visible UIA text containing any of [$($Needles -join ' | ')] not found within ${Seconds}s"
+}
+
 function Invoke-Control($Element) {
     $Element.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
 }
@@ -330,11 +349,48 @@ try {
         throw "Draft lost after switching back to Light theme: '$lightVal'"
     }
 
-    # 5. Composer & Full Delivery E2E Check (-Live real model, -TestModel env double, OR -ByokUi zero-env Settings UI save)
+    # 5. Composer & Full Delivery E2E Check (-Live real model, -TestModel env double, OR -ByokUi zero-env recovery)
+    $newSideBtn = Wait-Control $window $id "chat.newSide" 10
+    Invoke-Control $newSideBtn
+    Start-Sleep -Milliseconds 400
+    $edit = Wait-Control $window $id "chat.input" 10
+    $pattern = $edit.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+    $prompt = "Compute 913 + 246 and save only the number to output/check9win.md"
+    $pattern.SetValue($prompt)
+    if ($pattern.Current.Value -ne $prompt) { throw "Composer lost input" }
+
+    $enableUntil = [DateTime]::UtcNow.AddSeconds(10)
+    $sendEnabled = $false
+    do {
+        $freshSend = Find-Control $window $id "chat.send"
+        if ($freshSend -and $freshSend.Current.IsEnabled) {
+            $send = $freshSend
+            $sendEnabled = $true
+            break
+        }
+        Start-Sleep -Milliseconds 300
+    } while ([DateTime]::UtcNow -lt $enableUntil)
+    if (-not $sendEnabled) { throw "Send still disabled after 10s polling" }
+    Save-Window composer
+
     if ($ByokUi.IsPresent) {
         Add-Type -AssemblyName System.Windows.Forms
-        $settingsBtn = Wait-Control $window $id "sidebar.settings" 10
-        $settingsBtn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+        # 5a. Nothing is configured yet: this send must fail with a banner that names the missing
+        #     API key and offers Retry + a Settings entry (never a silent or generic failure).
+        Invoke-Control $send
+        $bannerSettingsBtn = Wait-Control $window $id "chat.openSettings" 30
+        $bannerRetryBtn = Wait-Control $window $id "chat.retry" 10
+        Assert-InsideWindow $window $bannerSettingsBtn "chat.openSettings (failure banner)"
+        Assert-InsideWindow $window $bannerRetryBtn "chat.retry (failure banner)"
+        $bannerTitle = Wait-VisibleTextAny $window @("尚未配置模型 API Key", "Model API key required") 10
+        Assert-InsideWindow $window $bannerTitle "failure banner title"
+        if (Find-Control $window $id "chat.signoff") {
+            throw "A blocked ticket must not offer sign-off"
+        }
+        Save-Window byok-failure-banner
+
+        # 5b. Recover through the banner's own Settings entry (the sidebar shortcut is not used).
+        Invoke-Control $bannerSettingsBtn
         $urlBox = Wait-Control $window $id "settings.byok.baseUrl" 10
         $keyBox = Wait-Control $window $id "settings.byok.apiKey" 10
         $modelBox = Wait-Control $window $id "settings.byok.model" 10
@@ -363,32 +419,15 @@ try {
         Save-Window byok-settings-saved
         [System.Windows.Forms.SendKeys]::SendWait("{ESC}")
         Start-Sleep -Milliseconds 400
-    }
-    $newSideBtn = Wait-Control $window $id "chat.newSide" 10
-    Invoke-Control $newSideBtn
-    Start-Sleep -Milliseconds 400
-    $edit = Wait-Control $window $id "chat.input" 10
-    $pattern = $edit.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
-    $prompt = "Compute 913 + 246 and save only the number to output/check9win.md"
-    $pattern.SetValue($prompt)
-    if ($pattern.Current.Value -ne $prompt) { throw "Composer lost input" }
 
-    $enableUntil = [DateTime]::UtcNow.AddSeconds(10)
-    $sendEnabled = $false
-    do {
-        $freshSend = Find-Control $window $id "chat.send"
-        if ($freshSend -and $freshSend.Current.IsEnabled) {
-            $send = $freshSend
-            $sendEnabled = $true
-            break
-        }
-        Start-Sleep -Milliseconds 300
-    } while ([DateTime]::UtcNow -lt $enableUntil)
-    if (-not $sendEnabled) { throw "Send still disabled after 10s polling" }
-    Save-Window composer
+        # 5c. Retry the very same ticket from the banner: this is the "send/retry after provider
+        #     setup" path from issue #26, not a fresh message.
+        $bannerRetryBtn = Wait-Control $window $id "chat.retry" 10
+        Invoke-Control $bannerRetryBtn
+    }
 
     if ($Live.IsPresent -or $TestModel.IsPresent -or $ByokUi.IsPresent) {
-        Invoke-Control $send
+        if (-not $ByokUi.IsPresent) { Invoke-Control $send }
         $until = [DateTime]::UtcNow.AddSeconds(120)
         $file = $null
         do {
@@ -451,6 +490,9 @@ try {
     if ($Live.IsPresent -or $TestModel.IsPresent -or $ByokUi.IsPresent) {
         $expectedShots += @("delivery.png", "after-close-canvas.png", "approved.png")
     }
+    if ($ByokUi.IsPresent) {
+        $expectedShots += @("byok-failure-banner.png", "byok-settings-saved.png")
+    }
     foreach ($shot in $expectedShots) {
         $p = Join-Path $OutDir $shot
         if (!(Test-Path $p) -or (Get-Item $p).Length -le 0) {
@@ -460,7 +502,7 @@ try {
 
     if ($proc.HasExited) { throw "Unexpected app exit" }
     if ($ByokUi.IsPresent) {
-        Write-Output "[BYOK-UI] Windows zero-env Settings UI BYOK save -> real DSH write tool -> check9win.md=1159 -> canvas.body preview open/close -> sign-off PASS (model layer = local loopback test double, NOT real LLM inference)"
+        Write-Output "[BYOK-UI] Windows zero-env recovery (send -> missing-key banner -> Settings from the banner -> retry the same ticket -> real DSH write tool -> check9win.md=1159 -> canvas.body preview open/close -> sign-off) PASS (model layer = local loopback test double, NOT real LLM inference)"
     } elseif ($TestModel.IsPresent) {
         Write-Output "[TEST-MODEL] Windows bundled DSH E2E (UI -> real DSH write tool -> check9win.md=1159 -> canvas.body preview open/close -> sign-off) PASS (model layer = local loopback test double, NOT real LLM inference)"
     } elseif ($Live.IsPresent) {

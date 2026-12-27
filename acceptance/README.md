@@ -101,4 +101,5 @@ pwsh -File acceptance/windows.ps1 -Exe dist/argo-windows-x64/Argo.Windows.exe -O
 
 - 默认模式检查启动、布局、空输入、草稿、深色主题、星舟与输入框。运行时应写入自己的启动配置。
 - `-TestModel` 和 `-Live` 二选一。前者使用[本机模型替身](test-anthropic-model.mjs)，后者要求可用的模型账号。交付用例检查 `output/check9win.md`、预览 1159、关闭与签收。核对至少八张关键截图以及真实文件和最终状态。
+- `-ByokUi` 走恢复路径：先清除模型环境变量，在未配置时发送，断言出现写明缺少 API Key 的失败横幅并带「重试」和「配置模型与 API Key」两个按钮；从横幅进入设置保存并测试连接，回到横幅重试同一张工单，再核对落盘、预览与签收。截图为 `byok-failure-banner.png`、`byok-settings-saved.png` 及交付三张。
 - **升级回归** 先在旧版创建失败会话，保留真实 DSH 历史和工作区。新版打开同一目录，先重试旧会话，再新建会话。只记录脱敏结果。手工拼一个缺少 DSH 历史的票据无法覆盖恢复时的模型选择。
