@@ -71,3 +71,4 @@ AppPackages/
 BundleArtifacts/
 *.user
 *.suo
+/dist/
