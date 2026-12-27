@@ -22,7 +22,7 @@ docs/
 │   └── voyage-and-context.md                  # 航海图（航程 / 船舱）与企业上下文
 └── verification/                              # 多端对齐与验收
     ├── README.md                              # 验收文档索引
-    ├── ui-parity.md                           # 桌面与移动端基准、字体、交互及 UI01–UI07 回归用例
+    ├── ui-parity.md                           # 桌面与移动端基准、字体、交互及 UI01–UI10 回归用例
     ├── platform-matrix.md                     # 五端能力对照矩阵与实现差距
     └── acceptance-scenarios.md                # Super Agent 核心场景与 16 条关键边界验收清单
 ```
