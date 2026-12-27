@@ -52,7 +52,7 @@ INST_STATUS=${PIPESTATUS[0]}
 set -e
 
 mkdir -p "$OUT_DIR"
-for shot in home.png health.png delivery.png preview.png approved.png; do
+for shot in ondevice.png home.png health.png delivery.png preview.png approved.png; do
   adb exec-out run-as "$PKG" cat "files/acceptance/$shot" > "$OUT_DIR/$shot" 2>/dev/null || rm -f "$OUT_DIR/$shot"
 done
 ls -lh "$OUT_DIR" || true
@@ -67,11 +67,29 @@ if ! grep -q "OK (1 test)" "$LOG_FILE"; then
   exit 1
 fi
 
-for shot in home.png health.png delivery.png preview.png approved.png; do
+for shot in ondevice.png home.png health.png delivery.png preview.png approved.png; do
   if [ ! -s "$OUT_DIR/$shot" ]; then
     echo "::error::Missing or empty Android acceptance screenshot: $OUT_DIR/$shot"
     exit 1
   fi
 done
 
-echo "[android-ui-acceptance] PASS: OK (1 test) and all 5 screenshots verified in $OUT_DIR"
+EMBEDDED_LOG="/tmp/argo-android-embedded.log"
+set +e
+adb shell am instrument -w \
+  -e class com.futurefantasy.argo.runtime.EmbeddedRuntimeHostTest \
+  com.futurefantasy.argo.test/androidx.test.runner.AndroidJUnitRunner | tee "$EMBEDDED_LOG"
+EMBEDDED_STATUS=${PIPESTATUS[0]}
+set -e
+
+if [ "$EMBEDDED_STATUS" -ne 0 ]; then
+  echo "::error::EmbeddedRuntimeHostTest exited with status $EMBEDDED_STATUS"
+  exit 1
+fi
+
+if ! grep -q "OK (1 test)" "$EMBEDDED_LOG"; then
+  echo "::error::Expected 'OK (1 test)' in EmbeddedRuntimeHostTest output"
+  exit 1
+fi
+
+echo "[android-ui-acceptance] PASS: RuntimeUiTest (6 screenshots incl. ondevice.png) + EmbeddedRuntimeHostTest OK in $OUT_DIR"

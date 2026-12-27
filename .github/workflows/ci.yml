@@ -62,6 +62,10 @@ jobs:
             echo "$forbidden"
             exit 1
           fi
+      - name: Verify brand icon single-source consistency
+        run: node acceptance/verify-brand-icons.mjs
+      - name: Verify production sources contain no fabricated demo data
+        run: node acceptance/verify-no-demo-data.mjs
       - name: Check DCO Signed-off-by on pull request commits
         if: github.event_name == 'pull_request'
         env:
@@ -110,6 +114,9 @@ jobs:
       - run: npm run check
       - run: npm test
       - run: npm run build
+      - name: Verify built web bundle contains no fabricated demo data
+        working-directory: .
+        run: node acceptance/verify-no-demo-data.mjs --require-web-dist
 
   apple:
     name: Apple Core (macOS & iOS Swift 6)
