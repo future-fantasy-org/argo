@@ -78,8 +78,10 @@ jobs:
           # The runner's virtual display is 1024x768. macOS then shrinks the 1280x820 app window,
           # which clips the right-hand Nautical Chart drawer and puts its close button off-window.
           HOMEBREW_NO_AUTO_UPDATE=1 brew install displayplacer >/dev/null
+          # displayplacer prints a "Persistent screen id: …" line before its JSON.
           SELECTION="$(displayplacer list | node -e '
-            const d = JSON.parse(require("fs").readFileSync(0, "utf8"));
+            const text = require("fs").readFileSync(0, "utf8");
+            const d = JSON.parse(text.slice(text.indexOf("{")));
             const display = d.displays.find((x) => x.main_display === 1 || x.is_main_display) ?? d.displays[0];
             const preferred = ["1920x1080", "1680x1050", "1600x900", "1440x900", "1280x1024", "1280x960"];
             const modes = display.available_configurations
@@ -91,7 +93,8 @@ jobs:
           ')"
           displayplacer "id:${SELECTION%% *}" "res:${SELECTION##* }" "origin:(0,0)" "degree:0"
           displayplacer list | node -e '
-            const d = JSON.parse(require("fs").readFileSync(0, "utf8"));
+            const text = require("fs").readFileSync(0, "utf8");
+            const d = JSON.parse(text.slice(text.indexOf("{")));
             const r = d.displays[0].current_configuration.rect;
             console.log(`display is now ${r.width}x${r.height}`);
             if (r.width < 1280 || r.height < 900) { console.error("display too small for the desktop UI acceptance"); process.exit(1); }
