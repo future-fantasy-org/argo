@@ -146,3 +146,26 @@ test('migrateFromLegacy copies non-secret test data, flags reauth without export
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
 });
+
+test('migration refuses a populated target and rollback rejects an unexpected path', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'argo-rollback-'))
+  try {
+    const sourceDir = path.join(root, 'legacy')
+    const targetDir = path.join(root, 'candidate')
+    fs.mkdirSync(sourceDir)
+    fs.mkdirSync(targetDir)
+    fs.writeFileSync(path.join(sourceDir, 'SOUL.md'), 'legacy')
+    const local = path.join(targetDir, 'SOUL.md')
+    fs.writeFileSync(local, 'current')
+    assert.throws(() => migrateFromLegacy({ sourceDir, targetDir }), /empty/)
+    assert.equal(fs.readFileSync(local, 'utf8'), 'current')
+    fs.unlinkSync(local)
+    const { manifest } = migrateFromLegacy({ sourceDir, targetDir })
+    fs.writeFileSync(path.join(targetDir, MIGRATION_MANIFEST_FILE),
+      JSON.stringify({ ...manifest, migratedDirs: ['../legacy'] }))
+    assert.throws(() => rollbackMigration({ targetDir }), /manifest/)
+    assert.equal(fs.readFileSync(path.join(sourceDir, 'SOUL.md'), 'utf8'), 'legacy')
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

@@ -25,6 +25,14 @@ function isProcessAlive(pid) {
   }
 }
 
+// CI runners and developer machines must not see a Keychain prompt for Chromium safe storage.
+function electronLaunchArgs() {
+  const flags = [];
+  if (process.platform === 'linux') flags.push('--no-sandbox');
+  if (process.platform === 'darwin') flags.push('--use-mock-keychain');
+  return [...flags, desktopRoot];
+}
+
 test('Electron loads local web/dist with sandbox/isolation, shares single host across windows, and exits cleanly', async () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'argo-electron-smoke-'));
   let webDistDir = path.join(repoRoot, 'web', 'dist');
@@ -41,7 +49,7 @@ test('Electron loads local web/dist with sandbox/isolation, shares single host a
   }
 
   try {
-    const args = process.platform === 'linux' ? ['--no-sandbox', desktopRoot] : [desktopRoot];
+    const args = electronLaunchArgs();
     const child = spawn(electronBin, args, {
       cwd: desktopRoot,
       env: {

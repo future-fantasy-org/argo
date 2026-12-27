@@ -41,12 +41,13 @@ const pluginPatchYaml = [
 ].join('\n');
 fs.writeFileSync(pluginPatchPath, pluginPatchYaml, 'utf8');
 
+const desktop = process.env.ARGO_DESKTOP_SECRETS === 'ipc';
 const child = spawn(
   process.execPath,
   [dshBin, '--profile', 'acp', '--patch', basePatchPath, '--patch', pluginPatchPath],
   {
     cwd: runtimeRoot,
-    stdio: 'inherit',
+    stdio: desktop ? ['inherit', 'inherit', 'inherit', 'ipc'] : 'inherit',
     env: {
       ...process.env,
       ...(llmBaseUrl ? { ARGO_LLM_BASE_URL: llmBaseUrl } : {}),
@@ -57,6 +58,18 @@ const child = spawn(
   }
 );
 
+if (desktop) {
+  child.on('message', msg => {
+    if (process.connected && typeof msg === 'object' && msg && 'type' in msg && msg.type === 'argo-secret')
+      process.send?.(msg, () => {});
+  });
+  process.on('message', msg => {
+    if (child.connected && typeof msg === 'object' && msg && 'type' in msg && msg.type === 'argo-secret-reply')
+      child.send(msg, () => {});
+  });
+  process.once('disconnect', () => child.kill());
+}
+
 const forwardSignal = (sig: NodeJS.Signals) => {
   if (!child.killed) child.kill(sig);
 };
@@ -65,7 +78,7 @@ process.on('SIGTERM', () => forwardSignal('SIGTERM'));
 
 child.on('exit', (code, signal) => {
   if (signal) {
-    process.kill(process.pid, signal);
+    process.exit(1);
   } else {
     process.exit(code ?? 0);
   }

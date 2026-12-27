@@ -1,3 +1,4 @@
+import { attachSecretChannel, type DesktopKeychain } from './secretChannel.js';
 import { spawn, type ChildProcess } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -33,6 +34,7 @@ export interface RuntimeSupervisorOptions {
   runtimeMode?: 'superagent' | 'readonly';
   handshakeTimeoutMs?: number;
   shutdownTimeoutMs?: number;
+  keychain?: DesktopKeychain;
   extraEnv?: Record<string, string>;
   onLog?: (level: 'info' | 'warn' | 'error', message: string) => void;
 }
@@ -72,19 +74,12 @@ function killProcessTree(child: ChildProcess, signal: NodeJS.Signals): void {
   if (!pid) return;
 
   if (process.platform === 'win32') {
-    if (signal === 'SIGKILL') {
-      const killer = spawn('taskkill', ['/PID', String(pid), '/T', '/F'], {
-        stdio: 'ignore',
-        windowsHide: true,
-      });
-      killer.unref();
-    } else {
-      try {
-        child.kill('SIGTERM');
-      } catch {
-        // Process already exited.
-      }
-    }
+    const killer = spawn('taskkill', ['/PID', String(pid), '/T', '/F'], {
+      stdio: 'ignore',
+      windowsHide: true,
+    });
+    killer.on('error', () => child.kill());
+    killer.unref();
     return;
   }
 
@@ -104,7 +99,7 @@ export class RuntimeSupervisor {
   private readonly options: Required<
     Pick<RuntimeSupervisorOptions, 'nodeBin' | 'launcherPath' | 'runtimeCwd' | 'dataDir' | 'runtimeMode' | 'handshakeTimeoutMs' | 'shutdownTimeoutMs'>
   > &
-    Pick<RuntimeSupervisorOptions, 'extraEnv' | 'onLog'>;
+    Pick<RuntimeSupervisorOptions, 'extraEnv' | 'onLog' | 'keychain'>;
 
   private child: ChildProcess | null = null;
   private startPromise: Promise<DesktopRuntimeStatusView> | null = null;
@@ -140,6 +135,7 @@ export class RuntimeSupervisor {
       runtimeMode: options.runtimeMode ?? 'superagent',
       handshakeTimeoutMs: options.handshakeTimeoutMs ?? 30_000,
       shutdownTimeoutMs: options.shutdownTimeoutMs ?? 4_000,
+      keychain: options.keychain,
       extraEnv: options.extraEnv,
       onLog: options.onLog,
     };
@@ -343,6 +339,7 @@ export class RuntimeSupervisor {
     const env: NodeJS.ProcessEnv = {
       ...process.env,
       ...this.options.extraEnv,
+      ARGO_DESKTOP_SECRETS: this.options.keychain ? 'ipc' : undefined,
       ARGO_RUNTIME_HOST: '127.0.0.1',
       ARGO_RUNTIME_PORT: String(port),
       ARGO_RUNTIME_TOKEN: token,
@@ -353,11 +350,12 @@ export class RuntimeSupervisor {
     const child = spawn(this.options.nodeBin, [this.options.launcherPath], {
       cwd: this.options.runtimeCwd,
       env,
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: this.options.keychain ? ['ignore', 'pipe', 'pipe', 'ipc'] : ['ignore', 'pipe', 'pipe'],
       detached: process.platform !== 'win32',
       windowsHide: true,
     });
 
+    if (this.options.keychain) attachSecretChannel(child, this.options.keychain);
     this.child = child;
     this.spawnCount += 1;
 
