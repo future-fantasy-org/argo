@@ -283,6 +283,7 @@ public struct ArgoPluginView: Decodable, Equatable, Sendable, Identifiable {
     public let version: String
     public let kind: String?
     public let enabled: Bool?
+    public let installable: Bool
     public let installed: Bool?
     public let official: Bool?
     public let removable: Bool?
@@ -294,13 +295,14 @@ public struct ArgoPluginView: Decodable, Equatable, Sendable, Identifiable {
         self.version = version
         self.kind = kind
         self.enabled = enabled
+        self.installable = false
         self.installed = nil
         self.official = nil
         self.removable = nil
         self.description = description
     }
 
-    enum CodingKeys: String, CodingKey { case id, name, version, kind, enabled, description, installed, official, removable }
+    enum CodingKeys: String, CodingKey { case id, name, version, kind, enabled, description, installed, official, removable, installTarget }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -313,6 +315,7 @@ public struct ArgoPluginView: Decodable, Equatable, Sendable, Identifiable {
         name = rawName.isEmpty ? rawId : rawName
         version = (try? container.decode(String.self, forKey: .version)) ?? ""
         kind = try? container.decode(String.self, forKey: .kind)
+        installable = (try? container.decode([String: String].self, forKey: .installTarget))?["spec"] != nil
         installed = try? container.decode(Bool.self, forKey: .installed)
         official = try? container.decode(Bool.self, forKey: .official)
         removable = try? container.decode(Bool.self, forKey: .removable)

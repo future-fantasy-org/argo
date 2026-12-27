@@ -35,7 +35,8 @@ internal class RemoteNode(
             addProperty("method", method)
             add("params", params)
         }
-        val reply = client.requestJson(url, "/v1/rpc", body.toString())
+        val timeoutMs = if (method == "plugin.install" || method == "plugin.remove") 180_000 else 30_000
+        val reply = client.requestJson(url, "/v1/rpc", body.toString(), timeoutMs)
         require(reply["jsonrpc"]?.asString == "2.0" && reply["id"]?.asString == id && !reply.has("error"))
         reply.getAsJsonObject("result") ?: throw IOException("Missing RPC result")
     }
@@ -67,7 +68,8 @@ internal class RemoteNode(
         return list.mapNotNull {
             val item = it.asJsonObject
             val installed = item["installed"].asBoolean
-            if (if (installed) item["removable"].asBoolean else item["official"].asBoolean) {
+            val installable = item["official"].asBoolean && item.has("installTarget")
+            if (if (installed) item["removable"].asBoolean else installable) {
                 NodeBundle(item["name"].asString, installed)
             } else null
         }

@@ -14,7 +14,9 @@ extension ArgoRuntimeClient {
             "method": .string(method),
             "params": .object(params),
         ])
-        let (data, response) = try await session.data(for: makeRequest(path: "v1/rpc", method: "POST", body: try envelope.encoded()))
+        var request = makeRequest(path: "v1/rpc", method: "POST", body: try envelope.encoded())
+        if method == "plugin.install" || method == "plugin.remove" { request.timeoutInterval = 180 }
+        let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw ArgoTransportError.malformedResponse }
         switch http.statusCode {
         case 401, 403: throw ArgoTransportError.unauthorized

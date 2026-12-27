@@ -93,7 +93,7 @@ extension ArgoMobileStore {
             }
             let list = try await client.listPlugins()
             guard client.baseURL.absoluteString == runtimeEndpoint, runtimeMode == .gateway else { return }
-            bundles = list.filter { $0.removable == true || ($0.official == true && $0.installed == false) }
+            bundles = list.filter { $0.removable == true || ($0.official == true && $0.installable && $0.installed == false) }
         } catch {
             providerStatus = language.t("插件操作未确认，请刷新目录", "Plugin change unconfirmed. Refresh the catalog.")
         }
