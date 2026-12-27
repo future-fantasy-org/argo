@@ -1376,6 +1376,7 @@ struct SuperAgentChatView: View {
             )
             .font(.system(size: 17, weight: .semibold))
             .foregroundStyle(ArgoPalette.ink)
+            .accessibilityIdentifier("chat.emptyState.title")
 
             Text(lang.t(
                 "直接发消息即可驱动真实 DSH Super-Agent；点击顶部星舟可随时查看活动轨迹、企业建议、审批记录或编辑 SOUL / MEMORY。",
@@ -1390,10 +1391,12 @@ struct SuperAgentChatView: View {
                     composerText = lang.t("整理当前项目本周进展，在 output/ 中生成 Markdown 风险周报和交互 HTML 看板。", "Summarize project progress and build a Markdown report and interactive HTML dashboard in output/.")
                     sendComposer()
                 }
+                .accessibilityIdentifier("chat.suggestion.1")
                 dashedActionPill(lang.t("梳理工作区待办与风险并生成进度说明", "Review workspace tasks & draft status note")) {
                     composerText = lang.t("梳理当前工作区中的待办与风险项，并在 output/ 中生成结构化进度说明。", "Review open tasks and risks in this workspace and write a structured status note in output/.")
                     sendComposer()
                 }
+                .accessibilityIdentifier("chat.suggestion.2")
             }
             .padding(.top, 8)
         }

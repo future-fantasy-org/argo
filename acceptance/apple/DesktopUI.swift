@@ -88,12 +88,13 @@ final class DesktopUI: XCTestCase {
         XCTAssertTrue(app.staticTexts["DSH 在线"].waitForExistence(timeout: 55))
         XCTAssertTrue(app.buttons["Main chat"].exists)
 
-        // 1. Verify center Main chat empty state specifically (never match the left sidebar "Main chat" button alone)
-        let emptyPredicate = NSPredicate(
-            format: "label CONTAINS '这里是你的 Main chat' OR value CONTAINS '这里是你的 Main chat' OR label CONTAINS 'Welcome to Main chat' OR value CONTAINS 'Welcome to Main chat' OR label CONTAINS '整理项目本周进展' OR value CONTAINS '整理项目本周进展'"
+        // 1. Verify the center Main chat empty state by identifier. Never scan `descendants(matching: .any)`
+        //    with CONTAINS predicates here: building that snapshot times out on CI runners.
+        XCTAssertTrue(
+            app.staticTexts["chat.emptyState.title"].waitForExistence(timeout: 10),
+            "Expected the center Main chat empty-state title (chat.emptyState.title)"
         )
-        let emptyElement = app.descendants(matching: .any).matching(emptyPredicate).firstMatch
-        XCTAssertTrue(emptyElement.waitForExistence(timeout: 10), "Expected center Main chat empty state welcome/suggestion to be visible")
+        XCTAssertTrue(app.buttons["chat.suggestion.1"].exists, "Expected the empty-state suggestion pills")
         attachScreenshot("01-main-empty", app: app)
 
         // 2. Open Nautical Chart (Starboat) -> switch to Cabin (船舱) -> close cleanly
