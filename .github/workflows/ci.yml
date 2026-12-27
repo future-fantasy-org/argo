@@ -142,6 +142,23 @@ jobs:
         run: |
           cd ios
           swift run ArgoIOSCoreTests
+      # ios/App is only part of the XcodeGen app target, so the SwiftPM tests above never compile it.
+      - name: Build iOS app target (XcodeGen + xcodebuild, as in the Release workflow)
+        working-directory: ios
+        run: |
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+          xcodegen generate
+          xcodebuild \
+            -project ArgoIOS.xcodeproj \
+            -scheme ArgoIOS \
+            -configuration Debug \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath .build-ios/ci \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
 
   windows-core:
     name: Windows Core (.NET 8)
