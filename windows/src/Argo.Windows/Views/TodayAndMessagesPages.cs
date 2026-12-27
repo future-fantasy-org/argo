@@ -35,8 +35,8 @@ public sealed class TodayPage : Page
             "汇总本周当前项目进展与合同风险，整理一份包含风险和后续行动的周报。",
             "Summarize this week's project project progress, risks, and next steps."),
         new("meeting", "准备会议", "Prep meeting", "calendar", "purple",
-            "根据排期表和沟通纪要，准备周五项目评审例会的议程与待确认项。",
-            "Prepare Friday's review meeting agenda and open items from the schedule and notes."),
+            "根据当前空间已授权资料和沟通纪要，准备周五项目评审例会的议程与待确认项。",
+            "Prepare Friday's review meeting agenda and open items from authorized docs and notes."),
         new("email", "起草邮件", "Draft email", "mail", "good",
             "基于当前项目延期说明，起草一封给客户的正式沟通邮件草稿。",
             "Draft a formal customer update email based on the project schedule notice."),
@@ -537,7 +537,7 @@ public sealed class TodayPage : Page
         {
             Text = time,
             FontSize = 12,
-            FontFamily = new FontFamily("Cascadia Mono, Consolas"),
+            FontFamily = ArgoTypography.MonoFont,
             Foreground = ArgoPalette.Muted,
             HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Center
@@ -705,6 +705,16 @@ public sealed class MessagesPage : Page
         leftCol.Children.Add(filterRow);
 
         var roomStack = new StackPanel { Spacing = 3, Margin = new Thickness(10, 0, 10, 14) };
+        if (rooms.Count == 0)
+        {
+            roomStack.Children.Add(new TextBlock
+            {
+                Text = lang.T("当前空间暂无消息会话", "No conversations yet"),
+                FontSize = 12.5,
+                Foreground = ArgoPalette.Muted,
+                Margin = new Thickness(6, 8, 6, 0)
+            });
+        }
         foreach (var room in rooms)
         {
             var captured = room;
@@ -832,7 +842,15 @@ public sealed class MessagesPage : Page
             center.Children.Add(hd);
 
             var feed = new StackPanel { Spacing = 18, MaxWidth = 800, Margin = new Thickness(26, 20, 26, 16) };
-            foreach (var msg in _store.Messages.Where(m => m.RoomId == activeRoom.Id))
+            var roomMessages = _store.Messages.Where(m => m.RoomId == activeRoom.Id).ToList();
+            if (roomMessages.Count == 0)
+            {
+                feed.Children.Add(ArgoUI.CreateEmptyState(
+                    "\uE8BD",
+                    lang.T("当前会话暂无消息", "No messages yet"),
+                    lang.T("在下方输入消息即可开始沟通，聊天内容不会自动签收或修改事项版本。", "Send a message below to start chatting. Messages never auto-approve deliverables.")));
+            }
+            foreach (var msg in roomMessages)
             {
                 var isMine = msg.SenderId == _store.CurrentUserId;
                 var msgGrid = new Grid { ColumnSpacing = 11, HorizontalAlignment = isMine ? HorizontalAlignment.Right : HorizontalAlignment.Left };
@@ -942,6 +960,15 @@ public sealed class MessagesPage : Page
             composerCard.Child = cGrid;
             Grid.SetRow(composerCard, 3);
             center.Children.Add(composerCard);
+        }
+        else
+        {
+            var emptyCenter = ArgoUI.CreateEmptyState(
+                "\uE8BD",
+                lang.T("当前空间暂无消息会话", "No message threads yet"),
+                lang.T("可前往工作台与 Argo 直接协作，或待成员加入空间后发起沟通。", "Head to Workbench to collaborate with Argo, or start a conversation once members join."));
+            Grid.SetRow(emptyCenter, 2);
+            center.Children.Add(emptyCenter);
         }
 
         Grid.SetColumn(center, 2);

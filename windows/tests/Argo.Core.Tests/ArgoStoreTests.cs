@@ -8,7 +8,7 @@ public sealed class ArgoStoreTests
     [Fact]
     public void M07_EndToEnd_Revision_Approval_Complete_Archive_Unarchive()
     {
-        var store = new ArgoStore(seed: true);
+        var store = TestSeedData.CreateSeededStore();
         Assert.Equal("lin", store.CurrentUserId);
         Assert.Contains(store.PendingInboxItems, i => i.WorkId == "M-07" && i.TaskId == "T-2");
 
@@ -53,7 +53,7 @@ public sealed class ArgoStoreTests
     [Fact]
     public void Reopening_Prerequisite_T1_Marks_T2_NeedsRecheck_And_Blocks_Approval()
     {
-        var store = new ArgoStore(seed: true);
+        var store = TestSeedData.CreateSeededStore();
         store.ConfirmRevision("M-07", "T-2");
         store.SwitchUser("zhou");
         store.ApproveDeliverable("M-07", "T-2", 2);
@@ -76,7 +76,7 @@ public sealed class ArgoStoreTests
     [Fact]
     public void CreateWorkItem_Blocks_SelfReview_And_Isolates_Spaces()
     {
-        var store = new ArgoStore(seed: true);
+        var store = TestSeedData.CreateSeededStore();
         var ex = Assert.Throws<WorkflowException>(() =>
             store.CreateWorkItem("自审测试", "测试禁止自审", [new DraftTaskInput("T1", "lin", "lin")]));
         Assert.Equal(WorkflowErrorCode.SelfReviewNotAllowed, ex.Code);
@@ -98,7 +98,7 @@ public sealed class ArgoStoreTests
     [Fact]
     public void PersonalQA_Cites_Authorized_Docs_Without_Creating_WorkItems()
     {
-        var store = new ArgoStore(seed: true);
+        var store = TestSeedData.CreateSeededStore();
         var before = store.Works.Count;
         var session = store.AskAssistant("原交付日是哪天？", ["doc-schedule"]);
         Assert.Equal(before, store.Works.Count);
@@ -164,5 +164,102 @@ public sealed class ArgoStoreTests
         Assert.Equal("Focus on delivery milestones.", profile.FeedInstructions);
         Assert.Single(profile.FeedItems!);
         Assert.Equal("整理周五客户定稿检查清单", profile.FeedItems![0].EffectivePrompt);
+    }
+
+    [Fact]
+    public void DefaultStore_StartsCleanWithoutFabricatedDemoData()
+    {
+        var store = new ArgoStore();
+        Assert.Equal("owner", store.CurrentUserId);
+        Assert.Equal("local", store.ActiveSpaceId);
+        Assert.Single(store.People);
+        Assert.Single(store.Spaces);
+        Assert.Empty(store.Works);
+        Assert.Empty(store.Docs);
+        Assert.Empty(store.Messages);
+        Assert.Empty(store.Runs);
+        Assert.Empty(store.Automations);
+    }
+
+    [Fact]
+    public void WorkbenchDraftStore_IsolatesDraftsAndAttachmentsPerSession()
+    {
+        var drafts = new WorkbenchDraftStore();
+        drafts.SetDraft("MAIN-1", false, "主会话草稿");
+        drafts.ToggleAttachment("MAIN-1", false, "doc-schedule");
+
+        drafts.SetDraft("SIDE-2", false, "侧聊草稿 B");
+        drafts.SetDraft(null, true, "新建侧聊草稿");
+
+        Assert.Equal("主会话草稿", drafts.GetDraft("MAIN-1", false));
+        Assert.Equal(new[] { "doc-schedule" }, drafts.GetAttachments("MAIN-1", false));
+        Assert.Equal("侧聊草稿 B", drafts.GetDraft("SIDE-2", false));
+        Assert.Empty(drafts.GetAttachments("SIDE-2", false));
+        Assert.Equal("新建侧聊草稿", drafts.GetDraft("MAIN-1", true));
+
+        drafts.ClearDraft("MAIN-1", false);
+        Assert.Equal("", drafts.GetDraft("MAIN-1", false));
+        Assert.Empty(drafts.GetAttachments("MAIN-1", false));
+        Assert.Equal("侧聊草稿 B", drafts.GetDraft("SIDE-2", false));
+
+        // Main chat with null ticketId must NOT collide with New Side chat (__new_side__)
+        drafts.SetDraft(null, false, "无ID主会话草稿");
+        Assert.Equal("无ID主会话草稿", drafts.GetDraft(null, false));
+        Assert.Equal("新建侧聊草稿", drafts.GetDraft(null, true));
+    }
+
+    [Fact]
+    public void SuperAgentTicket_EmptyStateAndDeliverableFiltering_NeverSurfaceManifest()
+    {
+        var emptyMain = new SuperAgentTicket
+        {
+            Id = "MAIN-local",
+            ChatKind = "main",
+            Prompt = "",
+            ResponseText = "",
+            Artifacts =
+            [
+                new WorkspaceArtifact("MANIFEST.md", "MANIFEST.md", 120, "md", true, "2026-12-26T00:00:00Z"),
+                new WorkspaceArtifact("docs/ref.md", "ref.md", 200, "md", false, "2026-12-26T00:00:00Z")
+            ]
+        };
+
+        Assert.True(emptyMain.IsMainChat);
+        Assert.False(emptyMain.HasConversationContent);
+        Assert.Empty(emptyMain.OutputArtifacts);
+        Assert.Null(WorkbenchLayoutHelper.PreferredDeliverable(emptyMain));
+
+        var withOutput = new SuperAgentTicket
+        {
+            Id = "T-10",
+            ChatKind = "side",
+            Prompt = "生成周报",
+            Artifacts =
+            [
+                new WorkspaceArtifact("MANIFEST.md", "MANIFEST.md", 120, "md", true, "2026-12-26T00:00:00Z"),
+                new WorkspaceArtifact("output/report.md", "report.md", 450, "md", true, "2026-12-26T00:00:00Z")
+            ]
+        };
+
+        Assert.False(withOutput.IsMainChat);
+        Assert.True(withOutput.HasConversationContent);
+        Assert.Single(withOutput.OutputArtifacts);
+        Assert.Equal("output/report.md", WorkbenchLayoutHelper.PreferredDeliverable(withOutput)?.Path);
+    }
+
+    [Fact]
+    public void WorkbenchLayoutHelper_ContractsChatListOnTightDesktopWidthsWhenRightPaneOpen()
+    {
+        // 1280px window - 220px sidebar = 1060px content width
+        var compactNoDrawer = WorkbenchLayoutHelper.ComputePaneMetrics(1060, userShowChatList: true, showRightPane: false, isInspector: false);
+        Assert.True(compactNoDrawer.EffectiveShowChatList);
+
+        var compactWithCanvas = WorkbenchLayoutHelper.ComputePaneMetrics(1060, userShowChatList: true, showRightPane: true, isInspector: false);
+        Assert.False(compactWithCanvas.EffectiveShowChatList);
+
+        // 1440px window - 232px sidebar = 1208px content width with inspector
+        var wideWithInspector = WorkbenchLayoutHelper.ComputePaneMetrics(1208, userShowChatList: true, showRightPane: true, isInspector: true);
+        Assert.True(wideWithInspector.EffectiveShowChatList);
+        Assert.Equal(224, wideWithInspector.ChatListWidth);
     }
 }

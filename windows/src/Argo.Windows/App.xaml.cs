@@ -5,7 +5,7 @@ namespace Argo.Windows;
 
 public partial class App : Application
 {
-    public static ArgoStore Store { get; } = new(seed: false);
+    public static ArgoStore Store { get; } = new();
     public static MainWindow? MainWorkspaceWindow { get; private set; }
     private static QuickPanelWindow? _quickPanel;
 

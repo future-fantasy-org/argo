@@ -36,6 +36,7 @@ public static class ArgoPalette
 
     public static SolidColorBrush Accent => Brush(0x4168F6);
     public static SolidColorBrush AccentDark => Brush(0x3157DF);
+    public static SolidColorBrush AccentText => Adaptive(0x4168F6, 0x8AB4FF);
     public static SolidColorBrush AccentBg => Adaptive(0xEBF0FF, 0x223059);
     public static SolidColorBrush Good => Brush(0x16A47C);
     public static SolidColorBrush GoodBg => Brush(0x16A47C, 30);
@@ -80,6 +81,12 @@ public static class ArgoPalette
         "figma" => "\uE790",
         _ => "\uE774"
     };
+}
+
+public static class ArgoTypography
+{
+    public static readonly FontFamily UiFont = new("Segoe UI Variable, Microsoft YaHei UI, Segoe UI");
+    public static readonly FontFamily MonoFont = new("Cascadia Mono, Consolas, Microsoft YaHei UI");
 }
 
 public static class ArgoUI
@@ -289,7 +296,7 @@ public static class ArgoUI
         {
             Text = text,
             FontSize = 11,
-            FontFamily = new FontFamily("Cascadia Mono, Consolas"),
+            FontFamily = ArgoTypography.MonoFont,
             Foreground = ArgoPalette.Secondary
         }
     };
@@ -365,6 +372,59 @@ public static class ArgoUI
         Padding = padding ?? new Thickness(16),
         Child = child
     };
+
+    /// <summary>Clean, centered empty-state placeholder shared across Windows subpages (no fabricated demo data).</summary>
+    public static Border CreateEmptyState(string glyph, string title, string subtitle, Button? primaryAction = null)
+    {
+        var stack = new StackPanel
+        {
+            Spacing = 10,
+            MaxWidth = 380,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        stack.Children.Add(new Border
+        {
+            Width = 44,
+            Height = 44,
+            CornerRadius = new CornerRadius(12),
+            Background = ArgoPalette.Soft,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Child = Icon(glyph, 20, ArgoPalette.Muted)
+        });
+        stack.Children.Add(new TextBlock
+        {
+            Text = title,
+            FontSize = 16,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = ArgoPalette.Ink,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            TextAlignment = TextAlignment.Center
+        });
+        stack.Children.Add(new TextBlock
+        {
+            Text = subtitle,
+            FontSize = 13,
+            LineHeight = 20,
+            Foreground = ArgoPalette.Muted,
+            TextWrapping = TextWrapping.Wrap,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            TextAlignment = TextAlignment.Center
+        });
+        if (primaryAction is not null)
+        {
+            primaryAction.HorizontalAlignment = HorizontalAlignment.Center;
+            primaryAction.Margin = new Thickness(0, 6, 0, 0);
+            stack.Children.Add(primaryAction);
+        }
+        return new Border
+        {
+            Padding = new Thickness(28, 48, 28, 48),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = stack
+        };
+    }
 
     public static Border HDivider(Thickness? margin = null) => new()
     {

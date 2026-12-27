@@ -107,9 +107,17 @@ public sealed record EvalDecision(
     [property: JsonPropertyName("ticketId")] string? TicketId,
     [property: JsonPropertyName("createdAt")] string CreatedAt);
 
+public sealed record TicketMessage(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("role")] string Role,
+    [property: JsonPropertyName("actorId")] string ActorId,
+    [property: JsonPropertyName("text")] string Text,
+    [property: JsonPropertyName("timestamp")] string Timestamp);
+
 public sealed class SuperAgentTicket
 {
     [JsonPropertyName("id")] public string Id { get; set; } = "";
+    [JsonPropertyName("chatKind")] public string? ChatKind { get; set; }
     [JsonPropertyName("spaceId")] public string SpaceId { get; set; } = "";
     [JsonPropertyName("argoSessionId")] public string ArgoSessionId { get; set; } = "";
     [JsonPropertyName("title")] public string Title { get; set; } = "";
@@ -127,10 +135,28 @@ public sealed class SuperAgentTicket
     [JsonPropertyName("toolSteps")] public List<ToolStepCard> ToolSteps { get; set; } = [];
     [JsonPropertyName("thinkingText")] public string ThinkingText { get; set; } = "";
     [JsonPropertyName("responseText")] public string ResponseText { get; set; } = "";
+    [JsonPropertyName("messages")] public List<TicketMessage> Messages { get; set; } = [];
     [JsonPropertyName("artifacts")] public List<WorkspaceArtifact> Artifacts { get; set; } = [];
     [JsonPropertyName("errorDetail")] public string? ErrorDetail { get; set; }
     [JsonPropertyName("createdAt")] public string CreatedAt { get; set; } = "";
     [JsonPropertyName("updatedAt")] public string UpdatedAt { get; set; } = "";
+
+    [JsonIgnore]
+    public bool IsMainChat =>
+        string.Equals(ChatKind, "main", StringComparison.OrdinalIgnoreCase)
+        || Id.StartsWith("MAIN-", StringComparison.OrdinalIgnoreCase);
+
+    [JsonIgnore]
+    public bool HasConversationContent =>
+        !string.IsNullOrWhiteSpace(Prompt)
+        || Messages.Count > 0
+        || !string.IsNullOrWhiteSpace(ResponseText);
+
+    [JsonIgnore]
+    public List<WorkspaceArtifact> OutputArtifacts =>
+        Artifacts
+            .Where(a => a.IsOutput && !string.Equals(a.Name, "MANIFEST.md", StringComparison.OrdinalIgnoreCase))
+            .ToList();
 
     [JsonIgnore]
     public bool NeedsAttention => Stage is "awaiting_review" or "awaiting_answer" or "blocked";
@@ -382,14 +408,30 @@ public sealed class DshRuntimeClient
         return JsonSerializer.Deserialize<CreateTicketResponse>(json, JsonOpts)!;
     }
 
-    public async Task<ReplyTicketResponse> ReplyTicketAsync(string ticketId, string actorId, string message, CancellationToken ct = default)
+    public async Task<ReplyTicketResponse> ReplyTicketAsync(
+        string ticketId,
+        string actorId,
+        string message,
+        IReadOnlyList<DshDocPayload>? docs = null,
+        CancellationToken ct = default)
     {
-        var body = JsonSerializer.Serialize(new { actorId, message });
+        var body = JsonSerializer.Serialize(new
+        {
+            actorId,
+            message,
+            docs = docs ?? Array.Empty<DshDocPayload>()
+        });
         using var content = new StringContent(body, Encoding.UTF8, "application/json");
         var resp = await _http.PostAsync($"{BaseUrl}/v1/superagent/tickets/{Uri.EscapeDataString(ticketId)}/reply", content, ct);
         resp.EnsureSuccessStatusCode();
         var json = await resp.Content.ReadAsStringAsync(ct);
         return JsonSerializer.Deserialize<ReplyTicketResponse>(json, JsonOpts)!;
+    }
+
+    public async Task DeleteTicketAsync(string ticketId, CancellationToken ct = default)
+    {
+        var resp = await _http.DeleteAsync($"{BaseUrl}/v1/superagent/tickets/{Uri.EscapeDataString(ticketId)}", ct);
+        resp.EnsureSuccessStatusCode();
     }
 
     public async Task<SuperAgentTicket> ApproveTicketAsync(string ticketId, CancellationToken ct = default)
