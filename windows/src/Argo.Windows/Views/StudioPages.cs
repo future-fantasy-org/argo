@@ -632,6 +632,16 @@ public sealed class AutomationsPage : Page
             btn.Click += (_, _) => { _selectedId = captured.Id; Build(); };
             left.Children.Add(btn);
         }
+        if (plans.Count == 0)
+        {
+            left.Children.Add(new TextBlock
+            {
+                Text = lang.T("当前空间暂无定时计划", "No scheduled plans yet"),
+                FontSize = 12.5,
+                Foreground = ArgoPalette.Muted,
+                Margin = new Thickness(4, 4, 4, 0)
+            });
+        }
         Grid.SetColumn(left, 0);
         root.Children.Add(left);
 
@@ -672,6 +682,13 @@ public sealed class AutomationsPage : Page
             var nr = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
             foreach (var t in current.NextRuns) nr.Children.Add(ArgoUI.CreateTagPill(t));
             right.Children.Add(nr);
+        }
+        else
+        {
+            right.Children.Add(ArgoUI.CreateEmptyState(
+                "\uE945",
+                lang.T("当前空间暂无定时计划", "No scheduled automations"),
+                lang.T("当前空间尚未创建定时自动化计划，系统不会在后台静默发起未授权执行。", "No scheduled automations are configured in this space yet.")));
         }
 
         Grid.SetColumn(right, 2);
@@ -763,7 +780,17 @@ public sealed class PlatformsPage : Page
             grid.Children.Add(card);
         }
 
-        root.Children.Add(grid);
+        if (items.Count == 0)
+        {
+            root.Children.Add(ArgoUI.CreateEmptyState(
+                "\uE774",
+                lang.T("当前筛选下暂无平台连接", "No matching platform connections"),
+                lang.T("可切换上方筛选条件，或在授权后连接只读快照。", "Switch filter above or connect a read-only snapshot when needed.")));
+        }
+        else
+        {
+            root.Children.Add(grid);
+        }
         Content = new ScrollViewer { Content = root, Background = ArgoPalette.Surface };
     }
 
@@ -830,6 +857,10 @@ public sealed class AdminPage : Page
 
         var audit = new StackPanel { Spacing = 0 };
         audit.Children.Add(new TextBlock { Text = lang.T($"审计日志 ({_store.SpaceAuditEvents.Count})", "Audit log"), FontSize = 15, FontWeight = FontWeights.SemiBold, Foreground = ArgoPalette.Ink, Margin = new Thickness(0, 4, 0, 10) });
+        if (_store.SpaceAuditEvents.Count == 0)
+        {
+            audit.Children.Add(new TextBlock { Text = lang.T("当前空间暂无审计事件。", "No audit events recorded yet."), FontSize = 13, Foreground = ArgoPalette.Muted });
+        }
         foreach (var ev in _store.SpaceAuditEvents)
         {
             var row = new Grid { ColumnSpacing = 12, Padding = new Thickness(0, 10, 0, 10) };
@@ -837,7 +868,7 @@ public sealed class AdminPage : Page
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            row.Children.Add(new TextBlock { Text = ev.Timestamp.ToString("HH:mm"), FontSize = 12, FontFamily = new FontFamily("Cascadia Mono, Consolas"), Foreground = ArgoPalette.Muted });
+            row.Children.Add(new TextBlock { Text = ev.Timestamp.ToString("HH:mm"), FontSize = 12, FontFamily = ArgoTypography.MonoFont, Foreground = ArgoPalette.Muted });
             var act = new TextBlock { Text = _store.PersonName(ev.ActorId), FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = ArgoPalette.Ink };
             Grid.SetColumn(act, 1);
             row.Children.Add(act);

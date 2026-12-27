@@ -21,9 +21,9 @@ public final class ArgoMobileStore {
 
     public let people: [EnterprisePerson]
 
-    public var activeOrgId: String = "yuanfan"
-    public var activeSpaceId: String = "qingyu"
-    public var currentUserId: String = "lin"
+    public var activeOrgId: String = "local"
+    public var activeSpaceId: String = "local"
+    public var currentUserId: String = "owner"
 
     public var docs: [EnterpriseDoc]
     public var platforms: [PlatformSnapshot]
@@ -49,71 +49,38 @@ public final class ArgoMobileStore {
         language.t("本地空间（无服务端鉴权）", "Local workspace (no server auth)")
     }
 
-    public init(seed: Bool = false) {
-        if !seed {
-            self.organizations = [EnterpriseOrg(id: "local", name: "本机", domain: "", defaultSpaceId: "local")]
-            self.spaces = [EnterpriseSpace(id: "local", orgId: "local", name: "个人空间", adminId: "owner", memberIds: ["owner"])]
-            self.people = [EnterprisePerson(id: "owner", name: "我", roleZh: "本机用户", roleEn: "Local user")]
-            activeOrgId = "local"
-            activeSpaceId = "local"
-            currentUserId = "owner"
-            self.docs = []
-            self.platforms = []
-            self.automations = []
-            return
-        }
-        self.organizations = [
-        EnterpriseOrg(id: "yuanfan", name: "远帆科技", domain: "yuanfan.example", defaultSpaceId: "qingyu"),
-        EnterpriseOrg(id: "yunqi", name: "云栖设计", domain: "yunqi.example", defaultSpaceId: "design")
-    ]
-        self.spaces = [
-        EnterpriseSpace(id: "qingyu", orgId: "yuanfan", name: "青屿项目", adminId: "lin", memberIds: ["lin", "zhou", "chen", "su", "xu"]),
-        EnterpriseSpace(id: "studio", orgId: "yuanfan", name: "产品与设计", adminId: "lin", memberIds: ["lin", "zhou", "su"]),
-        EnterpriseSpace(id: "design", orgId: "yunqi", name: "设计协作", adminId: "lin", memberIds: ["lin", "su", "zhou"])
-    ]
-        self.people = [
-        EnterprisePerson(id: "lin", name: "林澄", roleZh: "项目经理", roleEn: "Project Manager"),
-        EnterprisePerson(id: "zhou", name: "周宁", roleZh: "交付负责人", roleEn: "Delivery Lead"),
-        EnterprisePerson(id: "chen", name: "陈嘉", roleZh: "产品经理", roleEn: "Product Manager"),
-        EnterprisePerson(id: "su", name: "苏晴", roleZh: "产品设计师", roleEn: "Product Designer")
-    ]
-        self.docs = [
-            EnterpriseDoc(
-                id: "contract",
-                orgId: "yuanfan",
-                spaceId: "qingyu",
-                name: "青屿项目合同节选.pdf",
-                kind: "pdf",
-                version: 3,
-                sizeLabel: "1.2 MB",
-                body: "第四条 交付与验收：原定交付日期为 6 月 12 日；交付时间变更需双方书面确认。",
-                ownerId: "lin",
-                restrictedUserIds: ["chen"]
-            ),
-            EnterpriseDoc(
-                id: "plan",
-                orgId: "yuanfan",
-                spaceId: "qingyu",
-                name: "项目排期表.xlsx",
-                kind: "sheet",
-                version: 5,
-                sizeLabel: "428 KB",
-                body: "联调阶段增加两轮安全核验，拟顺延至 6 月 19 日（待客户书面确认）。",
-                ownerId: "lin"
-            )
-        ]
+    public init() {
+        self.organizations = [EnterpriseOrg(id: "local", name: "本机", domain: "", defaultSpaceId: "local")]
+        self.spaces = [EnterpriseSpace(id: "local", orgId: "local", name: "个人空间", adminId: "owner", memberIds: ["owner"])]
+        self.people = [EnterprisePerson(id: "owner", name: "我", roleZh: "本机用户", roleEn: "Local user")]
+        self.activeOrgId = "local"
+        self.activeSpaceId = "local"
+        self.currentUserId = "owner"
+        self.docs = []
+        self.platforms = []
+        self.automations = []
+    }
 
-        self.platforms = [
-            PlatformSnapshot(id: "feishu", orgId: "yuanfan", nameZh: "飞书", nameEn: "Feishu", scopeZh: "青屿项目组 · 本地只读快照", scopeEn: "Qingyu · Local read-only snapshot", enabled: true),
-            PlatformSnapshot(id: "github", orgId: "yuanfan", nameZh: "GitHub", nameEn: "GitHub", scopeZh: "argo-team/workspace · 本地快照", scopeEn: "argo-team/workspace · Local snapshot", enabled: true),
-            PlatformSnapshot(id: "jira", orgId: "yuanfan", nameZh: "Jira", nameEn: "Jira", scopeZh: "ARGO Sprint 24 · 本地快照", scopeEn: "ARGO Sprint 24 · Local snapshot", enabled: true),
-            PlatformSnapshot(id: "notion", orgId: "yuanfan", nameZh: "Notion", nameEn: "Notion", scopeZh: "产品空间 · 本地快照", scopeEn: "Product · Local snapshot", enabled: false)
-        ]
-
-        self.automations = [
-            AutomationTask(id: "auto-1", orgId: "yuanfan", spaceId: "qingyu", title: "青屿跨平台进展周报", cadence: "每周五 15:30", nextRunLabel: "Fri 15:30", sourceSummary: "GitHub · Jira · 飞书（快照）", enabled: true),
-            AutomationTask(id: "auto-2", orgId: "yuanfan", spaceId: "qingyu", title: "合同与排期风险巡检", cadence: "每日 09:30", nextRunLabel: "Tomorrow 09:30", sourceSummary: "项目排期表 v5", enabled: true)
-        ]
+    public init(
+        organizations: [EnterpriseOrg],
+        spaces: [EnterpriseSpace],
+        people: [EnterprisePerson],
+        activeOrgId: String,
+        activeSpaceId: String,
+        currentUserId: String,
+        docs: [EnterpriseDoc] = [],
+        platforms: [PlatformSnapshot] = [],
+        automations: [AutomationTask] = []
+    ) {
+        self.organizations = organizations
+        self.spaces = spaces
+        self.people = people
+        self.activeOrgId = activeOrgId
+        self.activeSpaceId = activeSpaceId
+        self.currentUserId = currentUserId
+        self.docs = docs
+        self.platforms = platforms
+        self.automations = automations
     }
 
     // MARK: - Scoped Computed Views

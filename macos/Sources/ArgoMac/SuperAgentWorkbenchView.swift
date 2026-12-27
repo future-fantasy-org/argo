@@ -766,7 +766,7 @@ struct SuperAgentWorkbenchView: View {
                     submitComposer()
                 }
                 museActionPill(lang.t("核对排期与合同冲突并起草客户说明", "Audit schedule vs contract and draft client note"), icon: "doc.text", tint: ArgoPalette.ink) {
-                    composerText = lang.t("核对排期表与合同条款的交付日期冲突，在 output/ 中输出客户正式书面说明草稿。", "Audit schedule vs contract dates and draft the client notice in output/.")
+                    composerText = lang.t("梳理当前工作区中的待办与风险项，并在 output/ 中生成结构化进度说明。", "Review open tasks and risks in this workspace and write a structured status note in output/.")
                     submitComposer()
                 }
             }

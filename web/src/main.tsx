@@ -168,7 +168,7 @@ function App() {
       <Theme />
       <Sidebar />
       {!online && location.protocol !== 'file:' && (
-        <div className="offline-flag">{t('离线 · 本地演示仍可使用', 'Offline · local demo available')}</div>
+        <div className="offline-flag">{t('离线 · 仅可使用本机已保存数据', 'Offline · local data available')}</div>
       )}
       <div className="main-surface" key={space.id + '-' + who}>
         {(targetOrg && targetOrg !== org.id) || (targetSpace && (targetSpace !== space.id || !accessible)) ? (
@@ -184,11 +184,11 @@ function App() {
               display: 'flex',
               flexDirection: 'column',
               height: narrow ? '100dvh' : '100%',
-              overflow: narrow ? 'hidden' : undefined,
+              overflow: 'hidden',
             }}
           >
             {!narrow && <HomeBar />}
-            <div style={{ flex: 1, minHeight: 0, padding: narrow ? 0 : '8px 16px 16px' }}>
+            <div style={{ flex: 1, minHeight: 0, padding: 0 }}>
               <SuperAgentPanel />
             </div>
           </main>

@@ -153,60 +153,12 @@ enum ArgoPortraitCache {
     }
 }
 
-/// Sleek Argo dual-sail + flowing wave brand mark matching argo.svg.
+/// Canonical Argo "星舟" brand mark aligned with assets/argo-starboat.svg.
 struct ArgoLogoMark: View {
     var size: CGFloat = 24
 
     var body: some View {
-        Canvas { context, sz in
-            let s = min(sz.width, sz.height) / 48.0
-            let ox = (sz.width - 48 * s) / 2
-            let oy = (sz.height - 48 * s) / 2
-            func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: ox + x * s, y: oy + y * s) }
-
-            // Left main sail (#6d93ff -> #304dea)
-            var leftSail = Path()
-            leftSail.move(to: pt(23.5, 3.2))
-            leftSail.addQuadCurve(to: pt(25.2, 4.6), control: pt(24.9, 2.8))
-            leftSail.addLine(to: pt(24.5, 29.6))
-            leftSail.addQuadCurve(to: pt(23.2, 31.1), control: pt(24.4, 30.8))
-            leftSail.addLine(to: pt(4.7, 35.8))
-            leftSail.addQuadCurve(to: pt(3.5, 34.1), control: pt(3.4, 35.9))
-            leftSail.closeSubpath()
-            context.fill(leftSail, with: .linearGradient(
-                Gradient(colors: [Color(hex: 0x6D93FF), Color(hex: 0x304DEA)]),
-                startPoint: pt(23, 2),
-                endPoint: pt(12, 38)
-            ))
-
-            // Right jib sail (#39ceff -> #4265ff)
-            var rightSail = Path()
-            rightSail.move(to: pt(28.8, 9.2))
-            rightSail.addQuadCurve(to: pt(30.4, 8.8), control: pt(29.3, 8.1))
-            rightSail.addLine(to: pt(43.7, 32.6))
-            rightSail.addQuadCurve(to: pt(42.6, 34.0), control: pt(44.0, 33.7))
-            rightSail.addLine(to: pt(29.0, 30.1))
-            rightSail.addQuadCurve(to: pt(27.9, 28.5), control: pt(27.9, 29.6))
-            rightSail.closeSubpath()
-            context.fill(rightSail, with: .linearGradient(
-                Gradient(colors: [Color(hex: 0x39CEFF), Color(hex: 0x4265FF)]),
-                startPoint: pt(30, 10),
-                endPoint: pt(35, 40)
-            ))
-
-            // Flowing ocean wave ribbon
-            var wave = Path()
-            wave.move(to: pt(5.1, 39.2))
-            wave.addCurve(to: pt(27.5, 34.1), control1: pt(13.9, 38.5), control2: pt(19.5, 33.5))
-            wave.addCurve(to: pt(44.5, 37.4), control1: pt(33.4, 34.5), control2: pt(38.0, 37.9))
-            wave.addQuadCurve(to: pt(45.0, 38.9), control: pt(45.5, 37.7))
-            wave.addCurve(to: pt(28.8, 41.0), control1: pt(40.0, 43.1), control2: pt(34.6, 42.1))
-            wave.addCurve(to: pt(5.0, 40.6), control1: pt(18.7, 38.9), control2: pt(14.1, 45.3))
-            wave.addQuadCurve(to: pt(5.1, 39.2), control: pt(4.2, 40.0))
-            wave.closeSubpath()
-            context.fill(wave, with: .color(Color(hex: 0x365AEA)))
-        }
-        .frame(width: size, height: size)
+        ArgoStarboatMark(state: .idle, size: size)
     }
 }
 

@@ -1,7 +1,7 @@
 :root {
   font-family:
-    -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC',
-    Arial, sans-serif;
+    'Segoe UI Variable', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei UI',
+    'Microsoft YaHei', 'Noto Sans CJK SC', 'Segoe UI', Arial, sans-serif;
   color: #1c2436;
   background: #fff;
   font-size: 14px;

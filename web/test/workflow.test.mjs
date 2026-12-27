@@ -1,7 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  initial,
   pending,
   bot,
   unread,
@@ -9,11 +8,11 @@ import {
   done,
   markConversation,
   latest,
-  secondText,
   isMember,
   canReadDoc,
   direct,
 } from '../src/model.ts'
+import { createSeededTestData as initial } from './fixtures.ts'
 import { validate, emptyDraft, assign, start, tick, decide, setWork, reopen } from '../src/workflow.ts'
 
 function sample() {
@@ -23,7 +22,7 @@ function sample() {
   return { db, w, contract, copy }
 }
 function draftFor(db, n = 1) {
-  const d = emptyDraft('lin', 'zh', 'work', '准备项目周报')
+  const d = emptyDraft('lin', 'zh', 'work', '准备项目周报', [], db)
   d.rows[0].title = '核对数据'
   if (n > 1) d.rows.push({ title: '撰写说明', by: 'lin', reviewer: 'zhou', reference: 0 })
   db.drafts.lin = d
@@ -72,7 +71,7 @@ test('Only the assignee can revise. A refresh or second click does not repeat a 
     a.versions.map((v) => v.session),
     ['S-02', 'S-02'],
   )
-  assert.equal(latest(a).text, secondText)
+  assert.match(latest(a).text, /客户延期说明/)
   assert.deepEqual(
     restored.messages
       .filter((m) => m.version === 2)

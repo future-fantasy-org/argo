@@ -2,305 +2,14 @@ using System.Text;
 
 namespace Argo.Core;
 
-public static class SeedData
-{
-    public static List<Person> CreatePeople() =>
-    [
-        new("lin", "林澄", "项目经理", "Project manager", "项目组", "Projects", IsAdmin: true),
-        new("zhou", "周宁", "交付负责人", "Delivery lead", "项目组", "Projects"),
-        new("chen", "陈嘉", "产品经理", "Product manager", "产品部", "Product"),
-        new("su", "苏晴", "产品设计师", "Product designer", "设计部", "Design"),
-        new("xu", "许安", "技术负责人", "Engineering lead", "研发部", "Engineering")
-    ];
-
-    public static List<WorkspaceSpace> CreateSpaces() =>
-    [
-        new()
-        {
-            Id = "qingyu",
-            OrgId = "yuanfan",
-            OrgName = "远帆科技",
-            Name = "青屿项目",
-            AdminId = "lin",
-            MemberIds = ["lin", "zhou", "chen", "su", "xu"]
-        },
-        new()
-        {
-            Id = "yunqi-empty",
-            OrgId = "yunqi",
-            OrgName = "云栖设计",
-            Name = "品牌焕新空间",
-            AdminId = "lin",
-            MemberIds = ["lin", "su"]
-        }
-    ];
-
-    public static List<LibraryDoc> CreateDocs() =>
-    [
-        new()
-        {
-            Id = "doc-schedule",
-            SpaceId = "qingyu",
-            Name = "排期表.xlsx",
-            Kind = DocKind.Sheet,
-            Version = 5,
-            Body = "原定交付日期：2026 年 6 月 12 日。\n拟议调整日期：2026 年 6 月 19 日（需双方书面确认）。\n联调阶段新增两轮安全与兼容性核验，预计耗时 5 个工作日。",
-            SizeLabel = "28 KB",
-            OwnerId = "lin"
-        },
-        new()
-        {
-            Id = "doc-contract",
-            SpaceId = "qingyu",
-            Name = "青屿项目主合同.pdf",
-            Kind = DocKind.Pdf,
-            Version = 2,
-            Body = "第 4.2 条：任何里程碑或交付日期变更，须由甲乙双方书面确认后方可生效。\n第 4.3 条：因新增合规或安全核验导致的顺延不构成违约，但需提前 5 个工作日书面告知。",
-            SizeLabel = "412 KB",
-            OwnerId = "zhou"
-        },
-        new()
-        {
-            Id = "doc-notes",
-            SpaceId = "qingyu",
-            Name = "项目沟通纪要.md",
-            Kind = DocKind.Doc,
-            Version = 1,
-            Body = "6 月 2 日周会纪要：\n1. 林澄负责核对合同并起草客户延期说明。\n2. 周宁负责分别验收合同核对稿（T-1）和客户说明稿（T-2）。\n3. 内部验收通过后，不会自动发送给客户。",
-            SizeLabel = "6 KB",
-            OwnerId = "chen"
-        }
-    ];
-
-    public static List<WorkItem> CreateWorks()
-    {
-        var now = DateTimeOffset.Now;
-        var t1 = new WorkTask
-        {
-            Id = "T-1",
-            Title = "合同条款核对",
-            AssigneeId = "lin",
-            ReviewerId = "zhou",
-            FileIds = ["doc-contract", "doc-schedule"],
-            Stage = TaskStage.Approved,
-            DueLabel = "今天 16:00",
-            SessionId = "S-01",
-            OutputLanguage = AppLanguage.Zh,
-            Versions =
-            [
-                new DeliverableVersion
-                {
-                    Version = 1,
-                    Text = "【合同条款核对 v1】\n1. 依据《青屿项目主合同》第 4.2 条，延期需双方书面确认后生效。\n2. 依据第 4.3 条，安全与兼容性核验顺延不构成违约，但须提前 5 个工作日书面通知。\n3. 依据《排期表》v5，原定交付日为 6 月 12 日，拟议日期为 6 月 19 日。",
-                    CreatedAt = now.AddHours(-2),
-                    SessionId = "S-01",
-                    TraceId = "TR-1001A",
-                    ApprovedAt = now.AddHours(-1),
-                    SourceVersions = new() { ["doc-contract"] = 2, ["doc-schedule"] = 5 }
-                }
-            ],
-            History =
-            [
-                new("a1", "assigned", "lin", now.AddHours(-3)),
-                new("a2", "delivered", "lin", now.AddHours(-2), 1),
-                new("a3", "approved", "zhou", now.AddHours(-1), 1)
-            ]
-        };
-
-        var t2 = new WorkTask
-        {
-            Id = "T-2",
-            Title = "客户延期说明",
-            AssigneeId = "lin",
-            ReviewerId = "zhou",
-            FileIds = ["doc-schedule", "doc-contract"],
-            Stage = TaskStage.NeedsRevision,
-            DueLabel = "今天 18:00",
-            PrerequisiteTaskId = "T-1",
-            SessionId = "S-02",
-            OutputLanguage = AppLanguage.Zh,
-            Versions =
-            [
-                new DeliverableVersion
-                {
-                    Version = 1,
-                    Text = "【青屿项目延期说明（客户沟通稿 v1）】\n尊敬的客户：\n因联调阶段新增安全与兼容性测试，青屿项目交付日期将调整为 2026 年 6 月 19 日，感谢您的理解与支持。",
-                    CreatedAt = now.AddMinutes(-90),
-                    SessionId = "S-02",
-                    TraceId = "TR-2001B",
-                    ReviewNote = "不要把拟议日期写成单方面承诺。请补上原交付日（6 月 12 日），并写明“需双方书面确认后生效”。",
-                    ReviewExcerpt = "将调整为 2026 年 6 月 19 日",
-                    SourceVersions = new() { ["doc-schedule"] = 5, ["doc-contract"] = 2 }
-                }
-            ],
-            History =
-            [
-                new("b1", "assigned", "lin", now.AddHours(-3)),
-                new("b2", "delivered", "lin", now.AddMinutes(-90), 1),
-                new("b3", "returned", "zhou", now.AddMinutes(-30), 1, "补上原交付日与书面确认条件")
-            ]
-        };
-
-        return
-        [
-            new WorkItem
-            {
-                Id = "M-07",
-                SpaceId = "qingyu",
-                Title = "青屿项目延期说明",
-                Goal = "核对青屿项目主合同延期条款，并起草一份给客户的延期说明，由周宁分别验收。",
-                OwnerId = "lin",
-                Status = WorkStatus.Active,
-                Tasks = [t1, t2],
-                UpdatedAt = now.AddMinutes(-30)
-            }
-        ];
-    }
-
-    public static List<ChatRoom> CreateRooms() =>
-    [
-        new("bot:lin", "qingyu", ChatRoomKind.Assistant, "Argo 助手", "分配、回传与待办", ["lin", "argo"]),
-        new("bot:zhou", "qingyu", ChatRoomKind.Assistant, "Argo 助手", "分配、回传与待办", ["zhou", "argo"]),
-        new("bot:chen", "qingyu", ChatRoomKind.Assistant, "Argo 助手", "分配、回传与待办", ["chen", "argo"]),
-        new("bot:su", "qingyu", ChatRoomKind.Assistant, "Argo 助手", "分配、回传与待办", ["su", "argo"]),
-        new("bot:xu", "qingyu", ChatRoomKind.Assistant, "Argo 助手", "分配、回传与待办", ["xu", "argo"]),
-        new("dm:lin:zhou", "qingyu", ChatRoomKind.Direct, "林澄 / 周宁", "私信", ["lin", "zhou"]),
-        new("ch:island", "qingyu", ChatRoomKind.Channel, "# 青屿项目组", "项目进展、交付计划和客户反馈", ["lin", "zhou", "chen", "su", "xu"]),
-        new("bot:lin:yunqi", "yunqi-empty", ChatRoomKind.Assistant, "Argo 助手", "云栖设计", ["lin", "argo"])
-    ];
-
-    public static List<ChatMessage> CreateMessages()
-    {
-        var now = DateTimeOffset.Now;
-        return
-        [
-            new() { Id = "m1", RoomId = "bot:lin", SenderId = "argo", Text = "M-07 · T-1 合同条款核对 v1 已由周宁验收通过。", Timestamp = now.AddHours(-1), WorkId = "M-07", TaskId = "T-1", Version = 1 },
-            new() { Id = "m2", RoomId = "bot:lin", SenderId = "argo", Text = "周宁 退回了 M-07 · T-2 客户延期说明 v1：不要把拟议日期写成单方面承诺。请补上原交付日（6 月 12 日），并写明“需双方书面确认后生效”。", Timestamp = now.AddMinutes(-30), WorkId = "M-07", TaskId = "T-2", Version = 1 },
-            new() { Id = "m3", RoomId = "bot:zhou", SenderId = "argo", Text = "已退回 M-07 · T-2 v1，等待林澄确认修改并生成 v2。", Timestamp = now.AddMinutes(-30), WorkId = "M-07", TaskId = "T-2", Version = 1 },
-            new() { Id = "m4", RoomId = "dm:lin:zhou", SenderId = "zhou", Text = "T-1 我已签收通过；T-2 补上原交付日和书面确认条件后发 v2 给我即可。", Timestamp = now.AddMinutes(-25) },
-            new() { Id = "m5", RoomId = "ch:island", SenderId = "chen", Text = "本周五例会前定稿客户延期说明，请在 Argo 验收页正式签收，聊天里说通过不算签收。", Timestamp = now.AddMinutes(-65) }
-        ];
-    }
-
-    public static List<PersonalSession> CreateSessions() =>
-    [
-        new()
-        {
-            Id = "ps-1",
-            SpaceId = "qingyu",
-            OwnerId = "lin",
-            Title = "原交付日是哪天？",
-            Turns =
-            [
-                new("t1", "原交付日是哪天？", "根据已授权资料核对结果：\n[排期表.xlsx v5] 原定交付日期：2026 年 6 月 12 日。", ["doc-schedule"], DateTimeOffset.Now.AddHours(-2))
-            ]
-        }
-    ];
-
-    public static List<PlatformConnector> CreatePlatforms() =>
-    [
-        new() { Id = "github", SpaceId = "qingyu", Name = "GitHub", NameEn = "GitHub", CategoryZh = "研发协作", CategoryEn = "Engineering", ScopeLabel = "argo-team / workspace · 只读", Connected = true, SampleText = "#248 已合并 · 修复多语言切换后搜索结果丢失。\n#251 已合并 · 缩短资料预览加载时间。\n#257 待评审 · 离线恢复后重新核对执行记录。" },
-        new() { Id = "jira", SpaceId = "qingyu", Name = "Jira", NameEn = "Jira", CategoryZh = "迭代追踪", CategoryEn = "Issues", ScopeLabel = "ARGO 迭代看板 · 只读", Connected = true, SampleText = "ARGO-83 资料检索已完成，ARGO-91 批注定位测试中。\nARGO-96 等待测试环境，许安将在周四前更新进度。" },
-        new() { Id = "feishu", SpaceId = "qingyu", Name = "飞书", NameEn = "Feishu", CategoryZh = "群纪要与文档", CategoryEn = "Messaging & Docs", ScopeLabel = "青屿项目群纪要 · 只读", Connected = true, SampleText = "联调阶段增加两轮测试。林澄负责整理调整方案，周宁复核交付文案。\n周五项目例会需要讨论客户确认进度。" },
-        new() { Id = "notion", SpaceId = "qingyu", Name = "Notion", NameEn = "Notion", CategoryZh = "知识库", CategoryEn = "Docs", ScopeLabel = "产品规划与里程碑 · 只读", Connected = true, SampleText = "Q2 里程碑：6 月 12 日原定交付，若新增两轮安全核验可顺延至 6 月 19 日。" },
-        new() { Id = "gcal", SpaceId = "qingyu", Name = "谷歌日历", NameEn = "Google Calendar", CategoryZh = "日程安排", CategoryEn = "Calendar", ScopeLabel = "项目评审日程 · 只读", Connected = true, SampleText = "周四 10:00–10:30 产品评审，参会人林澄、陈嘉、苏晴。\n周五 15:00–16:00 客户沟通前内部定稿会。" },
-        new() { Id = "gmail", SpaceId = "qingyu", Name = "Gmail", NameEn = "Gmail", CategoryZh = "邮件往来", CategoryEn = "Email", ScopeLabel = "客户往来邮件 · 只读", Connected = true, SampleText = "客户希望补充原交付日期和变更原因，并在本周五前收到正式书面说明。" },
-        new() { Id = "slack", SpaceId = "qingyu", Name = "Slack", NameEn = "Slack", CategoryZh = "团队频道", CategoryEn = "Channels", ScopeLabel = "未连接", Connected = false, SampleText = "连接后可只读读取指定频道摘要。" },
-        new() { Id = "figma", SpaceId = "qingyu", Name = "Figma", NameEn = "Figma", CategoryZh = "设计评审", CategoryEn = "Design", ScopeLabel = "未连接", Connected = false, SampleText = "连接后可只读读取设计稿评论与版本。" }
-    ];
-
-    public static List<AgentRun> CreateRuns()
-    {
-        var now = DateTimeOffset.Now;
-        return
-        [
-            new()
-            {
-                Id = "demo-0", SpaceId = "qingyu", OwnerId = "lin",
-                Title = "产品研发周报",
-                Prompt = "汇总本周 GitHub 和 Jira 的研发进展，结合飞书纪要，整理一份含风险和后续行动的周报。",
-                PlatformIds = ["github", "jira", "feishu"],
-                Status = RunStatus.Completed, DurationLabel = "5.8 s",
-                SummaryLine = "#248 已合并 · 修复多语言切换后搜索结果丢失。",
-                ResultBody = "进展摘要\n• #248 已合并 · 修复多语言切换后搜索结果丢失。 [1]\n• #251 已合并 · 缩短资料预览加载时间。 [1]\n• 联调阶段增加两轮测试，林澄负责整理调整方案，周宁复核交付文案。 [3]\n\n风险与待确认项\n• #257 待评审 · 离线恢复后重新核对执行记录。 [1]\n• ARGO-96 等待测试环境，许安将在周四前更新进度。 [2]\n\n下一步\n请各负责人核对未决事项，补充处理时间后更新项目进度。",
-                CreatedAt = now.AddMinutes(-20), TriggerLabel = "手动"
-            },
-            new()
-            {
-                Id = "demo-1", SpaceId = "qingyu", OwnerId = "lin",
-                Title = "项目例会准备",
-                Prompt = "结合谷歌日历、飞书和 Notion，整理本周四产品评审例会议程。",
-                PlatformIds = ["gcal", "feishu", "notion"],
-                Status = RunStatus.Completed, DurationLabel = "7.2 s",
-                SummaryLine = "周四 10:00–10:30 产品评审，参会人林澄、陈嘉、苏晴。",
-                ResultBody = "会议信息\n• 周四 10:00–10:30 产品评审（林澄、陈嘉、苏晴） [1]\n\n核心议题\n• 核对 Q2 里程碑与两轮安全核验窗口 [3]\n• 确认客户延期说明内部定稿节奏 [2]",
-                CreatedAt = now.AddMinutes(-80), TriggerLabel = "手动"
-            },
-            new()
-            {
-                Id = "demo-2", SpaceId = "qingyu", OwnerId = "lin",
-                Title = "迭代风险与待办清单",
-                Prompt = "检查 Notion 里程碑和 Jira 阻塞项，列出本周需要跟进的风险。",
-                PlatformIds = ["notion", "jira"],
-                Status = RunStatus.Completed, DurationLabel = "4.6 s",
-                SummaryLine = "ARGO-96 等待测试环境，许安将在周四前更新进度。",
-                ResultBody = "阻塞与风险\n• ARGO-96 等待测试环境（许安周四前更新） [2]\n• 新增安全核验需提前 5 个工作日书面通知客户 [1]",
-                CreatedAt = now.AddMinutes(-160), TriggerLabel = "定时"
-            },
-            new()
-            {
-                Id = "demo-3", SpaceId = "qingyu", OwnerId = "lin",
-                Title = "客户邮件回复草稿",
-                Prompt = "根据 Gmail 客户来信与排期表，起草一封礼貌清晰的回复草稿。",
-                PlatformIds = ["gmail", "feishu"],
-                Status = RunStatus.Completed, DurationLabel = "3.9 s",
-                SummaryLine = "客户希望补充原交付日期和变更原因，并在本周五前收到正式书面说明。",
-                ResultBody = "草稿建议\n• 明确原交付日期为 2026 年 6 月 12 日\n• 说明两轮安全与兼容性核验原因\n• 注明拟调整至 6 月 19 日并待双方书面确认生效 [1][2]",
-                CreatedAt = now.AddMinutes(-240), TriggerLabel = "手动"
-            }
-        ];
-    }
-
-    public static List<AutomationPlan> CreateAutomations() =>
-    [
-        new()
-        {
-            Id = "s-weekly", SpaceId = "qingyu", OwnerId = "lin",
-            Title = "每周产品研发周报",
-            Prompt = "汇总本周 GitHub 和 Jira 的研发进展，结合飞书纪要，生成产品研发周报草稿。",
-            ScheduleLabel = "每周五 15:30",
-            NextRuns = ["本周五 15:30", "下周五 15:30", "两周后周五 15:30"],
-            PlatformIds = ["github", "jira", "feishu"],
-            Enabled = true, LastRunLabel = "上周五 15:30 · 已完成"
-        },
-        new()
-        {
-            Id = "s-risk", SpaceId = "qingyu", OwnerId = "lin",
-            Title = "每日迭代阻塞巡检",
-            Prompt = "巡检 Jira 阻塞项与 Notion 里程碑，整理当日需协调的风险清单。",
-            ScheduleLabel = "工作日 09:30",
-            NextRuns = ["明日 09:30", "后日 09:30", "下周一 09:30"],
-            PlatformIds = ["jira", "notion"],
-            Enabled = false, LastRunLabel = "已暂停"
-        }
-    ];
-
-    public static List<AuditEvent> CreateAuditEvents() =>
-    [
-        new("ae-1", "qingyu", "lin", "创建事项分工", "M-07 青屿项目延期说明", DateTimeOffset.Now.AddHours(-3)),
-        new("ae-2", "qingyu", "zhou", "验收通过", "M-07 · T-1 v1", DateTimeOffset.Now.AddHours(-1)),
-        new("ae-3", "qingyu", "zhou", "要求修改", "M-07 · T-2 v1", DateTimeOffset.Now.AddMinutes(-30))
-    ];
-}
-
 public sealed class ArgoStore
 {
     public event Action? StateChanged;
 
     public AppLanguage Language { get; set; } = AppLanguage.Zh;
     public AppTheme Theme { get; set; } = AppTheme.Light;
-    public string CurrentUserId { get; private set; } = "lin";
-    public string ActiveSpaceId { get; private set; } = "qingyu";
+    public string CurrentUserId { get; private set; } = "owner";
+    public string ActiveSpaceId { get; private set; } = "local";
     public NavDestination SelectedDestination { get; set; } = NavDestination.Today;
     public bool IsLocked { get; set; }
 
@@ -329,51 +38,56 @@ public sealed class ArgoStore
 
     private readonly Dictionary<string, Dictionary<string, int>> _unreadCounts;
 
-    public ArgoStore(bool seed = false)
+    public ArgoStore()
+        : this(
+            currentUserId: "owner",
+            activeSpaceId: "local",
+            people: [new("owner", "我", "本机用户", "Local user", "个人", "Personal", IsAdmin: true)],
+            spaces:
+            [
+                new()
+                {
+                    Id = "local",
+                    OrgId = "local",
+                    OrgName = "本机",
+                    Name = "个人空间",
+                    AdminId = "owner",
+                    MemberIds = ["owner"]
+                }
+            ])
     {
-        People = seed ? SeedData.CreatePeople() : [new("owner", "我", "本机用户", "Local user", "个人", "Personal", IsAdmin: true)];
-        Spaces = seed ? SeedData.CreateSpaces() : [new()
-        {
-            Id = "local", OrgId = "local", OrgName = "本机", Name = "个人空间",
-            AdminId = "owner", MemberIds = ["owner"]
-        }];
-        if (seed)
-        {
-            SelectedWorkId = "M-07";
-            SelectedTaskId = "T-2";
-            SelectedRoomId = "bot:lin";
-            SelectedSessionId = "ps-1";
-            SelectedDocId = "doc-schedule";
-            Docs = SeedData.CreateDocs();
-            Works = SeedData.CreateWorks();
-            Rooms = SeedData.CreateRooms();
-            Messages = SeedData.CreateMessages();
-            Sessions = SeedData.CreateSessions();
-            Platforms = SeedData.CreatePlatforms();
-            Runs = SeedData.CreateRuns();
-            Automations = SeedData.CreateAutomations();
-            AuditEvents = SeedData.CreateAuditEvents();
-            _unreadCounts = new()
-            {
-                ["lin"] = new() { ["bot:lin"] = 1, ["ch:island"] = 1 },
-                ["zhou"] = new() { ["bot:zhou"] = 0, ["dm:lin:zhou"] = 1 }
-            };
-        }
-        else
-        {
-            CurrentUserId = "owner";
-            ActiveSpaceId = "local";
-            Docs = [];
-            Works = [];
-            Rooms = [];
-            Messages = [];
-            Sessions = [];
-            Platforms = [];
-            Runs = [];
-            Automations = [];
-            AuditEvents = [];
-            _unreadCounts = new();
-        }
+    }
+
+    public ArgoStore(
+        string currentUserId,
+        string activeSpaceId,
+        List<Person> people,
+        List<WorkspaceSpace> spaces,
+        List<LibraryDoc>? docs = null,
+        List<WorkItem>? works = null,
+        List<ChatRoom>? rooms = null,
+        List<ChatMessage>? messages = null,
+        List<PersonalSession>? sessions = null,
+        List<PlatformConnector>? platforms = null,
+        List<AgentRun>? runs = null,
+        List<AutomationPlan>? automations = null,
+        List<AuditEvent>? auditEvents = null,
+        Dictionary<string, Dictionary<string, int>>? unreadCounts = null)
+    {
+        CurrentUserId = currentUserId;
+        ActiveSpaceId = activeSpaceId;
+        People = people;
+        Spaces = spaces;
+        Docs = docs ?? [];
+        Works = works ?? [];
+        Rooms = rooms ?? [];
+        Messages = messages ?? [];
+        Sessions = sessions ?? [];
+        Platforms = platforms ?? [];
+        Runs = runs ?? [];
+        Automations = automations ?? [];
+        AuditEvents = auditEvents ?? [];
+        _unreadCounts = unreadCounts ?? new();
     }
 
     public Person CurrentUser => People.First(p => p.Id == CurrentUserId);
@@ -547,9 +261,13 @@ public sealed class ArgoStore
 
         var nextV = (task.LatestVersion?.Version ?? 0) + 1;
         var extra = string.IsNullOrWhiteSpace(extraInstruction) ? "" : $"\n补充说明：{extraInstruction.Trim()}";
-        var text = workId == "M-07" && taskId == "T-2"
-            ? $"【青屿项目延期说明（客户沟通稿 v{nextV}）】\n尊敬的客户：\n根据《青屿项目主合同》第 4.2 条及《排期表》v5，原定交付日期为 2026 年 6 月 12 日。\n因联调阶段新增两轮安全与兼容性核验，现拟将交付日期调整为 2026 年 6 月 19 日。\n本调整方案需待双方书面确认后正式生效，期间项目组将每周同步关键里程碑进展。{extra}"
-            : $"{task.LatestVersion?.Text}\n\n[v{nextV} 修订] 已按验收人修改意见更新。{extra}";
+        var sourceLines = task.FileIds
+            .Select(fid => Docs.FirstOrDefault(d => d.Id == fid && d.CanRead(CurrentUserId)))
+            .Where(d => d is not null)
+            .Select(d => $"[{d!.Name} v{d.Version}] {d.Body}")
+            .ToList();
+        var sourcesBlock = sourceLines.Count > 0 ? $"\n依据授权资料：\n{string.Join("\n", sourceLines)}" : "";
+        var text = $"{task.LatestVersion?.Text}\n\n[v{nextV} 修订] 已按验收人修改意见更新。{sourcesBlock}{extra}";
 
         var ver = new DeliverableVersion
         {

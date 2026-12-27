@@ -102,7 +102,7 @@ public struct PlatformSnapshot: Identifiable, Codable, Hashable, Sendable {
     public let scopeZh: String
     public let scopeEn: String
     public var enabled: Bool
-    public let isLocalDemoSnapshot: Bool
+    public let isLocalSnapshot: Bool
 
     public init(
         id: String,
@@ -112,7 +112,7 @@ public struct PlatformSnapshot: Identifiable, Codable, Hashable, Sendable {
         scopeZh: String,
         scopeEn: String,
         enabled: Bool,
-        isLocalDemoSnapshot: Bool = true
+        isLocalSnapshot: Bool = true
     ) {
         self.id = id
         self.orgId = orgId
@@ -121,7 +121,7 @@ public struct PlatformSnapshot: Identifiable, Codable, Hashable, Sendable {
         self.scopeZh = scopeZh
         self.scopeEn = scopeEn
         self.enabled = enabled
-        self.isLocalDemoSnapshot = isLocalDemoSnapshot
+        self.isLocalSnapshot = isLocalSnapshot
     }
 }
 

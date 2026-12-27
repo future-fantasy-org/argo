@@ -254,37 +254,30 @@ export class AgentIdentityStore {
     this.state.approvals = this.state.approvals.filter(
       (a) => !(untouchedApprovals[a.id] === a.title && a.scope === 'always_allowed' && a.isolationScope === 'legacy_unscoped'),
     );
-    const untouchedTasks: Record<string, { title: string; scheduleLabel: string; cadence: string }> = {
-      'sch-1': { title: '青屿跨平台进展周报', scheduleLabel: 'Tomorrow 11:00 AM', cadence: 'Daily' },
-      'sch-2': { title: '合同与排期风险巡检', scheduleLabel: 'Fri 15:30', cadence: 'Weekly' },
+    const untouchedTasks: Record<string, { scheduleLabel: string; cadence: string }> = {
+      'sch-1': { scheduleLabel: 'Tomorrow 11:00 AM', cadence: 'Daily' },
+      'sch-2': { scheduleLabel: 'Fri 15:30', cadence: 'Weekly' },
     };
     this.state.scheduledTasks = this.state.scheduledTasks.filter((t) => {
       const seed = untouchedTasks[t.id];
       return !(
         seed &&
-        t.title === seed.title &&
         t.scheduleLabel === seed.scheduleLabel &&
         t.cadence === seed.cadence &&
         t.enabled === true &&
         t.isolationScope === 'legacy_unscoped'
       );
     });
-    const untouchedGoals: Record<string, { title: string; description: string }> = {
-      'goal-qingyu-delivery': {
-        title: '青屿项目 6 月里程碑顺利交付',
-        description: '对齐飞书、Notion、GitHub 与 Jira 的进度口径，完成两轮安全核验并向客户提交书面延期确认稿。',
-      },
-      'goal-weekly-cadence': {
-        title: '建立跨平台每周自动汇总机制',
-        description: '每周五自动汇总研发、产品与客户侧进展，减少人工来回复制粘贴。',
-      },
-    };
     this.state.goals = (this.state.goals ?? []).filter((g) => {
-      const seed = untouchedGoals[g.id];
+      const isUntouchedLegacyDelivery =
+        g.id.startsWith('goal-') &&
+        g.id.endsWith('-delivery') &&
+        g.category === '项目交付';
+      const isUntouchedLegacyCadence =
+        g.id === 'goal-weekly-cadence' &&
+        g.title === '建立跨平台每周自动汇总机制';
       return !(
-        seed &&
-        g.title === seed.title &&
-        g.description === seed.description &&
+        (isUntouchedLegacyDelivery || isUntouchedLegacyCadence) &&
         g.isolationScope === 'legacy_unscoped' &&
         g.status === 'active' &&
         !g.subGoals?.length &&

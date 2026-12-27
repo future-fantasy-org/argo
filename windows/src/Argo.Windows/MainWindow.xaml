@@ -11,9 +11,9 @@
             <KeyboardAccelerator Modifiers="Control" Key="K" Invoked="OnSearchAccelerator"/>
             <KeyboardAccelerator Modifiers="Control" Key="N" Invoked="OnNewWorkAccelerator"/>
             <KeyboardAccelerator Modifiers="Control" Key="Number1" Invoked="OnShortcutWorkbench"/>
-            <KeyboardAccelerator Modifiers="Control" Key="Number2" Invoked="OnShortcutPanorama"/>
-            <KeyboardAccelerator Modifiers="Control" Key="Number3" Invoked="OnShortcutMessages"/>
-            <KeyboardAccelerator Modifiers="Control" Key="Number4" Invoked="OnShortcutWork"/>
+            <KeyboardAccelerator Modifiers="Control" Key="Number2" Invoked="OnShortcutWork"/>
+            <KeyboardAccelerator Modifiers="Control" Key="Number3" Invoked="OnShortcutSessions"/>
+            <KeyboardAccelerator Modifiers="Control" Key="Number4" Invoked="OnShortcutMessages"/>
             <KeyboardAccelerator Modifiers="Control,Shift" Key="D" Invoked="OnToggleThemeAccelerator"/>
         </Grid.KeyboardAccelerators>
 
@@ -23,8 +23,9 @@
             <ColumnDefinition Width="*"/>
         </Grid.ColumnDefinitions>
 
-        <!-- Left Studio Sidebar (#F5F7FA) -->
-        <Grid x:Name="SidebarHost" Grid.Column="0" Background="#F5F7FA">
+        <!-- Left Studio Sidebar (#F5F7FA, 232px matching macOS MainShellView) -->
+        <Grid x:Name="SidebarHost" Grid.Column="0" Background="#F5F7FA"
+              AutomationProperties.AutomationId="sidebar.host">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
@@ -34,7 +35,7 @@
             </Grid.RowDefinitions>
 
             <!-- Brand Header -->
-            <Grid Grid.Row="0" Padding="16,18,12,14">
+            <Grid Grid.Row="0" Padding="14,14,10,12">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="*"/>
@@ -42,9 +43,10 @@
                 </Grid.ColumnDefinitions>
                 <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
                     <ContentPresenter x:Name="BrandLogoHost" VerticalAlignment="Center"/>
-                    <TextBlock x:Name="BrandTitleText" Text="Argo" FontSize="19" FontWeight="Bold" Foreground="#1C2436" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="BrandTitleText" Text="Argo" FontSize="18" FontWeight="Bold" Foreground="#1C2436" VerticalAlignment="Center"/>
                 </StackPanel>
                 <Button x:Name="CollapseSidebarBtn" Grid.Column="2" Click="OnCollapseSidebarClick"
+                        AutomationProperties.AutomationId="sidebar.collapse"
                         Background="Transparent" BorderThickness="0" Padding="6" CornerRadius="7"
                         VerticalAlignment="Center">
                     <FontIcon Glyph="&#xE8A0;" FontSize="13" Foreground="#8A94A6"/>
@@ -52,9 +54,9 @@
             </Grid>
 
             <!-- Royal Blue Gradient CTA Button -->
-            <Button x:Name="SidebarCtaBtn" Grid.Row="1" Margin="14,0,14,14"
+            <Button x:Name="SidebarCtaBtn" Grid.Row="1" Margin="12,0,12,12"
                     HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
-                    BorderThickness="0" CornerRadius="11" Padding="14,10"
+                    BorderThickness="0" CornerRadius="10" Padding="12,9"
                     Click="OnQuickPanelClick">
                 <Button.Background>
                     <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
@@ -69,18 +71,18 @@
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
                     <FontIcon Grid.Column="0" Glyph="&#xE710;" FontSize="12" Foreground="White" Margin="0,0,7,0"/>
-                    <TextBlock x:Name="SidebarCtaText" Grid.Column="1" Text="新建任务" FontSize="13.5" FontWeight="Medium" Foreground="White" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="SidebarCtaText" Grid.Column="1" Text="新建任务" FontSize="13.5" FontWeight="SemiBold" Foreground="White" VerticalAlignment="Center"/>
                     <TextBlock Grid.Column="2" Text="Alt+⇧+A" FontSize="10.5" Foreground="#B8FFFFFF" VerticalAlignment="Center"/>
                 </Grid>
             </Button>
 
             <!-- Scrollable Nav Groups & Recent Tasks -->
-            <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Hidden" Padding="10,0">
+            <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Hidden" Padding="8,0">
                 <StackPanel x:Name="SidebarNavStack" Spacing="2"/>
             </ScrollViewer>
 
             <!-- Bottom Utility Icon Strip (Settings, Theme, Language, Admin, Lock) -->
-            <Grid x:Name="UtilStripGrid" Grid.Row="3" Padding="10,8" BorderBrush="#E8EBF1" BorderThickness="0,1,0,0">
+            <Grid x:Name="UtilStripGrid" Grid.Row="3" Padding="8,6" BorderBrush="#E8EBF1" BorderThickness="0,1,0,0">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="*"/>
@@ -88,17 +90,17 @@
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
-                <Button x:Name="SettingsUtilBtn" Grid.Column="0" HorizontalAlignment="Stretch" Background="Transparent" BorderThickness="0" CornerRadius="7" Padding="0,6" Click="OnSettingsClick" ToolTipService.ToolTip="个人设置"/>
-                <Button x:Name="ThemeUtilBtn" Grid.Column="1" HorizontalAlignment="Stretch" Background="Transparent" BorderThickness="0" CornerRadius="7" Padding="0,6" Click="OnToggleThemeClick" ToolTipService.ToolTip="切换明亮/夜间模式"/>
-                <Button x:Name="LangUtilBtn" Grid.Column="2" HorizontalAlignment="Stretch" Background="Transparent" BorderThickness="0" CornerRadius="7" Padding="0,6" Click="OnToggleLanguageClick" ToolTipService.ToolTip="切换中英文"/>
-                <Button x:Name="AdminUtilBtn" Grid.Column="3" HorizontalAlignment="Stretch" Background="Transparent" BorderThickness="0" CornerRadius="7" Padding="0,6" Click="OnAdminClick" ToolTipService.ToolTip="管理后台"/>
-                <Button x:Name="LockUtilBtn" Grid.Column="4" HorizontalAlignment="Stretch" Background="Transparent" BorderThickness="0" CornerRadius="7" Padding="0,6" Click="OnLockClick" ToolTipService.ToolTip="锁定工作台"/>
+                <Button x:Name="SettingsUtilBtn" Grid.Column="0" HorizontalAlignment="Stretch" Background="Transparent" BorderThickness="0" CornerRadius="7" Padding="0,6" Click="OnSettingsClick" ToolTipService.ToolTip="个人设置" AutomationProperties.AutomationId="util.settings"/>
+                <Button x:Name="ThemeUtilBtn" Grid.Column="1" HorizontalAlignment="Stretch" Background="Transparent" BorderThickness="0" CornerRadius="7" Padding="0,6" Click="OnToggleThemeClick" ToolTipService.ToolTip="切换明亮/夜间模式" AutomationProperties.AutomationId="util.theme"/>
+                <Button x:Name="LangUtilBtn" Grid.Column="2" HorizontalAlignment="Stretch" Background="Transparent" BorderThickness="0" CornerRadius="7" Padding="0,6" Click="OnToggleLanguageClick" ToolTipService.ToolTip="切换中英文" AutomationProperties.AutomationId="util.lang"/>
+                <Button x:Name="AdminUtilBtn" Grid.Column="3" HorizontalAlignment="Stretch" Background="Transparent" BorderThickness="0" CornerRadius="7" Padding="0,6" Click="OnAdminClick" ToolTipService.ToolTip="管理后台" AutomationProperties.AutomationId="util.admin"/>
+                <Button x:Name="LockUtilBtn" Grid.Column="4" HorizontalAlignment="Stretch" Background="Transparent" BorderThickness="0" CornerRadius="7" Padding="0,6" Click="OnLockClick" ToolTipService.ToolTip="锁定工作台" AutomationProperties.AutomationId="util.lock"/>
             </Grid>
 
             <!-- Bottom User Persona Switcher -->
             <Border x:Name="PersonaFooterBorder" Grid.Row="4" BorderBrush="#E8EBF1" BorderThickness="0,1,0,0" Padding="8,6">
                 <Button x:Name="PersonaBtn" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
-                        Background="Transparent" BorderThickness="0" CornerRadius="10" Padding="8,7">
+                        Background="Transparent" BorderThickness="0" CornerRadius="10" Padding="8,6">
                     <Grid ColumnSpacing="10">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto"/>
@@ -107,8 +109,8 @@
                         </Grid.ColumnDefinitions>
                         <ContentPresenter x:Name="PersonaAvatarHost" Grid.Column="0" VerticalAlignment="Center"/>
                         <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
-                            <TextBlock x:Name="PersonaNameText" FontSize="13.5" FontWeight="SemiBold" Foreground="#1C2436"/>
-                            <TextBlock x:Name="PersonaRoleText" FontSize="11.5" Foreground="#8A94A6"/>
+                            <TextBlock x:Name="PersonaNameText" FontSize="13" FontWeight="SemiBold" Foreground="#1C2436" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock x:Name="PersonaRoleText" FontSize="11.5" Foreground="#8A94A6" TextTrimming="CharacterEllipsis"/>
                         </StackPanel>
                         <FontIcon Grid.Column="2" Glyph="&#xE70D;" FontSize="10" Foreground="#8A94A6" VerticalAlignment="Center"/>
                     </Grid>
@@ -122,13 +124,13 @@
         <!-- Right Main Area: Top Bar + Page Frame -->
         <Grid x:Name="RightMainGrid" Grid.Column="2" Background="#FFFFFF">
             <Grid.RowDefinitions>
-                <RowDefinition Height="54"/>
+                <RowDefinition Height="50"/>
                 <RowDefinition Height="1"/>
                 <RowDefinition Height="*"/>
             </Grid.RowDefinitions>
 
-            <!-- Top Bar (54px, acts as custom drag region on blank areas) -->
-            <Grid x:Name="TopBarGrid" Grid.Row="0" Padding="20,0,148,0" Background="#FFFFFF">
+            <!-- Top Bar (50px, acts as custom drag region on blank areas) -->
+            <Grid x:Name="TopBarGrid" Grid.Row="0" Padding="16,0,144,0" Background="#FFFFFF">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="Auto"/>
@@ -137,18 +139,19 @@
                 </Grid.ColumnDefinitions>
 
                 <Button x:Name="ExpandSidebarBtn" Grid.Column="0" Visibility="Collapsed" Click="OnExpandSidebarClick"
-                        Background="Transparent" BorderThickness="0" Padding="6" Margin="0,0,8,0" CornerRadius="7">
+                        AutomationProperties.AutomationId="sidebar.expand"
+                        Background="Transparent" BorderThickness="0" Padding="6" Margin="0,0,6,0" CornerRadius="7">
                     <FontIcon Glyph="&#xE8A0;" FontSize="14" Foreground="#535F73"/>
                 </Button>
 
                 <!-- Org / Space Breadcrumb Dropdown -->
                 <Button x:Name="SpaceBreadcrumbBtn" Grid.Column="1" Background="Transparent" BorderThickness="0"
-                        CornerRadius="8" Padding="8,5" VerticalAlignment="Center">
+                        CornerRadius="8" Padding="6,5" VerticalAlignment="Center">
                     <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                         <ContentPresenter x:Name="OrgIconHost" VerticalAlignment="Center"/>
-                        <TextBlock x:Name="OrgNameText" FontSize="13.5" FontWeight="Medium" Foreground="#535F73"/>
-                        <TextBlock Text="/" FontSize="13.5" Foreground="#8A94A6"/>
-                        <TextBlock x:Name="SpaceNameText" FontSize="13.5" FontWeight="SemiBold" Foreground="#1C2436"/>
+                        <TextBlock x:Name="OrgNameText" FontSize="13" FontWeight="Medium" Foreground="#535F73"/>
+                        <TextBlock Text="/" FontSize="13" Foreground="#8A94A6"/>
+                        <TextBlock x:Name="SpaceNameText" FontSize="13" FontWeight="SemiBold" Foreground="#1C2436"/>
                         <FontIcon Glyph="&#xE70D;" FontSize="9.5" Foreground="#8A94A6" Margin="2,1,0,0"/>
                     </StackPanel>
                 </Button>
@@ -157,14 +160,19 @@
                 <Grid x:Name="TitleBarDragRegion" Grid.Column="2" Background="Transparent"/>
 
                 <!-- Right Utility Cluster -->
-                <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                        <Ellipse Width="6.5" Height="6.5" Fill="#16A47C"/>
-                        <TextBlock x:Name="PreviewModeText" Text="本地" FontSize="12" Foreground="#8A94A6"/>
-                    </StackPanel>
+                <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                    <Button x:Name="DshStatusBtn" Click="OnSettingsClick"
+                            AutomationProperties.AutomationId="topbar.dshStatus"
+                            Background="Transparent" BorderThickness="0" CornerRadius="8" Padding="8,4"
+                            VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <Ellipse x:Name="PreviewStatusDot" Width="6.5" Height="6.5" Fill="#E38827"/>
+                            <TextBlock x:Name="PreviewModeText" Text="DSH 连接中" FontSize="12" Foreground="#8A94A6"/>
+                        </StackPanel>
+                    </Button>
 
                     <Button x:Name="SearchPillBtn" Click="OnSearchClick"
-                            Width="148" Height="32" Padding="11,0"
+                            Width="136" Height="30" Padding="10,0"
                             Background="#F5F7FA" BorderBrush="#E8EBF1" BorderThickness="1" CornerRadius="9"
                             HorizontalContentAlignment="Stretch">
                         <Grid>
@@ -180,7 +188,7 @@
                     </Button>
 
                     <Button x:Name="InboxIconBtn" Click="OnInboxIconClick"
-                            Width="32" Height="32" Padding="0" Background="Transparent" BorderThickness="0" CornerRadius="8">
+                            Width="30" Height="30" Padding="0" Background="Transparent" BorderThickness="0" CornerRadius="8">
                         <Grid>
                             <ContentPresenter x:Name="InboxIconHost" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             <Ellipse x:Name="InboxDot" Width="7" Height="7" Fill="#4168F6"

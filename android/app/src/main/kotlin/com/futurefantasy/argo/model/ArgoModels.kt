@@ -54,7 +54,7 @@ data class PlatformSnapshot(
     val scopeZh: String,
     val scopeEn: String,
     val enabled: Boolean,
-    val isLocalDemoSnapshot: Boolean = true,
+    val isLocalSnapshot: Boolean = true,
 )
 
 data class AutomationTask(

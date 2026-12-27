@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { initial } from '../src/model.ts'
+import { createSeededTestData as initial } from './fixtures.ts'
 import {
   destination,
   scheduleSuggestion,
@@ -27,13 +27,13 @@ function newRun(db, prompt = '整理 GitHub 和 Jira 的进度') {
   db.studio.runs.push(r)
   return r
 }
-test('migrates old persisted workspaces exactly once without touching tasks', () => {
+test('migrates old persisted workspaces cleanly without injecting demo runs or touching tasks', () => {
   const d = db0(),
     copy = JSON.stringify(d.works)
   delete d.studio
   normalize(d)
   normalize(d)
-  assert.equal(d.studio.runs.length, 4)
+  assert.equal(d.studio.runs.length, 0)
   assert.equal(JSON.stringify(d.works), copy)
 })
 test('matching, preview, manual start, parallel snapshots, citations & idempotent save', () => {

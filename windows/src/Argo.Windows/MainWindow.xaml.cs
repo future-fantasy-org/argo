@@ -4,6 +4,7 @@ using Microsoft.UI;
 using Microsoft.UI.Text;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
@@ -15,15 +16,24 @@ namespace Argo.Windows;
 public sealed partial class MainWindow : Window
 {
     private readonly ArgoStore _store;
+    private bool _dshConnected;
+    private bool _dshConnecting = true;
+    private SuperAgentWorkbenchControl? _workbenchControl;
+    private Page? _workbenchPage;
 
     public MainWindow(ArgoStore store)
     {
         _store = store;
         InitializeComponent();
 
-        // Modern frameless Studio titlebar (matching macOS/Web unified topbar)
+        // Modern frameless Studio titlebar (matching macOS unified topbar)
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(TitleBarDragRegion);
+        var appIconPath = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico");
+        if (System.IO.File.Exists(appIconPath))
+        {
+            AppWindow.SetIcon(appIconPath);
+        }
         if (AppWindowTitleBar.IsCustomizationSupported())
         {
             var tb = AppWindow.TitleBar;
@@ -34,12 +44,15 @@ public sealed partial class MainWindow : Window
             tb.ButtonHoverForegroundColor = ArgoPalette.Hex(0x1C2436);
         }
 
+        // Fit safely inside display workArea across 1280x650, 1324x614 (1470x663 RDP), 1366x768, 1440x900
         var workArea = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
-        var winW = Math.Min(1340, Math.Max(960, workArea.Width - 48));
-        var winH = Math.Min(820, Math.Max(640, workArea.Height - 48));
+        var winW = Math.Min(1366, Math.Max(960, workArea.Width - 24));
+        var winH = Math.Min(820, Math.Max(560, workArea.Height - 24));
+        if (winW > workArea.Width) winW = workArea.Width;
+        if (winH > workArea.Height) winH = workArea.Height;
         AppWindow.MoveAndResize(new RectInt32(
-            workArea.X + (workArea.Width - winW) / 2,
-            workArea.Y + (workArea.Height - winH) / 2,
+            workArea.X + Math.Max(0, (workArea.Width - winW) / 2),
+            workArea.Y + Math.Max(0, (workArea.Height - winH) / 2),
             winW,
             winH));
 
@@ -65,26 +78,74 @@ public sealed partial class MainWindow : Window
         Closed += (_, _) => DshRuntimeSupervisor.Shared.Dispose();
     }
 
+    public void UpdateDshStatus(bool connected, bool connecting)
+    {
+        _dshConnected = connected;
+        _dshConnecting = connecting;
+        DispatcherQueue.TryEnqueue(RefreshDshStatusPill);
+    }
+
+    private void RefreshDshStatusPill()
+    {
+        var lang = _store.Language;
+        if (_dshConnected)
+        {
+            PreviewStatusDot.Fill = ArgoPalette.Good;
+            PreviewModeText.Text = lang.T("DSH 在线", "DSH Live");
+        }
+        else if (_dshConnecting)
+        {
+            PreviewStatusDot.Fill = ArgoPalette.Warn;
+            PreviewModeText.Text = lang.T("DSH 连接中", "Connecting DSH");
+        }
+        else
+        {
+            PreviewStatusDot.Fill = ArgoPalette.Muted;
+            PreviewModeText.Text = lang.T("本地", "Local preview");
+        }
+    }
+
     public void NavigateTo(NavDestination destination, string? draftGoal = null)
     {
         _store.SelectedDestination = destination;
         RebuildSidebarNav();
 
-        Page page = destination switch
+        if (destination == NavDestination.Today)
         {
-            NavDestination.Today => new Page { Content = new SuperAgentWorkbenchControl(_store, goal => _ = ShowNewWorkDialogAsync(goal)) },
-            NavDestination.Panorama => new PanoramaPage(_store, () => App.ToggleQuickPanel(), body => _ = ShowNewWorkDialogAsync(body), dest => NavigateTo(dest)),
-            NavDestination.Messages => new MessagesPage(_store, dest => NavigateTo(dest)),
-            NavDestination.Work => new WorkItemsPage(_store, () => _ = ShowNewWorkDialogAsync(""), dest => NavigateTo(dest)),
-            NavDestination.Sessions => new SessionsPage(_store, dest => NavigateTo(dest)),
-            NavDestination.Automations => new AutomationsPage(_store, dest => NavigateTo(dest)),
-            NavDestination.Platforms => new PlatformsPage(_store),
-            NavDestination.Library => new LibraryPage(_store, this),
-            NavDestination.Members => new MembersPage(_store),
-            NavDestination.Admin => new AdminPage(_store),
-            _ => new TodayPage(_store, goal => _ = ShowNewWorkDialogAsync(goal), dest => NavigateTo(dest))
-        };
-        ContentFrame.Content = page;
+            if (_workbenchControl is null)
+            {
+                _workbenchControl = new SuperAgentWorkbenchControl(
+                    _store,
+                    goal => _ = ShowNewWorkDialogAsync(goal),
+                    UpdateDshStatus,
+                    () => OnSettingsClick(this, new RoutedEventArgs()));
+                _workbenchPage = new Page { Content = _workbenchControl, Background = ArgoPalette.Paper };
+            }
+            if (_workbenchPage is not null)
+            {
+                _workbenchPage.Background = ArgoPalette.Paper;
+                if (!ReferenceEquals(ContentFrame.Content, _workbenchPage))
+                    ContentFrame.Content = _workbenchPage;
+            }
+            _workbenchControl.RefreshThemeAndLanguage();
+        }
+        else
+        {
+            Page page = destination switch
+            {
+                NavDestination.Panorama => new PanoramaPage(_store, () => App.ToggleQuickPanel(), body => _ = ShowNewWorkDialogAsync(body), dest => NavigateTo(dest)),
+                NavDestination.Messages => new MessagesPage(_store, dest => NavigateTo(dest)),
+                NavDestination.Work => new WorkItemsPage(_store, () => _ = ShowNewWorkDialogAsync(""), dest => NavigateTo(dest)),
+                NavDestination.Sessions => new SessionsPage(_store, dest => NavigateTo(dest)),
+                NavDestination.Automations => new AutomationsPage(_store, dest => NavigateTo(dest)),
+                NavDestination.Platforms => new PlatformsPage(_store),
+                NavDestination.Library => new LibraryPage(_store, this),
+                NavDestination.Members => new MembersPage(_store),
+                NavDestination.Admin => new AdminPage(_store),
+                _ => new TodayPage(_store, goal => _ = ShowNewWorkDialogAsync(goal), dest => NavigateTo(dest))
+            };
+            ContentFrame.Content = page;
+        }
 
         if (!string.IsNullOrWhiteSpace(draftGoal))
             _ = ShowNewWorkDialogAsync(draftGoal);
@@ -151,11 +212,11 @@ public sealed partial class MainWindow : Window
         SidebarCtaText.Text = lang.T("新建任务", "New task");
         OrgNameText.Text = _store.ActiveSpace.OrgName;
         SpaceNameText.Text = _store.ActiveSpace.Name;
-        PreviewModeText.Text = lang.T("本地", "Local preview");
+        RefreshDshStatusPill();
         SearchPlaceholderText.Text = lang.T("搜索", "Search");
         InboxDot.Visibility = _store.PendingInboxItems.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 
-        PersonaAvatarHost.Content = ArgoUI.CreateAvatar(_store.CurrentUser.Id, _store.CurrentUser.Name, 34, online: true);
+        PersonaAvatarHost.Content = ArgoUI.CreateAvatar(_store.CurrentUser.Id, _store.CurrentUser.Name, 32, online: true);
         PersonaNameText.Text = _store.CurrentUser.Name;
         PersonaRoleText.Text = _store.CurrentUser.Role(lang);
 
@@ -206,25 +267,24 @@ public sealed partial class MainWindow : Window
         var lang = _store.Language;
         SidebarNavStack.Children.Clear();
 
-        // Primary group (exact 1-to-1 Lucide icons with Web Shell.tsx)
-        SidebarNavStack.Children.Add(CreateNavButton(NavDestination.Today, lang.T("工作台", "Workbench"), "house"));
-        SidebarNavStack.Children.Add(CreateNavButton(NavDestination.Panorama, lang.T("执行全景", "Panorama"), "panels-top-left"));
-        SidebarNavStack.Children.Add(CreateNavButton(NavDestination.Work, lang.T("事项", "Work items"), "square-check-big"));
-        SidebarNavStack.Children.Add(CreateNavButton(NavDestination.Sessions, lang.T("会话", "Sessions"), "clock-3"));
-        SidebarNavStack.Children.Add(CreateNavButton(NavDestination.Automations, lang.T("自动化", "Automations"), "zap"));
+        // Exact 1-to-1 primary navigation order with macOS MainShellView.swift (no standalone Panorama item)
+        SidebarNavStack.Children.Add(CreateNavButton(NavDestination.Today, lang.T("工作台", "Workbench"), "house", "nav.today"));
+        SidebarNavStack.Children.Add(CreateNavButton(NavDestination.Work, lang.T("事项", "Work items"), "square-check-big", "nav.work"));
+        SidebarNavStack.Children.Add(CreateNavButton(NavDestination.Sessions, lang.T("会话", "Sessions"), "clock-3", "nav.sessions"));
+        SidebarNavStack.Children.Add(CreateNavButton(NavDestination.Automations, lang.T("自动化", "Automations"), "zap", "nav.automations"));
 
-        SidebarNavStack.Children.Add(ArgoUI.HDivider(new Thickness(8, 10, 8, 10)));
+        SidebarNavStack.Children.Add(ArgoUI.HDivider(new Thickness(8, 8, 8, 8)));
 
         // Secondary group
-        SidebarNavStack.Children.Add(CreateNavButton(NavDestination.Platforms, lang.T("平台连接", "Platforms"), "blocks"));
-        SidebarNavStack.Children.Add(CreateNavButton(NavDestination.Library, lang.T("资料库", "Library"), "folder-closed"));
-        SidebarNavStack.Children.Add(CreateNavButton(NavDestination.Messages, lang.T("消息", "Messages"), "message-square", _store.TotalUnreadCount));
-        SidebarNavStack.Children.Add(CreateNavButton(NavDestination.Members, lang.T("成员", "Members"), "users-round"));
+        SidebarNavStack.Children.Add(CreateNavButton(NavDestination.Platforms, lang.T("平台连接", "Platforms"), "blocks", "nav.platforms"));
+        SidebarNavStack.Children.Add(CreateNavButton(NavDestination.Library, lang.T("资料库", "Library"), "folder-closed", "nav.library"));
+        SidebarNavStack.Children.Add(CreateNavButton(NavDestination.Messages, lang.T("消息", "Messages"), "message-square", "nav.messages", _store.TotalUnreadCount));
+        SidebarNavStack.Children.Add(CreateNavButton(NavDestination.Members, lang.T("成员", "Members"), "users-round", "nav.members"));
 
-        // Recent tasks quick list (matching Argo-Web.png bottom-left)
+        // Recent tasks quick list (aligned with macOS: clicking returns to Workbench)
         if (_store.SpaceRuns.Count > 0)
         {
-            SidebarNavStack.Children.Add(ArgoUI.HDivider(new Thickness(8, 10, 8, 10)));
+            SidebarNavStack.Children.Add(ArgoUI.HDivider(new Thickness(8, 8, 8, 8)));
 
             var recentHeader = new Grid { Margin = new Thickness(10, 0, 8, 4) };
             recentHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -244,7 +304,7 @@ public sealed partial class MainWindow : Window
                 BorderThickness = new Thickness(0),
                 Padding = new Thickness(4)
             };
-            jumpBtn.Click += (_, _) => NavigateTo(NavDestination.Panorama);
+            jumpBtn.Click += (_, _) => NavigateTo(NavDestination.Today);
             Grid.SetColumn(jumpBtn, 1);
             recentHeader.Children.Add(jumpBtn);
             SidebarNavStack.Children.Add(recentHeader);
@@ -275,15 +335,15 @@ public sealed partial class MainWindow : Window
                     Background = new SolidColorBrush(Colors.Transparent),
                     BorderThickness = new Thickness(0),
                     CornerRadius = new CornerRadius(7),
-                    Padding = new Thickness(10, 5.5, 10, 5.5)
+                    Padding = new Thickness(10, 5, 10, 5)
                 };
-                btn.Click += (_, _) => NavigateTo(NavDestination.Panorama);
+                btn.Click += (_, _) => NavigateTo(NavDestination.Today);
                 SidebarNavStack.Children.Add(btn);
             }
         }
     }
 
-    private Button CreateNavButton(NavDestination dest, string title, string lucideName, int badge = 0)
+    private Button CreateNavButton(NavDestination dest, string title, string lucideName, string automationId, int badge = 0)
     {
         var active = _store.SelectedDestination == dest;
         var grid = new Grid { ColumnSpacing = 10 };
@@ -291,7 +351,7 @@ public sealed partial class MainWindow : Window
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-        var icon = ArgoUI.Lucide(lucideName, active ? "accent" : "default", 16);
+        var icon = ArgoUI.Lucide(lucideName, active ? "accent" : "default", 15);
         icon.HorizontalAlignment = HorizontalAlignment.Center;
         Grid.SetColumn(icon, 0);
         grid.Children.Add(icon);
@@ -301,7 +361,7 @@ public sealed partial class MainWindow : Window
             Text = title,
             FontSize = 13.5,
             FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal,
-            Foreground = active ? ArgoPalette.Accent : ArgoPalette.Ink,
+            Foreground = active ? ArgoPalette.AccentText : ArgoPalette.Ink,
             VerticalAlignment = VerticalAlignment.Center
         };
         Grid.SetColumn(label, 1);
@@ -320,7 +380,7 @@ public sealed partial class MainWindow : Window
                     Text = badge.ToString(),
                     FontSize = 11,
                     FontWeight = FontWeights.SemiBold,
-                    Foreground = active ? ArgoPalette.Accent : ArgoPalette.Secondary
+                    Foreground = active ? ArgoPalette.AccentText : ArgoPalette.Secondary
                 }
             };
             Grid.SetColumn(pill, 2);
@@ -335,8 +395,12 @@ public sealed partial class MainWindow : Window
             Background = active ? ArgoPalette.AccentBg : new SolidColorBrush(Colors.Transparent),
             BorderThickness = new Thickness(0),
             CornerRadius = new CornerRadius(9),
-            Padding = new Thickness(10, 8.5, 10, 8.5)
+            Padding = new Thickness(10, 7.5, 10, 7.5)
         };
+        btn.Resources["ButtonBackgroundPointerOver"] = active ? ArgoPalette.AccentBg : ArgoPalette.Hover;
+        btn.Resources["ButtonBackgroundPressed"] = active ? ArgoPalette.AccentBg : ArgoPalette.Line;
+        AutomationProperties.SetAutomationId(btn, automationId);
+        AutomationProperties.SetName(btn, title);
         btn.Click += (_, _) => NavigateTo(dest);
         return btn;
     }
@@ -387,14 +451,99 @@ public sealed partial class MainWindow : Window
     private async void OnSettingsClick(object sender, RoutedEventArgs e)
     {
         var lang = _store.Language;
-        var sp = new StackPanel { Spacing = 10, Width = 420 };
-        sp.Children.Add(new TextBlock { Text = lang.T($"当前企业与空间：{_store.ActiveSpace.OrgName} / {_store.ActiveSpace.Name}", $"Active space: {_store.ActiveSpace.OrgName} / {_store.ActiveSpace.Name}"), Foreground = ArgoPalette.Ink });
-        sp.Children.Add(new TextBlock { Text = lang.T("快捷键：Alt+Shift+A 快速面板 · Ctrl+K 搜索 · Ctrl+N 新建事项", "Shortcuts: Alt+Shift+A Quick Panel · Ctrl+K Search · Ctrl+N New work"), Foreground = ArgoPalette.Secondary, FontSize = 12.5 });
-        sp.Children.Add(new TextBlock { Text = lang.T("切换界面语言不会改写人名、消息正文或已确认交付语言。", "Switching language preserves names, messages, and deliverables."), Foreground = ArgoPalette.Muted, FontSize = 12, TextWrapping = TextWrapping.Wrap });
+        var sp = new StackPanel { Spacing = 10, Width = 460 };
+        sp.Children.Add(new TextBlock
+        {
+            Text = lang.T($"当前企业与空间：{_store.ActiveSpace.OrgName} / {_store.ActiveSpace.Name}", $"Active space: {_store.ActiveSpace.OrgName} / {_store.ActiveSpace.Name}"),
+            FontSize = 13,
+            Foreground = ArgoPalette.Ink
+        });
+        sp.Children.Add(new TextBlock
+        {
+            Text = lang.T("快捷键：Alt+Shift+A 快速面板 · Ctrl+K 搜索 · Ctrl+N 新建事项", "Shortcuts: Alt+Shift+A Quick Panel · Ctrl+K Search · Ctrl+N New work"),
+            Foreground = ArgoPalette.Secondary,
+            FontSize = 12
+        });
+
+        sp.Children.Add(ArgoUI.HDivider(new Thickness(0, 4, 0, 4)));
+        sp.Children.Add(new TextBlock
+        {
+            Text = lang.T("DSH 执行底座与模型配置 (BYOK)", "DSH Runtime & Model Config (BYOK)"),
+            FontSize = 13.5,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = ArgoPalette.Ink
+        });
+
+        var baseUrlBox = new TextBox { Header = "Base URL", Text = "https://api.deepseek.com/anthropic" };
+        var apiKeyBox = new PasswordBox { Header = "API Key", PlaceholderText = lang.T("留空则保持已保存密钥", "Leave empty to keep saved key") };
+        var modelBox = new TextBox { Header = lang.T("默认模型", "Default model"), Text = "deepseek-chat" };
+        var statusText = new TextBlock { FontSize = 12, Foreground = ArgoPalette.Secondary, TextWrapping = TextWrapping.Wrap };
+
+        if (DshRuntimeSupervisor.Shared.Client is { } existingClient)
+        {
+            try
+            {
+                var cfg = await existingClient.GetProviderConfigAsync();
+                baseUrlBox.Text = cfg.BaseUrl;
+                modelBox.Text = cfg.Model;
+                statusText.Text = cfg.Configured
+                    ? lang.T($"已配置 ({cfg.ApiKeyMasked})", $"Configured ({cfg.ApiKeyMasked})")
+                    : lang.T("待配置 API Key", "API Key needed");
+            }
+            catch { }
+        }
+
+        var btnRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        var saveTestBtn = ArgoUI.CreatePrimaryButton(lang.T("保存并测试连接", "Save & Test"));
+        saveTestBtn.Click += async (_, _) =>
+        {
+            var client = DshRuntimeSupervisor.Shared.Client;
+            if (client is null)
+            {
+                statusText.Text = lang.T("请先连接本地 DSH 运行时", "Connect local DSH runtime first");
+                return;
+            }
+            try
+            {
+                var key = apiKeyBox.Password.Trim();
+                var saved = await client.SaveProviderConfigAsync(
+                    baseUrlBox.Text.Trim(),
+                    string.IsNullOrEmpty(key) ? null : key,
+                    modelBox.Text.Trim());
+                apiKeyBox.Password = "";
+                var check = await client.TestProviderConfigAsync();
+                statusText.Text = check.Ok
+                    ? lang.T($"已连通（{check.ResolvedProtocol} · {check.LatencyMs}ms · {saved.ApiKeyMasked}）", $"Connected ({check.ResolvedProtocol} · {check.LatencyMs}ms · {saved.ApiKeyMasked})")
+                    : (check.Error ?? lang.T("连接失败", "Connection failed"));
+            }
+            catch (Exception ex)
+            {
+                statusText.Text = ex.Message;
+            }
+        };
+        var reconnectBtn = ArgoUI.CreateSecondaryButton(lang.T("重新连接 DSH", "Reconnect DSH"));
+        reconnectBtn.Click += async (_, _) =>
+        {
+            statusText.Text = lang.T("正在重新连接…", "Reconnecting…");
+            if (_workbenchControl is not null)
+                await _workbenchControl.ReconnectRuntimeAsync();
+            statusText.Text = _dshConnected
+                ? lang.T("DSH 已重新连接", "DSH reconnected")
+                : (DshRuntimeSupervisor.Shared.LastError ?? lang.T("重新连接失败", "Reconnect failed"));
+        };
+        btnRow.Children.Add(saveTestBtn);
+        btnRow.Children.Add(reconnectBtn);
+
+        sp.Children.Add(baseUrlBox);
+        sp.Children.Add(apiKeyBox);
+        sp.Children.Add(modelBox);
+        sp.Children.Add(btnRow);
+        sp.Children.Add(statusText);
+
         var dlg = new ContentDialog
         {
             Title = lang.T("个人设置", "Settings"),
-            Content = sp,
+            Content = new ScrollViewer { MaxHeight = 460, Content = sp },
             CloseButtonText = lang.T("完成", "Done"),
             XamlRoot = RootGrid.XamlRoot
         };
@@ -411,9 +560,9 @@ public sealed partial class MainWindow : Window
     private void OnUnlockClick(object sender, RoutedEventArgs e) { _store.IsLocked = false; RefreshChrome(); }
 
     private void OnShortcutWorkbench(KeyboardAccelerator s, KeyboardAcceleratorInvokedEventArgs a) { a.Handled = true; NavigateTo(NavDestination.Today); }
-    private void OnShortcutPanorama(KeyboardAccelerator s, KeyboardAcceleratorInvokedEventArgs a) { a.Handled = true; NavigateTo(NavDestination.Panorama); }
-    private void OnShortcutMessages(KeyboardAccelerator s, KeyboardAcceleratorInvokedEventArgs a) { a.Handled = true; NavigateTo(NavDestination.Messages); }
     private void OnShortcutWork(KeyboardAccelerator s, KeyboardAcceleratorInvokedEventArgs a) { a.Handled = true; NavigateTo(NavDestination.Work); }
+    private void OnShortcutSessions(KeyboardAccelerator s, KeyboardAcceleratorInvokedEventArgs a) { a.Handled = true; NavigateTo(NavDestination.Sessions); }
+    private void OnShortcutMessages(KeyboardAccelerator s, KeyboardAcceleratorInvokedEventArgs a) { a.Handled = true; NavigateTo(NavDestination.Messages); }
 
     private async Task ShowSearchDialogAsync()
     {

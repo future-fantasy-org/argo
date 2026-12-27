@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 /**
- * Dual-viewport Web UI Acceptance (Desktop 1366x840 aligned with macOS, Narrow 390x844 aligned with iOS).
+ * Dual-viewport Web UI Acceptance:
+ * - Desktop (1280x650, 1366x768, 1440x900 aligned with macOS)
+ * - Narrow mobile (390x844 aligned with iOS)
  *
  * Env:
  *   ARGO_WEB_URL      - default http://127.0.0.1:4173
@@ -35,8 +37,51 @@ async function connectIfNeeded(page) {
   await page.getByTestId('chat-input').waitFor({ state: 'visible', timeout: 20_000 });
 }
 
+async function assertDesktopLayoutBounds(page, label) {
+  const check = await page.evaluate(() => {
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const docOverflowX = document.documentElement.scrollWidth - vw;
+    const docOverflowY = document.documentElement.scrollHeight - vh;
+    const rectOf = (sel) => {
+      const el = document.querySelector(sel);
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height };
+    };
+    return {
+      vw,
+      vh,
+      docOverflowX,
+      docOverflowY,
+      sidebar: rectOf('.agent-side'),
+      chatSidebar: rectOf('[data-testid="chat-sidebar"]'),
+      starboat: rectOf('[data-testid="open-voyage"]'),
+      input: rectOf('[data-testid="chat-input"]'),
+      send: rectOf('[data-testid="chat-send"]'),
+    };
+  });
+
+  assert.ok(check.docOverflowX <= 2, `[${label}] horizontal overflow: ${check.docOverflowX}px`);
+  assert.ok(check.docOverflowY <= 2, `[${label}] vertical overflow: ${check.docOverflowY}px`);
+  assert.ok(check.input && check.send && check.starboat, `[${label}] missing core workbench controls: ${JSON.stringify(check)}`);
+  assert.ok(
+    check.input.top >= 0 && check.input.bottom <= check.vh && check.input.right <= check.vw,
+    `[${label}] chat-input clipped outside ${check.vw}x${check.vh}: ${JSON.stringify(check.input)}`,
+  );
+  assert.ok(
+    check.send.top >= 0 && check.send.bottom <= check.vh && check.send.right <= check.vw,
+    `[${label}] chat-send clipped outside ${check.vw}x${check.vh}: ${JSON.stringify(check.send)}`,
+  );
+  assert.ok(
+    check.starboat.top >= 0 && check.starboat.bottom <= check.vh && check.starboat.right <= check.vw,
+    `[${label}] starboat trigger clipped: ${JSON.stringify(check.starboat)}`,
+  );
+  return check;
+}
+
 async function runDesktop(browser) {
-  const context = await browser.newContext({ viewport: { width: 1366, height: 840 } });
+  const context = await browser.newContext({ viewport: { width: 1366, height: 768 } });
   await context.addInitScript((url) => {
     window.localStorage.setItem('argo.dsh.url', url);
     window.localStorage.setItem('argo.language', 'zh');
@@ -47,39 +92,96 @@ async function runDesktop(browser) {
     await page.goto(webUrl, { waitUntil: 'networkidle' });
     await connectIfNeeded(page);
 
-    // 1. Verify clean local workspace (no fabricated demo org/people/help-demo labels)
+    // 1. Verify clean local workspace + macOS-aligned shell & empty state (no default empty canvas)
     const bodyText = await page.locator('body').innerText();
     assert.ok(!bodyText.includes('远帆科技'), 'Desktop home must not show fabricated demo org 远帆科技');
     assert.ok(!bodyText.includes('林澄'), 'Desktop home must not show fabricated demo user 林澄');
     assert.ok(!bodyText.includes('切换演示身份'), 'Sidebar must not show 切换演示身份');
+    assert.ok(!bodyText.includes('执行全景'), 'Sidebar must not show standalone 执行全景 nav item');
     assert.equal(await page.getByTestId('chat-send').isDisabled(), true, 'Empty send must be disabled');
+    assert.equal(await page.getByTestId('artifact-canvas').count(), 0, 'Empty preview canvas must stay closed by default');
+    await page.getByTestId('chat-empty-state').waitFor({ state: 'visible', timeout: 10_000 });
+    await page.getByTestId('chat-suggestion-1').waitFor({ state: 'visible', timeout: 5_000 });
+
+    const bounds1366 = await assertDesktopLayoutBounds(page, '1366x768');
+    assert.ok(bounds1366.sidebar && bounds1366.sidebar.width >= 220 && bounds1366.sidebar.width <= 240, `Sidebar width unexpected: ${bounds1366.sidebar?.width}`);
+    assert.ok(bounds1366.chatSidebar && bounds1366.chatSidebar.width >= 210 && bounds1366.chatSidebar.width <= 232, `Chat sidebar width unexpected: ${bounds1366.chatSidebar?.width}`);
     await page.screenshot({ path: path.join(outDir, 'desktop-home.png'), fullPage: false });
 
-    // 2. Session A: send task writing output/9same.md -> 1159, verify auto-select output/9same.md (not MANIFEST.md)
-    await page.getByTestId('chat-new-side-inline').click();
-    await page.getByTestId('chat-input').fill('Compute 913+246 Save only the number to output/9same.md');
-    await page.getByTestId('chat-send').click();
+    // Check 1324x614 (RDP app size), 1280x650, and 1440x900 viewport bounds without clipping
+    await page.setViewportSize({ width: 1324, height: 614 });
+    await page.waitForTimeout(150);
+    await assertDesktopLayoutBounds(page, '1324x614');
 
+    await page.setViewportSize({ width: 1280, height: 650 });
+    await page.waitForTimeout(150);
+    await assertDesktopLayoutBounds(page, '1280x650');
+    await page.screenshot({ path: path.join(outDir, 'desktop-1280x650.png'), fullPage: false });
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.waitForTimeout(150);
+    await assertDesktopLayoutBounds(page, '1440x900');
+
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.waitForTimeout(150);
+
+    // 2. Verify Shift+Enter newline + per-session draft isolation (Main chat <-> New Side chat)
+    const input = page.getByTestId('chat-input');
+    await input.click();
+    await input.fill('Main draft line 1');
+    await input.press('Shift+Enter');
+    await input.type('Main draft line 2');
+    const mainDraftVal = await input.inputValue();
+    assert.ok(mainDraftVal.includes('\n'), `Shift+Enter must insert newline, got: ${JSON.stringify(mainDraftVal)}`);
+    assert.equal(await page.getByTestId('chat-send').isDisabled(), false, 'Send must be enabled with non-empty draft');
+
+    await page.getByTestId('chat-new-side-btn').click();
+    assert.equal(await input.inputValue(), '', 'Main chat draft must not leak into new Side chat');
+    assert.equal(await page.getByTestId('chat-send').isDisabled(), true, 'Send must be disabled on empty new Side chat');
+    await input.fill('Isolated side draft');
+
+    await page.getByTestId('chat-main').click();
+    assert.equal(await input.inputValue(), mainDraftVal, 'Main chat draft must persist when switching back');
+    await page.screenshot({ path: path.join(outDir, 'desktop-draft-isolation.png'), fullPage: false });
+
+    // 3. Session A: send via Enter, verify deliverable card (never MANIFEST.md), click to open preview, close to return to chat
+    await page.getByTestId('chat-new-side-btn').click();
+    await input.fill('Compute 913+246 Save only the number to output/9same.md');
+    await input.press('Enter');
+
+    const deliverableA = page.getByTestId('deliverable-card').filter({ hasText: '9same.md' }).first();
+    await deliverableA.waitFor({ state: 'visible', timeout: 60_000 });
+    const manifestCards = await page.getByTestId('deliverable-card').filter({ hasText: 'MANIFEST.md' }).count();
+    assert.equal(manifestCards, 0, 'MANIFEST.md must never appear as a deliverable card');
+
+    await deliverableA.click();
     const previewBody = page.getByTestId('artifact-preview-body');
-    await previewBody.filter({ hasText: '1159' }).waitFor({ state: 'visible', timeout: 60_000 });
-    const selectedFile = await page.locator('select').first().inputValue();
-    assert.equal(selectedFile, 'output/9same.md', `Must auto-select output/9same.md, got: ${selectedFile}`);
-    const previewTextA = await previewBody.innerText();
-    assert.ok(previewTextA.includes('1159'), `Expected Session A preview to contain 1159, got: ${previewTextA}`);
-    assert.ok(!previewTextA.includes('Manifest'), 'Must auto-select output deliverable instead of MANIFEST.md');
+    await previewBody.filter({ hasText: '1159' }).waitFor({ state: 'visible', timeout: 15_000 });
+    const selectedFile = await page.getByTestId('artifact-select').inputValue();
+    assert.equal(selectedFile, 'output/9same.md', `Must select output/9same.md, got: ${selectedFile}`);
+    const selectOptionsText = await page.getByTestId('artifact-select').innerText();
+    assert.ok(!selectOptionsText.includes('MANIFEST.md'), 'Artifact selector must never list MANIFEST.md');
     await page.screenshot({ path: path.join(outDir, 'desktop-delivery-a.png') });
+
+    // Close preview canvas and verify chat stays usable
+    await page.getByTestId('sheet-done').click();
+    assert.equal(await page.getByTestId('artifact-canvas').count(), 0, 'Closing canvas must hide preview pane');
+    await assertDesktopLayoutBounds(page, '1366x768-after-close-canvas');
 
     // Sign off Session A
     await page.getByTestId('chat-signoff').click();
     await page.getByTestId('chat-approved').waitFor({ state: 'visible', timeout: 15_000 });
     await page.screenshot({ path: path.join(outDir, 'desktop-approved-a.png') });
 
-    // 3. Session B: SAME filename output/9same.md with DIFFERENT content (400+223 = 623)
-    await page.getByTestId('chat-new-side-inline').click();
-    await page.getByTestId('chat-input').fill('Compute 400+223 Save only the number to output/9same.md');
+    // 4. Session B: SAME filename output/9same.md with DIFFERENT content (400+223 = 623)
+    await page.getByTestId('chat-new-side-btn').click();
+    await input.fill('Compute 400+223 Save only the number to output/9same.md');
     await page.getByTestId('chat-send').click();
 
-    await previewBody.filter({ hasText: '623' }).waitFor({ state: 'visible', timeout: 60_000 });
+    const deliverableB = page.getByTestId('deliverable-card').filter({ hasText: '9same.md' }).first();
+    await deliverableB.waitFor({ state: 'visible', timeout: 60_000 });
+    await deliverableB.click();
+    await previewBody.filter({ hasText: '623' }).waitFor({ state: 'visible', timeout: 15_000 });
     const previewTextB = await previewBody.innerText();
     assert.ok(previewTextB.includes('623'), `Expected Session B preview to contain 623, got: ${previewTextB}`);
     assert.ok(!previewTextB.includes('1159'), 'Session B preview must NOT leak Session A body (1159)');
@@ -186,7 +288,7 @@ const browser = await chromium.launch(isCore ? { channel: 'chrome', headless: tr
 try {
   await runDesktop(browser);
   await runNarrow(browser);
-  console.log(`[web-ui-acceptance] PASS (Desktop 1366x840 + Narrow 390x844). Screenshots: ${outDir}`);
+  console.log(`[web-ui-acceptance] PASS (Desktop 1280x650 + 1366x768 + 1440x900 + Narrow 390x844). Screenshots: ${outDir}`);
 } finally {
   await browser.close();
 }

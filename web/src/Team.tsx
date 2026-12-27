@@ -95,7 +95,7 @@ export function OrganizationPicker() {
         </>
       }
     >
-      <p className="hint">{t('本机演示企业', 'Local demo organizations')}</p>
+      <p className="hint">{t('可用工作空间组织', 'Available organizations')}</p>
       {organizations.map((o) => (
         <button
           key={o.id}
@@ -171,7 +171,7 @@ export function Enterprise() {
           <div>
             <h2>{org.name}</h2>
             <p>
-              {person(who).name} · {t('本地演示企业', 'Local demo organization')}
+              {person(who).name} · {t('本机工作空间', 'Local workspace')}
             </p>
           </div>
         </div>
@@ -368,7 +368,7 @@ export function MakeRequest({ d }: { d: Dialog }) {
       (kind === 'invite' ? !s.members.includes(p.id) : s.members.includes(p.id)),
   )
   const [to, choose] = useState(
-    kind === 'join' ? s.admin : kind === 'source' ? (file?.owner ?? 'lin') : list[0]?.id || '',
+    kind === 'join' ? s.admin : kind === 'source' ? (file?.owner ?? 'owner') : list[0]?.id || '',
   )
   const [note, set] = useState(''),
     [check, setCheck] = useState(false),
@@ -437,7 +437,7 @@ export function MakeRequest({ d }: { d: Dialog }) {
         <Requests items={requests.filter((r) => batch.includes(r.id))} />
       </Modal>
     )
-  if (kind === 'source' && file && (file.owner ?? 'lin') === who) return <ManageFile id={file.id} />
+  if (kind === 'source' && file && (file.owner ?? 'owner') === who) return <ManageFile id={file.id} />
   return (
     <Modal
       title={typeName(kind, t)}
@@ -599,7 +599,7 @@ function ManageFile({ id }: { id: string }) {
             onClick={() => {
               update((data) => {
                 const file = data.docs.find((x) => x.id === id)
-                if (!file || (file.owner ?? 'lin') !== who) return false
+                if (!file || (file.owner ?? 'owner') !== who) return false
                 const has = canReadDoc(data, file, target) || !!file.versionAccess?.[target]?.length
                 if (has === revoked) return false
                 if (file.versionAccess) delete file.versionAccess[target]
@@ -629,7 +629,7 @@ function ManageFile({ id }: { id: string }) {
 }
 
 export function RequestDetail({ id }: { id: string }) {
-  const { requests, db, t, who, show, pop, update, enter, showChat, go } = useApp()
+  const { requests, db, t, who, pop, update, enter, showChat, go } = useApp()
   const [error, setError] = useState('')
   const r = requests.find((r) => r.id === id)
   if (!r)
@@ -736,13 +736,6 @@ export function RequestDetail({ id }: { id: string }) {
         {r.expires && t('到期', 'Expires') + ' ' + new Date(r.expires).toLocaleString()}
       </small>
       {error && <p className="error">{error}</p>}
-      {active && !to && r.to !== 'external' && (
-        <button className="link" onClick={() => show({ type: 'roles', id: r.to })}>
-          {t('切换至', 'Switch to ')}
-          {person(r.to).name}
-          <ChevronRight size={14} />
-        </button>
-      )}
     </Modal>
   )
 }
@@ -829,7 +822,7 @@ export function ShareWork({ id }: { id: string }) {
 export function MemberAccess({ id }: { id: string }) {
   const { db, space, t, who, works, show, pop, update } = useApp()
   const responsibilities = works.filter((w) => !w.archived && isMember(w, id))
-  const sources = db.docs.filter((f) => !f.removed && (f.owner ?? 'lin') === id && canReadDoc(db, f, who))
+  const sources = db.docs.filter((f) => !f.removed && (f.owner ?? 'owner') === id && canReadDoc(db, f, who))
   const [action, set] = useState('')
   const manager = space.admin === who && id !== who
   const blocked = pendingResponsibilities(db, id)
@@ -849,7 +842,7 @@ export function MemberAccess({ id }: { id: string }) {
               : t('事项', 'Work item') + ' ' + w.id,
           })),
         ...db.docs
-          .filter((f) => !f.removed && (f.owner ?? 'lin') === id)
+          .filter((f) => !f.removed && (f.owner ?? 'owner') === id)
           .map((f, i) => ({
             id: f.id,
             label: canReadDoc(db, f, who) ? f.name : t('受限资料', 'Restricted file') + ' ' + (i + 1),

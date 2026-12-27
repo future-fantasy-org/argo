@@ -1,7 +1,8 @@
 import Foundation
+import ArgoCore
 
-public enum SeedData {
-    public static let people: [Person] = [
+enum TestSeedData {
+    static let people: [Person] = [
         Person(id: "lin", name: "林澄", roleZh: "项目经理", roleEn: "Project manager", teamZh: "项目组", teamEn: "Projects", isAdmin: true),
         Person(id: "zhou", name: "周宁", roleZh: "交付负责人", roleEn: "Delivery lead", teamZh: "项目组", teamEn: "Projects"),
         Person(id: "chen", name: "陈嘉", roleZh: "产品经理", roleEn: "Product manager", teamZh: "产品部", teamEn: "Product"),
@@ -9,7 +10,7 @@ public enum SeedData {
         Person(id: "xu", name: "许安", roleZh: "技术负责人", roleEn: "Engineering lead", teamZh: "研发部", teamEn: "Engineering")
     ]
 
-    public static let spaces: [WorkspaceSpace] = [
+    static let spaces: [WorkspaceSpace] = [
         WorkspaceSpace(
             id: "qingyu",
             orgId: "yuanfan",
@@ -28,7 +29,7 @@ public enum SeedData {
         )
     ]
 
-    public static let docs: [LibraryDoc] = [
+    static let docs: [LibraryDoc] = [
         LibraryDoc(
             id: "doc-schedule",
             spaceId: "qingyu",
@@ -63,7 +64,7 @@ public enum SeedData {
         )
     ]
 
-    public static let works: [WorkItem] = {
+    static func makeWorks() -> [WorkItem] {
         let now = Date()
         let t1 = WorkTask(
             id: "T-1",
@@ -138,9 +139,9 @@ public enum SeedData {
                 updatedAt: now.addingTimeInterval(-1800)
             )
         ]
-    }()
+    }
 
-    public static let rooms: [ChatRoom] = [
+    static let rooms: [ChatRoom] = [
         ChatRoom(id: "bot:lin", spaceId: "qingyu", kind: .assistant, title: "Argo 助手", subtitle: "分配、回传与待办", participantIds: ["lin", "argo"]),
         ChatRoom(id: "bot:zhou", spaceId: "qingyu", kind: .assistant, title: "Argo 助手", subtitle: "分配、回传与待办", participantIds: ["zhou", "argo"]),
         ChatRoom(id: "bot:chen", spaceId: "qingyu", kind: .assistant, title: "Argo 助手", subtitle: "分配、回传与待办", participantIds: ["chen", "argo"]),
@@ -152,7 +153,7 @@ public enum SeedData {
         ChatRoom(id: "bot:lin:yunqi", spaceId: "yunqi-empty", kind: .assistant, title: "Argo 助手", subtitle: "云栖设计", participantIds: ["lin", "argo"])
     ]
 
-    public static let messages: [ChatMessage] = {
+    static func makeMessages() -> [ChatMessage] {
         let now = Date()
         return [
             ChatMessage(
@@ -200,9 +201,9 @@ public enum SeedData {
                 timestamp: now.addingTimeInterval(-4000)
             )
         ]
-    }()
+    }
 
-    public static let sessions: [PersonalSession] = [
+    static let sessions: [PersonalSession] = [
         PersonalSession(
             id: "ps-1",
             spaceId: "qingyu",
@@ -220,109 +221,36 @@ public enum SeedData {
         )
     ]
 
-    public static let platforms: [PlatformConnector] = [
-        PlatformConnector(id: "github", spaceId: "qingyu", name: "GitHub", nameEn: "GitHub", categoryZh: "研发协作", categoryEn: "Engineering", scopeLabel: "argo-team / workspace · 只读", connected: true, sampleText: "#248 已合并 · 修复多语言切换后搜索结果丢失。\n#251 已合并 · 缩短资料预览加载时间。\n#257 待评审 · 离线恢复后重新核对执行记录。"),
-        PlatformConnector(id: "jira", spaceId: "qingyu", name: "Jira", nameEn: "Jira", categoryZh: "迭代追踪", categoryEn: "Issues", scopeLabel: "ARGO 迭代看板 · 只读", connected: true, sampleText: "ARGO-83 资料检索已完成，ARGO-91 批注定位测试中。\nARGO-96 等待测试环境，许安将在周四前更新进度。"),
-        PlatformConnector(id: "feishu", spaceId: "qingyu", name: "飞书", nameEn: "Feishu", categoryZh: "群纪要与文档", categoryEn: "Messaging & Docs", scopeLabel: "青屿项目群纪要 · 只读", connected: true, sampleText: "联调阶段增加两轮测试。林澄负责整理调整方案，周宁复核交付文案。\n周五项目例会需要讨论客户确认进度。"),
-        PlatformConnector(id: "notion", spaceId: "qingyu", name: "Notion", nameEn: "Notion", categoryZh: "知识库", categoryEn: "Docs", scopeLabel: "产品规划与里程碑 · 只读", connected: true, sampleText: "Q2 里程碑：6 月 12 日原定交付，若新增两轮安全核验可顺延至 6 月 19 日。"),
-        PlatformConnector(id: "gcal", spaceId: "qingyu", name: "谷歌日历", nameEn: "Google Calendar", categoryZh: "日程安排", categoryEn: "Calendar", scopeLabel: "项目评审日程 · 只读", connected: true, sampleText: "周四 10:00–10:30 产品评审，参会人林澄、陈嘉、苏晴。\n周五 15:00–16:00 客户沟通前内部定稿会。"),
-        PlatformConnector(id: "gmail", spaceId: "qingyu", name: "Gmail", nameEn: "Gmail", categoryZh: "邮件往来", categoryEn: "Email", scopeLabel: "客户往来邮件 · 只读", connected: true, sampleText: "客户希望补充原交付日期和变更原因，并在本周五前收到正式书面说明。"),
-        PlatformConnector(id: "slack", spaceId: "qingyu", name: "Slack", nameEn: "Slack", categoryZh: "团队频道", categoryEn: "Channels", scopeLabel: "未连接", connected: false, sampleText: "连接后可只读读取指定频道摘要。"),
-        PlatformConnector(id: "figma", spaceId: "qingyu", name: "Figma", nameEn: "Figma", categoryZh: "设计评审", categoryEn: "Design", scopeLabel: "未连接", connected: false, sampleText: "连接后可只读读取设计稿评论与版本。")
+    static let platforms: [PlatformConnector] = [
+        PlatformConnector(id: "github", spaceId: "qingyu", name: "GitHub", nameEn: "GitHub", categoryZh: "研发协作", categoryEn: "Engineering", scopeLabel: "argo-team / workspace · 只读", connected: true, sampleText: "#248 已合并 · 修复多语言切换后搜索结果丢失。"),
+        PlatformConnector(id: "jira", spaceId: "qingyu", name: "Jira", nameEn: "Jira", categoryZh: "迭代追踪", categoryEn: "Issues", scopeLabel: "ARGO 迭代看板 · 只读", connected: true, sampleText: "ARGO-83 资料检索已完成，ARGO-96 等待测试环境。"),
+        PlatformConnector(id: "feishu", spaceId: "qingyu", name: "飞书", nameEn: "Feishu", categoryZh: "群纪要与文档", categoryEn: "Messaging & Docs", scopeLabel: "项目群纪要 · 只读", connected: true, sampleText: "联调阶段增加两轮测试。")
     ]
 
-    public static let runs: [AgentRun] = {
-        let now = Date()
-        return [
-            AgentRun(
-                id: "demo-0",
-                spaceId: "qingyu",
-                ownerId: "lin",
-                title: "产品研发周报",
-                prompt: "汇总本周 GitHub 和 Jira 的研发进展，结合飞书纪要，整理一份含风险和后续行动的周报。",
-                platformIds: ["github", "jira", "feishu"],
-                status: .completed,
-                durationLabel: "5.8 s",
-                summaryLine: "#248 已合并 · 修复多语言切换后搜索结果丢失。",
-                resultBody: "进展摘要\n• #248 已合并 · 修复多语言切换后搜索结果丢失。 [1]\n• #251 已合并 · 缩短资料预览加载时间。 [1]\n• 联调阶段增加两轮测试，林澄负责整理调整方案，周宁复核交付文案。 [3]\n\n风险与待确认项\n• #257 待评审 · 离线恢复后重新核对执行记录。 [1]\n• ARGO-96 等待测试环境，许安将在周四前更新进度。 [2]\n\n下一步\n请各负责人核对未决事项，补充处理时间后更新项目进度。",
-                createdAt: now.addingTimeInterval(-1200),
-                triggerLabel: "手动"
-            ),
-            AgentRun(
-                id: "demo-1",
-                spaceId: "qingyu",
-                ownerId: "lin",
-                title: "项目例会准备",
-                prompt: "结合谷歌日历、飞书和 Notion，整理本周四产品评审例会议程。",
-                platformIds: ["gcal", "feishu", "notion"],
-                status: .completed,
-                durationLabel: "7.2 s",
-                summaryLine: "周四 10:00–10:30 产品评审，参会人林澄、陈嘉、苏晴。",
-                resultBody: "会议信息\n• 周四 10:00–10:30 产品评审（林澄、陈嘉、苏晴） [1]\n\n核心议题\n• 核对 Q2 里程碑与两轮安全核验窗口 [3]\n• 确认客户延期说明内部定稿节奏 [2]",
-                createdAt: now.addingTimeInterval(-4800),
-                triggerLabel: "手动"
-            ),
-            AgentRun(
-                id: "demo-2",
-                spaceId: "qingyu",
-                ownerId: "lin",
-                title: "迭代风险与待办清单",
-                prompt: "检查 Notion 里程碑和 Jira 阻塞项，列出本周需要跟进的风险。",
-                platformIds: ["notion", "jira"],
-                status: .completed,
-                durationLabel: "4.6 s",
-                summaryLine: "ARGO-96 等待测试环境，许安将在周四前更新进度。",
-                resultBody: "阻塞与风险\n• ARGO-96 等待测试环境（许安周四前更新） [2]\n• 新增安全核验需提前 5 个工作日书面通知客户 [1]",
-                createdAt: now.addingTimeInterval(-9600),
-                triggerLabel: "定时"
-            ),
-            AgentRun(
-                id: "demo-3",
-                spaceId: "qingyu",
-                ownerId: "lin",
-                title: "客户邮件回复草稿",
-                prompt: "根据 Gmail 客户来信与排期表，起草一封礼貌清晰的回复草稿。",
-                platformIds: ["gmail", "feishu"],
-                status: .completed,
-                durationLabel: "3.9 s",
-                summaryLine: "客户希望补充原交付日期和变更原因，并在本周五前收到正式书面说明。",
-                resultBody: "草稿建议\n• 明确原交付日期为 2026 年 6 月 12 日\n• 说明两轮安全与兼容性核验原因\n• 注明拟调整至 6 月 19 日并待双方书面确认生效 [1][2]",
-                createdAt: now.addingTimeInterval(-14400),
-                triggerLabel: "手动"
-            )
-        ]
-    }()
-
-    public static let automations: [AutomationPlan] = [
-        AutomationPlan(
-            id: "s-weekly",
-            spaceId: "qingyu",
-            ownerId: "lin",
-            title: "每周产品研发周报",
-            prompt: "汇总本周 GitHub 和 Jira 的研发进展，结合飞书纪要，生成产品研发周报草稿。",
-            scheduleLabel: "每周五 15:30",
-            nextRuns: ["本周五 15:30", "下周五 15:30", "两周后周五 15:30"],
-            platformIds: ["github", "jira", "feishu"],
-            enabled: true,
-            lastRunLabel: "上周五 15:30 · 已完成"
-        ),
-        AutomationPlan(
-            id: "s-risk",
-            spaceId: "qingyu",
-            ownerId: "lin",
-            title: "每日迭代阻塞巡检",
-            prompt: "巡检 Jira 阻塞项与 Notion 里程碑，整理当日需协调的风险清单。",
-            scheduleLabel: "工作日 09:30",
-            nextRuns: ["明日 09:30", "后日 09:30", "下周一 09:30"],
-            platformIds: ["jira", "notion"],
-            enabled: false,
-            lastRunLabel: "已暂停"
+    @MainActor
+    static func makeSeededStore() -> ArgoStore {
+        ArgoStore(
+            people: people,
+            spaces: spaces,
+            docs: docs,
+            works: makeWorks(),
+            rooms: rooms,
+            messages: makeMessages(),
+            sessions: sessions,
+            platforms: platforms,
+            runs: [],
+            automations: [],
+            auditEvents: [],
+            currentUserId: "lin",
+            activeSpaceId: "qingyu",
+            selectedWorkId: "M-07",
+            selectedTaskId: "T-2",
+            selectedRoomId: "bot:lin",
+            selectedDocId: "doc-schedule",
+            unreadCounts: [
+                "lin": ["bot:lin": 1, "ch:island": 1],
+                "zhou": ["bot:zhou": 0, "dm:lin:zhou": 1]
+            ]
         )
-    ]
-
-    public static let auditEvents: [AuditEvent] = [
-        AuditEvent(spaceId: "qingyu", actorId: "lin", action: "创建事项分工", target: "M-07 青屿项目延期说明", timestamp: Date().addingTimeInterval(-10800)),
-        AuditEvent(spaceId: "qingyu", actorId: "zhou", action: "验收通过", target: "M-07 · T-1 v1", timestamp: Date().addingTimeInterval(-3600)),
-        AuditEvent(spaceId: "qingyu", actorId: "zhou", action: "要求修改", target: "M-07 · T-2 v1", timestamp: Date().addingTimeInterval(-1800))
-    ]
+    }
 }

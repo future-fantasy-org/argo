@@ -573,10 +573,10 @@ export function AdminDetail({ d }: { d: Dialog }) {
           </h3>
           <p>
             {revoked
-              ? t('登录已撤销，需重新验证演示身份。', 'Revoked. Sign in again to restore the profile.')
+              ? t('登录已撤销，需重新确认进入。', 'Revoked. Unlock again to restore this session.')
               : t(
-                  '仅管理此浏览器中的演示身份，不会抹除设备数据。',
-                  'This only affects a local demo profile. No device data is erased.',
+                  '仅管理当前浏览器中的本地会话，不会抹除设备数据。',
+                  'This only affects the local browser session. No device data is erased.',
                 )}
           </p>
           <button className="btn" disabled={revoked} onClick={() => ask('revoke')}>
@@ -940,8 +940,8 @@ export function AdminDetail({ d }: { d: Dialog }) {
           : mode === 'space'
             ? t('空间暂停会阻止成员进入。不删除已有资料。', 'Pausing blocks access without deleting data.')
             : t(
-                '新策略适用于所有演示空间，已有结果保留。',
-                'Applies across demo spaces. Existing results are preserved.',
+                '新策略适用于当前工作空间，已有结果保留。',
+                'Applies across workspaces. Existing results are preserved.',
               )}
       </div>
       <label className="form-group">

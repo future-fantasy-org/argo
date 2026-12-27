@@ -26,6 +26,11 @@ public sealed partial class QuickPanelWindow : Window
         // Frameless floating Spotlight-style panel with native Win11 rounded corners & shadow
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(DragArea);
+        var appIconPath = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico");
+        if (System.IO.File.Exists(appIconPath))
+        {
+            AppWindow.SetIcon(appIconPath);
+        }
         if (AppWindow.Presenter is OverlappedPresenter presenter)
         {
             presenter.IsAlwaysOnTop = true;
@@ -50,7 +55,22 @@ public sealed partial class QuickPanelWindow : Window
 
         RefreshLocalizedText();
         PromptInput.Text = _store.QuickAskDraft;
+        PromptInput.TextChanged += (_, _) => UpdateSubmitState();
+        UpdateSubmitState();
         DispatcherQueue.TryEnqueue(() => PromptInput.Focus(FocusState.Programmatic));
+    }
+
+    private void UpdateSubmitState()
+    {
+        var hasText = !string.IsNullOrWhiteSpace(PromptInput.Text);
+        var disabledBg = ArgoPalette.IsDark ? ArgoPalette.Brush(0x3B4458) : ArgoPalette.Brush(0xCBD2DF);
+        SubmitBtn.Resources["ButtonBackgroundDisabled"] = disabledBg;
+        SubmitBtn.Resources["ButtonBorderBrushDisabled"] = new SolidColorBrush(Colors.Transparent);
+        SubmitBtn.Resources["ButtonForegroundDisabled"] = new SolidColorBrush(Colors.White);
+        SubmitBtn.Resources["ButtonBackgroundPointerOver"] = ArgoPalette.AccentDark;
+        SubmitBtn.Resources["ButtonBackgroundPressed"] = ArgoPalette.AccentDark;
+        SubmitBtn.IsEnabled = hasText;
+        SubmitBtn.Background = hasText ? ArgoPalette.Accent : disabledBg;
     }
 
     private void RefreshLocalizedText()
@@ -88,18 +108,20 @@ public sealed partial class QuickPanelWindow : Window
             Text = lang.T("问一问", "Ask"),
             FontSize = 12.5,
             FontWeight = _isAskMode ? FontWeights.SemiBold : FontWeights.Medium,
-            Foreground = _isAskMode ? ArgoPalette.Accent : ArgoPalette.Secondary
+            Foreground = _isAskMode ? ArgoPalette.AccentText : ArgoPalette.Secondary
         };
         AskModeBtn.Background = _isAskMode ? ArgoPalette.AccentBg : ArgoPalette.Soft;
+        AskModeBtn.Resources["ButtonBackgroundPointerOver"] = _isAskMode ? ArgoPalette.AccentBg : ArgoPalette.Hover;
 
         NewWorkModeBtn.Content = new TextBlock
         {
             Text = lang.T("新建事项", "New work item"),
             FontSize = 12.5,
             FontWeight = !_isAskMode ? FontWeights.SemiBold : FontWeights.Medium,
-            Foreground = !_isAskMode ? ArgoPalette.Accent : ArgoPalette.Secondary
+            Foreground = !_isAskMode ? ArgoPalette.AccentText : ArgoPalette.Secondary
         };
         NewWorkModeBtn.Background = !_isAskMode ? ArgoPalette.AccentBg : ArgoPalette.Soft;
+        NewWorkModeBtn.Resources["ButtonBackgroundPointerOver"] = !_isAskMode ? ArgoPalette.AccentBg : ArgoPalette.Hover;
 
         PromptInput.PlaceholderText = _isAskMode
             ? lang.T("问一个问题，仅保存在个人会话…", "Ask a question (stays private in Sessions)…")
@@ -152,6 +174,7 @@ public sealed partial class QuickPanelWindow : Window
             AttachedDocsRow.Children.Add(chip);
         }
         AttachedDocsRow.Visibility = AttachedDocsRow.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        UpdateSubmitState();
     }
 
     private void SaveCurrentDraft()
@@ -207,6 +230,7 @@ public sealed partial class QuickPanelWindow : Window
             AnswerCard.Visibility = Visibility.Visible;
             _store.QuickAskDraft = "";
             PromptInput.Text = "";
+            UpdateSubmitState();
         }
         else
         {

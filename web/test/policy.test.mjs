@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { initial, latest, canReadDoc, bot } from '../src/model.ts'
+import { latest, canReadDoc, bot } from '../src/model.ts'
+import { createSeededTestData as initial, ensureTestSpaces as ensureSpaces } from './fixtures.ts'
 import {
   removeMember,
   canSeeVersion,
@@ -85,7 +86,7 @@ test('reassignment requires new session consent, append / decline / cancel are i
 })
 import { assign, emptyDraft } from '../src/workflow.ts'
 import { pending, inChat } from '../src/model.ts'
-import { changeAccount, currentSpace, ensureSpaces, switchArea, wakeAll } from '../src/workspaces.ts'
+import { changeAccount, currentSpace, switchArea, wakeAll } from '../src/workspaces.ts'
 import { displayRun, makeRun, moveRun, advance, saveReport, sourceInfo, userAccess } from '../src/studio.ts'
 import { translator } from '../src/model.ts'
 
@@ -158,7 +159,7 @@ test('workspace isolation covers reassignment, local drafts, private messages an
   )
   wakeAll(d)
   assert.equal(w.tasks[0].stage, 'review')
-  switchArea(d, 'qingyu')
+  switchArea(d, 'test-space')
   assert.equal(d.works[0].tasks[1].stage, 'review')
   assert(d.messages.length > original)
   assert(!inChat(d, 'chen', 'argo').some((m) => m.body.includes('处理需求')))
@@ -265,7 +266,7 @@ test('invitation does not grant prior files, messages or threads and leaving rem
   const { d } = sample()
   ensureSpaces(d)
   const id = 'ch-sample'
-  d.studio.channels = [{ id, space: 'qingyu', name: '试点', owner: 'lin', since: { lin: 1 } }]
+  d.studio.channels = [{ id, space: 'test-space', name: '试点', owner: 'lin', since: { lin: 1 } }]
   const message = makeMessage(id, 'lin', 'private', 30, { files: ['doc1'] })
   d.messages.push(message)
   const doc = { id: 'doc1', name: 'private.md', type: 'text', v: 1, body: 'draft', owner: 'lin' }
@@ -310,13 +311,13 @@ test('disabling an assignee stops work now, and only their space admin can propo
   d.studio.admins.push('chen')
   assert(!changeAccount(d, 'chen', 'lin', true), 'transfer admin roles first')
   for (const workspace of d.studio.spaces)
-    if (workspace.admin === 'lin') workspace.admin = workspace.id === 'qingyu' ? 'xu' : 'zhou'
+    if (workspace.admin === 'lin') workspace.admin = workspace.id === 'test-space' ? 'xu' : 'zhou'
   assert(!ask(d, 'xu', 'li', 'handoff', 'M-07', 'test'))
   assert(start(d, b.id, 'lin', 1, ''))
   switchArea(d, 'growth')
   assert(changeAccount(d, 'chen', 'lin', true))
   assert.equal(d.studio.active, 'growth')
-  switchArea(d, 'qingyu')
+  switchArea(d, 'test-space')
   assert.equal(b.stage, 'stopped')
   assert(!ask(d, 'chen', 'li', 'handoff', 'M-07', 'test'))
   const handoff = ask(d, 'xu', 'li', 'handoff', 'M-07', 'test')
@@ -344,7 +345,7 @@ test('removing a member also clears private channel membership, invalidating old
   const { d } = sample()
   ensureSpaces(d)
   d.studio.channels = [
-    { id: 'ch-demo', owner: 'lin', space: 'qingyu', since: { lin: 1, li: 2 }, name: 'demo' },
+    { id: 'ch-demo', owner: 'lin', space: 'test-space', since: { lin: 1, li: 2 }, name: 'demo' },
   ]
   assert(!removeMember(d, 'lin', 'zhou'))
   assert(!removeMember(d, 'li', 'xu'))

@@ -6,8 +6,8 @@ import Observation
 public final class ArgoStore {
     public var language: AppLanguage = .zh
     public var theme: AppTheme = .light
-    public var currentUserId: String = "lin"
-    public var activeSpaceId: String = "qingyu"
+    public var currentUserId: String = "owner"
+    public var activeSpaceId: String = "local"
     public var selectedDestination: NavDestination = .today
 
     public var people: [Person]
@@ -32,11 +32,11 @@ public final class ArgoStore {
     public var quickAttachedFileIds: [String] = []
 
     // UI selection / navigation state
-    public var selectedWorkId: String? = "M-07"
-    public var selectedTaskId: String? = "T-2"
-    public var selectedRoomId: String? = "bot:lin"
+    public var selectedWorkId: String? = nil
+    public var selectedTaskId: String? = nil
+    public var selectedRoomId: String? = nil
     public var selectedSessionId: String?
-    public var selectedDocId: String? = "doc-schedule"
+    public var selectedDocId: String? = nil
 
     public var keepInMenuBar: Bool = true
     public var isLocked: Bool = false
@@ -62,36 +62,74 @@ public final class ArgoStore {
 
     private let persistenceURL: URL?
 
-    public init(persistenceURL: URL? = nil, seed: Bool = false) {
+    public init(persistenceURL: URL? = nil) {
         self.persistenceURL = persistenceURL
-        self.people = seed ? SeedData.people : [
+        self.people = [
             Person(id: "owner", name: "我", roleZh: "本机用户", roleEn: "Local user", teamZh: "个人", teamEn: "Personal", isAdmin: true)
         ]
-        self.spaces = seed ? SeedData.spaces : [
+        self.spaces = [
             WorkspaceSpace(id: "local", orgId: "local", orgName: "本机", name: "个人空间", adminId: "owner", memberIds: ["owner"])
         ]
-        if !seed {
-            currentUserId = "owner"
-            activeSpaceId = "local"
-            selectedWorkId = nil
-            selectedTaskId = nil
-            selectedRoomId = nil
-            selectedDocId = nil
-        }
-        self.docs = seed ? SeedData.docs : []
-        self.works = seed ? SeedData.works : []
-        self.rooms = seed ? SeedData.rooms : []
-        self.messages = seed ? SeedData.messages : []
-        self.sessions = seed ? SeedData.sessions : []
-        self.platforms = seed ? SeedData.platforms : []
-        self.runs = seed ? SeedData.runs : []
-        self.automations = seed ? SeedData.automations : []
-        self.auditEvents = seed ? SeedData.auditEvents : []
-        self.unreadCounts = seed ? [
-            "lin": ["bot:lin": 1, "ch:island": 1],
-            "zhou": ["bot:zhou": 0, "dm:lin:zhou": 1]
-        ] : [:]
-        self.selectedSessionId = self.sessions.first?.id
+        self.currentUserId = "owner"
+        self.activeSpaceId = "local"
+        self.selectedWorkId = nil
+        self.selectedTaskId = nil
+        self.selectedRoomId = nil
+        self.selectedDocId = nil
+        self.docs = []
+        self.works = []
+        self.rooms = []
+        self.messages = []
+        self.sessions = []
+        self.platforms = []
+        self.runs = []
+        self.automations = []
+        self.auditEvents = []
+        self.unreadCounts = [:]
+        self.selectedSessionId = nil
+    }
+
+    public init(
+        persistenceURL: URL? = nil,
+        people: [Person],
+        spaces: [WorkspaceSpace],
+        docs: [LibraryDoc],
+        works: [WorkItem],
+        rooms: [ChatRoom],
+        messages: [ChatMessage],
+        sessions: [PersonalSession],
+        platforms: [PlatformConnector],
+        runs: [AgentRun],
+        automations: [AutomationPlan],
+        auditEvents: [AuditEvent],
+        currentUserId: String,
+        activeSpaceId: String,
+        selectedWorkId: String? = nil,
+        selectedTaskId: String? = nil,
+        selectedRoomId: String? = nil,
+        selectedDocId: String? = nil,
+        unreadCounts: [String: [String: Int]] = [:]
+    ) {
+        self.persistenceURL = persistenceURL
+        self.people = people
+        self.spaces = spaces
+        self.docs = docs
+        self.works = works
+        self.rooms = rooms
+        self.messages = messages
+        self.sessions = sessions
+        self.platforms = platforms
+        self.runs = runs
+        self.automations = automations
+        self.auditEvents = auditEvents
+        self.currentUserId = currentUserId
+        self.activeSpaceId = activeSpaceId
+        self.selectedWorkId = selectedWorkId
+        self.selectedTaskId = selectedTaskId
+        self.selectedRoomId = selectedRoomId
+        self.selectedDocId = selectedDocId
+        self.unreadCounts = unreadCounts
+        self.selectedSessionId = sessions.first?.id
     }
 
     // MARK: - Helpers
@@ -651,22 +689,25 @@ public final class ArgoStore {
             return (fid, doc.version)
         })
 
-        let revisedText: String
-        if workId == "M-07" && taskId == "T-2" {
-            let extraLine = extraInstruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                ? ""
-                : "\n补充说明：\(extraInstruction.trimmingCharacters(in: .whitespacesAndNewlines))"
-            revisedText = """
-            【青屿项目延期说明（客户沟通稿 v\(nextVersionNum)）】
-            尊敬的客户：
-            根据《青屿项目主合同》第 4.2 条及《排期表》v5，原定交付日期为 2026 年 6 月 12 日。
-            因联调阶段新增两轮安全与兼容性核验，现拟将交付日期调整为 2026 年 6 月 19 日。
-            本调整方案需待双方书面确认后正式生效，期间项目组将每周同步关键里程碑进展。\(extraLine)
-            """
-        } else {
-            let base = task.latestVersion?.text ?? ""
-            revisedText = base + "\n\n[v\(nextVersionNum) 修订] 已按修改意见（\(prevNote)）更新。" + (extraInstruction.isEmpty ? "" : " 补充：\(extraInstruction)")
+        let attachedCitations = task.fileIds.compactMap { fid -> String? in
+            guard let doc = docs.first(where: { $0.id == fid && $0.spaceId == activeSpaceId && $0.canRead(userId: currentUserId) }) else {
+                return nil
+            }
+            return "[\(doc.name) v\(doc.version)]\n\(doc.body)"
         }
+        let trimmedExtra = extraInstruction.trimmingCharacters(in: .whitespacesAndNewlines)
+        var parts: [String] = []
+        if let base = task.latestVersion?.text, !base.isEmpty {
+            parts.append(base)
+        }
+        parts.append("[v\(nextVersionNum) 修订] 已按修改意见（\(prevNote)）更新。")
+        if !attachedCitations.isEmpty {
+            parts.append("依据已授权资料：\n" + attachedCitations.joined(separator: "\n\n"))
+        }
+        if !trimmedExtra.isEmpty {
+            parts.append("补充说明：\(trimmedExtra)")
+        }
+        let revisedText = parts.joined(separator: "\n\n")
 
         let newVer = DeliverableVersion(
             version: nextVersionNum,
@@ -1317,7 +1358,7 @@ public final class ArgoStore {
     }
 
     public var activeOrgId: String {
-        activeSpace.id == "design" ? "yunqi" : "yuanfan"
+        activeSpace.orgId
     }
 
     public func updateAgentIdentity(name: String? = nil, email: String? = nil, inboxEnabled: Bool? = nil) async {

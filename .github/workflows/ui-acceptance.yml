@@ -147,6 +147,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
+          cache: npm
+          cache-dependency-path: runtime/package-lock.json
+      - name: Install runtime dependencies for embedded staging
+        working-directory: runtime
+        run: npm ci
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-home-cache-cleanup: true
@@ -211,9 +216,16 @@ jobs:
           Copy-Item "runtime/config" (Join-Path $runtimeDst "config") -Recurse
           Copy-Item "runtime/dist" (Join-Path $runtimeDst "dist") -Recurse
           Copy-Item "runtime/node_modules" (Join-Path $runtimeDst "node_modules") -Recurse
-      - name: Run Windows UIA acceptance script
+      - name: Run Windows UIA acceptance (Bundled DSH + Local Test Model Double)
         shell: pwsh
-        run: pwsh -File acceptance/windows.ps1 -Exe dist/argo-windows-x64/Argo.Windows.exe -OutDir output/windows
+        run: |
+          pwsh -File acceptance/windows.ps1 -Exe dist/argo-windows-x64/Argo.Windows.exe -OutDir output/windows -TestModel
+          foreach ($shot in @("home.png", "draft-isolation.png", "inspector.png", "dark-theme.png", "composer.png", "delivery.png", "after-close-canvas.png", "approved.png")) {
+            $p = Join-Path "output/windows" $shot
+            if (!(Test-Path $p) -or (Get-Item $p).Length -le 0) {
+              throw "Missing required Windows acceptance screenshot: $p"
+            }
+          }
       - name: Upload Windows UI screenshots
         if: always()
         uses: actions/upload-artifact@v4

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ArrowRight, Check, CircleAlert, Download, Eye, FileText, Lock, Send } from 'lucide-react'
 import { useApp } from './app'
-import { activePeople, isMember, latest, person, taskPair } from './model'
+import { activePeople, isMember, latest, taskPair } from './model'
 import type { Pair, Translate, Version } from './model'
 import type { Request } from './studio'
 import { sourceInfo, userAccess } from './studio'
@@ -33,7 +33,6 @@ export function requestLabel(r: Request, t: Translate) {
   if (awaitsExecution(r)) return t('已批准待执行', 'Approved, ready')
   return r.state === 'accepted' ? t('已接受', 'Accepted') : t('待审批', 'Pending')
 }
-const recipients = ['青屿客户 · 陈昕', '青屿客户 · 顾岚']
 export function HandoverOptions({ pair, v }: { pair: Pair; v: Version }) {
   const { db, who, t, requests, update, show } = useApp()
   const { w, task } = pair
@@ -55,7 +54,7 @@ export function HandoverOptions({ pair, v }: { pair: Pair; v: Version }) {
     setMode(m)
     flag('')
     consent(false)
-    setLabel(m === 'export' ? task.id + '-v' + v.v + '.txt' : recipients[0])
+    setLabel(m === 'export' ? task.id + '-v' + v.v + '.txt' : '')
   }
   const submit = () => {
     if (!mode) return
@@ -125,18 +124,16 @@ export function HandoverOptions({ pair, v }: { pair: Pair; v: Version }) {
               </label>
             ) : (
               <label className="form-group">
-                {t('演示接收人', 'Demo recipient')}
-                <select
+                {t('接收人', 'Recipient')}
+                <input
                   value={label}
+                  maxLength={90}
+                  placeholder={t('输入接收人名称或邮箱', 'Enter recipient name or email')}
                   onChange={(e) => {
                     setLabel(e.target.value)
                     consent(false)
                   }}
-                >
-                  {recipients.map((name) => (
-                    <option key={name}>{name}</option>
-                  ))}
-                </select>
+                />
               </label>
             )}
             {all.length ? (
@@ -233,7 +230,7 @@ export function HandoverOptions({ pair, v }: { pair: Pair; v: Version }) {
 }
 
 export function ControlledRequest({ r, title }: { r: Request; title: string }) {
-  const { t, db, who, show, update, pop, org } = useApp()
+  const { t, db, who, update, pop, org } = useApp()
   const [mode, set] = useState<'review' | 'execute' | 'void' | 'recipient'>('review')
   const [error, flag] = useState('')
   const [now, tick] = useState(Date.now)
@@ -464,13 +461,6 @@ export function ControlledRequest({ r, title }: { r: Request; title: string }) {
         <dd>{expire}</dd>
       </dl>
       {error && <p className="error">{error}</p>}
-      {((pending && owner) || (approved && !owner)) && (
-        <button className="link" onClick={() => show({ type: 'roles', id: owner ? r.to : r.owner })}>
-          {t('切换至', 'Switch to ')}
-          {person(owner ? r.to : r.owner).name}
-          <ArrowRight size={15} />
-        </button>
-      )}
     </Modal>
   )
 }

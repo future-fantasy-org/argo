@@ -34,6 +34,7 @@ struct ArgoCoreTestRunner {
     @MainActor
     static func main() {
         let cases: [(String, @MainActor () throws -> Void)] = [
+            ("Default ArgoStore starts clean with local owner only and zero fabricated demo data", testDefaultCleanStore),
             ("M-07 end-to-end: Lin revises T-2 v1 -> v2, Zhou approves, Lin completes/archives/unarchives", testM07EndToEnd),
             ("Reopening prerequisite T-1 marks T-2 as needsRecheck and gates approval", testReopenPrerequisite),
             ("Creating work item blocks self-review and isolates spaces", testCreateWorkAndSpaceIsolation),
@@ -59,8 +60,22 @@ struct ArgoCoreTestRunner {
     }
 
     @MainActor
+    static func testDefaultCleanStore() throws {
+        let store = ArgoStore()
+        try assertEqual(store.currentUserId, "owner", "default user should be owner")
+        try assertEqual(store.activeSpaceId, "local", "default space should be local")
+        try assertEqual(store.activeOrgId, "local", "default org should be local")
+        try assertTrue(store.works.isEmpty, "default works should be empty")
+        try assertTrue(store.docs.isEmpty, "default docs should be empty")
+        try assertTrue(store.messages.isEmpty, "default messages should be empty")
+        try assertTrue(store.platforms.isEmpty, "default platforms should be empty")
+        try assertTrue(store.runs.isEmpty, "default runs should be empty")
+        try assertTrue(store.automations.isEmpty, "default automations should be empty")
+    }
+
+    @MainActor
     static func testM07EndToEnd() throws {
-        let store = ArgoStore(seed: true)
+        let store = TestSeedData.makeSeededStore()
         try assertEqual(store.currentUserId, "lin", "initial user should be lin")
         try assertTrue(store.pendingInboxItems.contains { $0.workId == "M-07" && $0.taskId == "T-2" }, "T-2 revision should be pending for lin")
 
@@ -108,7 +123,7 @@ struct ArgoCoreTestRunner {
 
     @MainActor
     static func testReopenPrerequisite() throws {
-        let store = ArgoStore(seed: true)
+        let store = TestSeedData.makeSeededStore()
         _ = try store.confirmRevision(workId: "M-07", taskId: "T-2")
         store.switchUser(to: "zhou")
         try store.approveDeliverable(workId: "M-07", taskId: "T-2", version: 2)
@@ -131,7 +146,7 @@ struct ArgoCoreTestRunner {
 
     @MainActor
     static func testCreateWorkAndSpaceIsolation() throws {
-        let store = ArgoStore(seed: true)
+        let store = TestSeedData.makeSeededStore()
         try assertThrows(WorkflowError.selfReviewNotAllowed, "blocks self review") {
             _ = try store.createWorkItem(
                 title: "自审测试",
@@ -160,7 +175,7 @@ struct ArgoCoreTestRunner {
 
     @MainActor
     static func testPersonalQA() throws {
-        let store = ArgoStore(seed: true)
+        let store = TestSeedData.makeSeededStore()
         let before = store.works.count
         let session = store.askAssistant(question: "原交付日是哪天？", fileIds: ["doc-schedule"])
         try assertEqual(store.works.count, before, "personal QA never creates work items")
@@ -203,7 +218,7 @@ struct ArgoCoreTestRunner {
 
     @MainActor
     static func testWorkbenchToWorkItemProvenance() throws {
-        let store = ArgoStore(seed: true)
+        let store = TestSeedData.makeSeededStore()
         let ticket = try makeMockTicket(
             id: "TK-WB01",
             title: "延期说明与风险看板",
@@ -252,7 +267,7 @@ struct ArgoCoreTestRunner {
 
     @MainActor
     static func testSourceDocPermissionsAndMissing() throws {
-        let store = ArgoStore(seed: true)
+        let store = TestSeedData.makeSeededStore()
         if let idx = store.docs.firstIndex(where: { $0.id == "doc-contract" }) {
             store.docs[idx].restrictedTo.append("chen")
         }
@@ -275,7 +290,7 @@ struct ArgoCoreTestRunner {
 
     @MainActor
     static func testDualTicketClarificationAndInboxSync() throws {
-        let store = ArgoStore(seed: true)
+        let store = TestSeedData.makeSeededStore()
         let ticketA = try makeMockTicket(
             id: "TK-A",
             title: "A 事项：待澄清汇报对象",

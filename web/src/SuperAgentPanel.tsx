@@ -46,6 +46,7 @@ import { download } from './Execution'
 import { ArgoStarboat } from './ArgoStarboat'
 import type { StarboatState } from './ArgoStarboat'
 import { SuperAgentChatSidebar } from './SuperAgentChatSidebar'
+import { SuperAgentComposer } from './SuperAgentComposer'
 import {
   artifactKey,
   createArtifactPreviewController,
@@ -72,13 +73,16 @@ function stageLabel(t: (zh: string, en: string) => string, ticket: SuperAgentTic
   }
 }
 
+function isDeliverableArtifact(a: WorkspaceArtifact): boolean {
+  return Boolean(a.isOutput) && a.name.toUpperCase() !== 'MANIFEST.MD'
+}
+
 function preferredArtifact(ticket: SuperAgentTicket): WorkspaceArtifact | undefined {
-  const outputs = ticket.artifacts.filter((a) => a.isOutput)
+  const outputs = ticket.artifacts.filter(isDeliverableArtifact)
   return (
     outputs.find((a) => a.ext === 'md') ??
     outputs.find((a) => a.ext === 'html' || a.ext === 'htm') ??
-    outputs[0] ??
-    ticket.artifacts.find((a) => a.name !== 'MANIFEST.md')
+    outputs[0]
   )
 }
 
@@ -312,8 +316,11 @@ export function SuperAgentPanel() {
   const [poolSummary, setPoolSummary] = useState('')
   const [showChats, setShowChats] = useState(() => !narrow)
   const [creatingNewSideChat, setCreatingNewSideChat] = useState(false)
-  const [showCanvas, setShowCanvas] = useState(() => !narrow)
+  const [showCanvas, setShowCanvas] = useState(false)
   const [showInspector, setShowInspector] = useState(false)
+  const [viewportWidth, setViewportWidth] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth : 1440,
+  )
   const [inspectorTab, setInspectorTab] = useState<'activity' | 'goals' | 'approvals' | 'identity' | 'feed'>('activity')
   const [selectedActivityId, setSelectedActivityId] = useState<string | null>(null)
   const [selectedActivityStepId, setSelectedActivityStepId] = useState<string>('__end__')
@@ -333,7 +340,8 @@ export function SuperAgentPanel() {
   const [fullscreen, setFullscreen] = useState(false)
   const [showSteps, setShowSteps] = useState(false)
   const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [composer, setComposer] = useState('')
+  const [draftsBySession, setDraftsBySession] = useState<Record<string, string>>({})
+  const [attachedDocsBySession, setAttachedDocsBySession] = useState<Record<string, string[]>>({})
   const [canvasMode, setCanvasMode] = useState<'preview' | 'edit' | 'mandate'>('preview')
   const [previewState, setPreviewState] = useState<ArtifactLoaderState>({
     activeSessionId: null,
@@ -359,6 +367,11 @@ export function SuperAgentPanel() {
       setShowCanvas(false)
     }
   }, [narrow])
+  useEffect(() => {
+    const onResize = () => setViewportWidth(window.innerWidth)
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
   useEffect(() => () => previewCtrlRef.current?.dispose(), [])
 
   const refresh = useCallback(async () => {
@@ -405,6 +418,43 @@ export function SuperAgentPanel() {
   const selected = creatingNewSideChat
     ? null
     : (tickets.find((tk) => tk.id === selectedId) ?? mainTicket ?? tickets[0] ?? null)
+
+  const sessionDraftKey = creatingNewSideChat ? '__new_side__' : (selected?.id ?? '__main__')
+  const composer = draftsBySession[sessionDraftKey] ?? ''
+  const attachedDocIds = attachedDocsBySession[sessionDraftKey] ?? []
+  const setComposer = useCallback(
+    (next: string) => {
+      setDraftsBySession((prev) => {
+        if (!next) {
+          if (!(sessionDraftKey in prev)) return prev
+          const copy = { ...prev }
+          delete copy[sessionDraftKey]
+          return copy
+        }
+        return { ...prev, [sessionDraftKey]: next }
+      })
+    },
+    [sessionDraftKey],
+  )
+  const toggleAttachDoc = useCallback(
+    (docId: string) => {
+      setAttachedDocsBySession((prev) => {
+        const cur = prev[sessionDraftKey] ?? []
+        const next = cur.includes(docId) ? cur.filter((id) => id !== docId) : [...cur, docId]
+        return { ...prev, [sessionDraftKey]: next }
+      })
+    },
+    [sessionDraftKey],
+  )
+  const removeAttachDoc = useCallback(
+    (docId: string) => {
+      setAttachedDocsBySession((prev) => {
+        const cur = prev[sessionDraftKey] ?? []
+        return { ...prev, [sessionDraftKey]: cur.filter((id) => id !== docId) }
+      })
+    },
+    [sessionDraftKey],
+  )
 
   const openArtifact = useCallback(async (ticket: SuperAgentTicket, art: WorkspaceArtifact, userInitiated = false) => {
     if (userInitiated) {
@@ -504,23 +554,41 @@ export function SuperAgentPanel() {
     [refresh],
   )
 
-  const handleSend = async () => {
-    const text = composer.trim()
+  const submitPrompt = async (rawText: string) => {
+    const text = rawText.trim()
     if (!text || busy) return
     setBusy(true)
-    setComposer('')
+    const docsPayload = authorizedDocs
+      .filter((d) => attachedDocIds.includes(d.id))
+      .map((d) => ({ id: d.id, name: d.name, version: d.v, body: d.body }))
+    setDraftsBySession((prev) => {
+      const copy = { ...prev }
+      delete copy[sessionDraftKey]
+      return copy
+    })
+    setAttachedDocsBySession((prev) => {
+      const copy = { ...prev }
+      delete copy[sessionDraftKey]
+      return copy
+    })
     try {
       if (selected && !creatingNewSideChat) {
-        const res = await replySuperagentTicket(selected.id, actorId, text)
+        const res = await replySuperagentTicket(selected.id, actorId, text, docsPayload)
         await refresh()
         attachStream(selected.id, res.run.runId)
       } else {
-        const res = await createSuperagentTicket({ spaceId, actorId, prompt: text, language: lang === 'en' ? 'en' : 'zh' })
+        const res = await createSuperagentTicket({
+          spaceId,
+          actorId,
+          prompt: text,
+          docs: docsPayload,
+          language: lang === 'en' ? 'en' : 'zh',
+        })
         if (res.accepted && res.ticket) {
           setCreatingNewSideChat(false)
           setSelectedId(res.ticket.id)
           previewCtrlRef.current?.setSession(res.ticket.argoSessionId)
-          if (!narrow) setShowCanvas(true)
+          setShowCanvas(false)
           await refresh()
           if (res.run) attachStream(res.ticket.id, res.run.runId)
         } else {
@@ -533,6 +601,8 @@ export function SuperAgentPanel() {
       setBusy(false)
     }
   }
+
+  const handleSend = () => submitPrompt(composer)
 
   if (!health?.ok) {
     return (
@@ -582,10 +652,11 @@ export function SuperAgentPanel() {
     )
   }
 
+  const deliverableArtifacts = selected ? selected.artifacts.filter(isDeliverableArtifact) : []
   const artifactPath =
     selected && previewState.activeSessionId === selected.argoSessionId ? previewState.activePath : null
   const activeArt =
-    selected?.artifacts.find((a) => a.path === artifactPath) ??
+    deliverableArtifacts.find((a) => a.path === artifactPath) ??
     (selected ? preferredArtifact(selected) : undefined)
   const artifactContent = visibleArtifactContent(previewState, selected?.argoSessionId, activeArt?.path)
   const ext = (activeArt?.ext || 'md').toLowerCase()
@@ -602,11 +673,28 @@ export function SuperAgentPanel() {
           ? 'completed'
           : 'idle'
   const isVoyageTab = inspectorTab === 'activity' || inspectorTab === 'feed'
+  const hasCanvasPane = Boolean(showCanvas && selected && deliverableArtifacts.length > 0)
+  const hasInspectorPane = Boolean(showInspector && profile)
+  const hasRightPane = hasCanvasPane || hasInspectorPane
+  // Match macOS SuperAgentChatView: artifact preview explicitly collapses chat list;
+  // Nautical Chart inspector keeps chat list when horizontal width allows.
+  const effectiveShowChats = narrow
+    ? showChats
+    : hasCanvasPane
+      ? false
+      : showChats && !(hasInspectorPane && viewportWidth <= 1180)
+
+  const openCanvasForArtifact = (ticket: SuperAgentTicket, art: WorkspaceArtifact) => {
+    setShowInspector(false)
+    setShowCanvas(true)
+    setCanvasMode('preview')
+    void openArtifact(ticket, art, true)
+  }
 
   return (
-    <div style={{ display: 'flex', height: narrow ? '100%' : 'calc(100vh - 100px)', width: '100%', boxSizing: 'border-box', border: narrow ? 'none' : '1px solid var(--line)', borderRadius: narrow ? 0 : 14, overflow: 'hidden', background: 'var(--paper)', position: 'relative' }}>
+    <div style={{ display: 'flex', height: '100%', width: '100%', boxSizing: 'border-box', overflow: 'hidden', background: 'var(--paper)', position: 'relative' }}>
       {/* 1. macOS-faithful Left Chat Column (slide-over drawer on narrow screens) */}
-      {!fullscreen && showChats && (
+      {!fullscreen && effectiveShowChats && (
         narrow ? (
           <div style={{ position: 'absolute', inset: 0, zIndex: 30, display: 'flex' }}>
             <div style={{ position: 'relative', zIndex: 2, display: 'flex', height: '100%' }}>
@@ -655,11 +743,15 @@ export function SuperAgentPanel() {
             setCreatingNewSideChat(false)
             setSelectedId(id)
             setShowSteps(false)
+            setShowCanvas(false)
+            setFullscreen(false)
           }}
           onStartNewSideChat={() => {
             setCreatingNewSideChat(true)
             previewCtrlRef.current?.setSession(null)
             setShowSteps(false)
+            setShowCanvas(false)
+            setFullscreen(false)
           }}
           onDeleteSideChat={(id) => {
             void deleteSuperagentTicket(id).then(() => {
@@ -677,15 +769,36 @@ export function SuperAgentPanel() {
 
       {/* 2. Center Calm Conversational Pane */}
       {!fullscreen && (
-        <div style={{ flex: 1, minWidth: narrow ? 0 : 340, display: 'flex', flexDirection: 'column', borderRight: !narrow && showCanvas ? '1px solid var(--line)' : 'none', position: 'relative' }}>
+        <div style={{ flex: 1, minWidth: narrow ? 0 : 320, display: 'flex', flexDirection: 'column', borderRight: !narrow && hasRightPane ? '1px solid var(--line)' : 'none', position: 'relative' }}>
           {/* 52px Argo Header with Sidebar Toggle + Starboat Trigger */}
           <div style={{ height: 52, padding: '0 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid var(--line)' }}>
-            <button data-testid="toggle-chats" className="btn" style={{ borderRadius: 999, padding: '4px 10px', fontSize: 12 }} onClick={() => setShowChats((v) => !v)}>
-              ≡ {!showChats && !narrow ? `Chats${(overview?.counts.attention ?? 0) > 0 ? ` · ${overview?.counts.attention}` : ''}` : ''}
+            <button
+              data-testid="toggle-chats"
+              className="btn"
+              style={{ borderRadius: 999, padding: '4px 10px', fontSize: 12 }}
+              onClick={() => {
+                const next = !effectiveShowChats
+                setShowChats(next)
+                if (next && !narrow && viewportWidth <= 1280) {
+                  setShowCanvas(false)
+                  setShowInspector(false)
+                }
+              }}
+            >
+              ≡ {!effectiveShowChats && !narrow ? `Chats${(overview?.counts.attention ?? 0) > 0 ? ` · ${overview?.counts.attention}` : ''}` : ''}
             </button>
             <button
               data-testid="open-voyage"
-              onClick={() => setShowInspector((v) => !v)}
+              onClick={() => {
+                setShowInspector((prev) => {
+                  const next = !prev
+                  if (next) {
+                    setShowCanvas(false)
+                    setFullscreen(false)
+                  }
+                  return next
+                })
+              }}
               style={{ display: 'flex', alignItems: 'center', gap: 8, border: boatState === 'needsAttention' ? '1px solid rgba(245,158,11,0.5)' : '1px solid var(--line)', background: showInspector ? 'var(--soft)' : 'var(--surface)', borderRadius: 999, padding: '3px 12px 3px 6px', cursor: 'pointer', textAlign: 'left' }}
               title={t('打开 Argo 航海图（航程与船舱）', 'Open Argo Nautical Chart')}
             >
@@ -719,15 +832,22 @@ export function SuperAgentPanel() {
                   ＋
                 </button>
               )}
-              {!narrow && (selected?.artifacts.filter((a) => a.isOutput).length ?? 0) > 0 && (
+              {!narrow && deliverableArtifacts.length > 0 && selected && (
                 <button
+                  data-testid="canvas-open"
                   className="btn"
                   style={{ borderRadius: 999, padding: '4px 10px', fontSize: 11.5 }}
-                  onClick={() => setShowCanvas((v) => !v)}
+                  onClick={() => {
+                    if (showCanvas) {
+                      setShowCanvas(false)
+                    } else if (activeArt) {
+                      openCanvasForArtifact(selected, activeArt)
+                    }
+                  }}
                 >
                   {t(
-                    `右侧预览 (${selected?.artifacts.filter((a) => a.isOutput).length ?? 0})`,
-                    `Preview (${selected?.artifacts.filter((a) => a.isOutput).length ?? 0})`,
+                    `右侧预览 (${deliverableArtifacts.length})`,
+                    `Preview (${deliverableArtifacts.length})`,
                   )}
                 </button>
               )}
@@ -739,7 +859,7 @@ export function SuperAgentPanel() {
             {selected && (selected.prompt || (selected.messages && selected.messages.length > 0) || selected.responseText) ? (() => {
               const history = selected.messages ?? []
               const lastAssistantId = [...history].reverse().find((m) => m.role !== 'user')?.id
-              const outputArtifacts = selected.artifacts.filter((a) => a.isOutput)
+              const outputArtifacts = deliverableArtifacts
               const hasStreamingTail =
                 Boolean(selected.responseText) &&
                 history[history.length - 1]?.text !== selected.responseText
@@ -754,8 +874,9 @@ export function SuperAgentPanel() {
                       {outputArtifacts.map((art) => (
                         <button
                           key={art.path}
-                          onClick={() => { setShowCanvas(true); setCanvasMode('preview'); void openArtifact(selected, art, true) }}
-                          style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', border: 'none', borderBottom: '1px solid var(--line)', background: artifactPath === art.path ? 'var(--soft)' : 'transparent', cursor: 'pointer', textAlign: 'left' }}
+                          data-testid="deliverable-card"
+                          onClick={() => openCanvasForArtifact(selected, art)}
+                          style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', border: 'none', borderBottom: '1px solid var(--line)', background: showCanvas && artifactPath === art.path ? 'var(--soft)' : 'transparent', cursor: 'pointer', textAlign: 'left', color: 'inherit' }}
                         >
                           <span style={{ fontSize: 10, fontWeight: 700, padding: '4px 6px', borderRadius: 6, border: '1px solid var(--border)', background: 'var(--paper)' }}>
                             {(art.ext || 'DOC').toUpperCase()}
@@ -932,31 +1053,110 @@ export function SuperAgentPanel() {
                 </div>
               </div>
             ) : (
-              <div style={{ margin: 'auto', textAlign: 'center', color: 'var(--muted)', fontSize: 13 }}>
-                {creatingNewSideChat
-                  ? t('新并行会话已就绪，在下方输入目标开始执行。', 'New side chat ready. Send a goal below to start.')
-                  : t('在下方输入目标，Worker 将在右侧实时生成可预览、可编辑的报告与页面。', 'Send a goal below to generate live previewable artifacts.')}
+              <div
+                data-testid="chat-empty-state"
+                style={{
+                  width: '100%',
+                  maxWidth: 640,
+                  margin: '32px auto auto',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'flex-start',
+                  gap: 10,
+                  padding: '0 8px',
+                }}
+              >
+                <div style={{ fontSize: 17, fontWeight: 600, color: 'var(--ink)' }}>
+                  {creatingNewSideChat
+                    ? t('新建一个并行的 Side chat', 'Start a parallel Side chat')
+                    : t('这里是你的 Main chat', 'Welcome to Main chat')}
+                </div>
+                <div style={{ fontSize: 13, lineHeight: 1.6, color: 'var(--muted)' }}>
+                  {t(
+                    '直接发消息即可驱动真实 DSH Super-Agent；点击顶部星舟可随时查看活动轨迹、审批记录、编辑 SOUL / MEMORY 或查看企业建议。',
+                    'Send a message to run real DSH Super-Agent. Click the Starboat above to open Activity, Approvals, SOUL / MEMORY, and Ideas.',
+                  )}
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 8, marginTop: 6 }}>
+                  <button
+                    type="button"
+                    data-testid="chat-suggestion-1"
+                    onClick={() =>
+                      void submitPrompt(
+                        t(
+                          '整理当前项目本周进展，在 output/ 中生成 Markdown 风险周报和交互 HTML 看板。',
+                          'Summarize project progress and build a Markdown report and interactive HTML dashboard in output/.',
+                        ),
+                      )
+                    }
+                    style={{
+                      padding: '9px 14px',
+                      borderRadius: 12,
+                      border: '1px dashed var(--border)',
+                      background: 'var(--surface)',
+                      color: 'var(--ink)',
+                      fontSize: 13,
+                      fontWeight: 500,
+                      cursor: 'pointer',
+                      textAlign: 'left',
+                    }}
+                  >
+                    {t('整理项目本周进展并生成交互 HTML 看板', 'Summarize project progress & build HTML dashboard')}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="chat-suggestion-2"
+                    onClick={() =>
+                      void submitPrompt(
+                        t(
+                          '梳理当前工作区中的待办与风险项，并在 output/ 中生成结构化进度说明。',
+                          'Review open tasks and risks in this workspace and write a structured status note in output/.',
+                        ),
+                      )
+                    }
+                    style={{
+                      padding: '9px 14px',
+                      borderRadius: 12,
+                      border: '1px dashed var(--border)',
+                      background: 'var(--surface)',
+                      color: 'var(--ink)',
+                      fontSize: 13,
+                      fontWeight: 500,
+                      cursor: 'pointer',
+                      textAlign: 'left',
+                    }}
+                  >
+                    {t('梳理工作区待办与风险并生成进度说明', 'Review workspace tasks & draft status note')}
+                  </button>
+                </div>
               </div>
             )}
           </div>
 
-          {/* Floating + Message Pill */}
-          <div style={{ padding: '10px 14px', borderTop: '1px solid var(--line)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px', borderRadius: 999, border: '1px solid var(--border)', background: 'var(--surface)' }}>
-              <button data-testid="chat-new-side-inline" style={{ border: 'none', background: 'transparent', cursor: 'pointer', fontSize: 16, color: 'var(--muted)' }} onClick={() => { setCreatingNewSideChat(true); setSelectedId(null); previewCtrlRef.current?.setSession(null) }}>+</button>
-              <input
-                data-testid="chat-input"
-                value={composer}
-                onChange={(e) => setComposer(e.target.value)}
-                onKeyDown={(e) => { if (e.key === 'Enter') void handleSend() }}
-                placeholder={t('Message…', 'Message…')}
-                style={{ flex: 1, border: 'none', background: 'transparent', outline: 'none', fontSize: 13 }}
-              />
-              <button data-testid="chat-send" className="btn primary" style={{ borderRadius: 999, padding: '4px 12px', fontSize: 12 }} disabled={busy || !composer.trim()} onClick={() => void handleSend()}>
-                ↑
-              </button>
-            </div>
-          </div>
+          {/* Floating + Message Pill Composer */}
+          <SuperAgentComposer
+            t={t}
+            value={composer}
+            attachedDocIds={attachedDocIds}
+            availableDocs={authorizedDocs}
+            busy={busy}
+            isWorking={selected?.stage === 'working'}
+            narrow={narrow}
+            onChange={setComposer}
+            onSend={() => void handleSend()}
+            onStop={() => {
+              if (selected) void stopSuperagentTicket(selected.id).then(refresh)
+            }}
+            onStartNewSideChat={() => {
+              setCreatingNewSideChat(true)
+              setSelectedId(null)
+              previewCtrlRef.current?.setSession(null)
+              setShowCanvas(false)
+              setFullscreen(false)
+            }}
+            onToggleAttachDoc={toggleAttachDoc}
+            onRemoveAttachDoc={removeAttachDoc}
+          />
         </div>
       )}
 
@@ -1399,7 +1599,7 @@ export function SuperAgentPanel() {
             {inspectorTab === 'identity' && (
               <>
                 <div style={{ fontSize: 11, color: 'var(--muted)', padding: '6px 8px', borderRadius: 8, background: 'var(--soft)' }}>
-                  {t('组织/空间规范按空间隔离；个人记忆仅限当前演示身份私有，不会自动汇总到动态与建议中。', 'Org/space norm is scoped per space; personal memory is private to the current user and never auto-aggregated into Feed/Ideas.')}
+                  {t('组织/空间规范按空间隔离；个人记忆仅限当前用户私有，不会自动汇总到动态与建议中。', 'Org/space norm is scoped per space; personal memory is private to the current user and never auto-aggregated into Feed/Ideas.')}
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                   <button onClick={async () => { const next = window.prompt('Edit Org/Space SOUL', profile.soul.content); if (next !== null) { await saveAgentSoul(next, scope); await refresh(); say(t('已保存组织/空间规范', 'Saved space norm')) } }} style={{ height: 110, borderRadius: 14, border: 'none', padding: 12, textAlign: 'left', color: '#fff', cursor: 'pointer', background: 'linear-gradient(135deg,#d7263d,#6b0f1a)' }}>
@@ -1564,13 +1764,14 @@ export function SuperAgentPanel() {
         </div>
       )}
 
-      {/* Right Muse Document & Artifact Canvas (full-screen sheet on narrow screens) */}
-      {showCanvas && selected && (
+      {/* Right Muse Document & Artifact Canvas (only when user opens a deliverable; never MANIFEST.md) */}
+      {showCanvas && selected && deliverableArtifacts.length > 0 && (
         <div
+          data-testid="artifact-canvas"
           style={
             narrow
               ? { position: 'absolute', inset: 0, zIndex: 40, display: 'flex', flexDirection: 'column', background: 'var(--paper)' }
-              : { flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0 }
+              : { flex: 1, display: 'flex', flexDirection: 'column', minWidth: 340 }
           }
         >
           <div style={{ height: 48, padding: '0 16px', display: 'flex', alignItems: 'center', gap: 10, borderBottom: '1px solid var(--line)' }}>
@@ -1580,9 +1781,10 @@ export function SuperAgentPanel() {
               </button>
             )}
             <select
+              data-testid="artifact-select"
               value={activeArt?.path || ''}
               onChange={(e) => {
-                const found = selected.artifacts.find((a) => a.path === e.target.value)
+                const found = deliverableArtifacts.find((a) => a.path === e.target.value)
                 if (found) { setCanvasMode('preview'); void openArtifact(selected, found, true) }
               }}
               style={{
@@ -1597,7 +1799,7 @@ export function SuperAgentPanel() {
                 textOverflow: 'ellipsis',
               }}
             >
-              {selected.artifacts.map((a) => (
+              {deliverableArtifacts.map((a) => (
                 <option key={a.path} value={a.path}>{a.name}</option>
               ))}
             </select>

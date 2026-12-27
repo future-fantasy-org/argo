@@ -3,6 +3,73 @@ import XCTest
 
 @MainActor
 final class DesktopUI: XCTestCase {
+    private func attachScreenshot(_ name: String, app: XCUIApplication) {
+        let shot = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    private func clearInput(_ input: XCUIElement) {
+        if let existing = input.value as? String, !existing.isEmpty, existing != "Message" {
+            input.typeKey("a", modifierFlags: .command)
+            input.typeKey(XCUIKeyboardKey.delete.rawValue, modifierFlags: [])
+        }
+    }
+
+    /// Pastes `prompt` while saving and conditionally restoring the user's NSPasteboard contents.
+    /// Used only as fallback when an active CJK IME intercepts direct `typeText`.
+    private func pastePreservingClipboard(_ prompt: String, into input: XCUIElement, app: XCUIApplication) {
+        app.activate()
+        input.click()
+        clearInput(input)
+
+        let board = NSPasteboard.general
+        let previous: [NSPasteboardItem] = board.pasteboardItems?.map { item in
+            let copy = NSPasteboardItem()
+            for type in item.types {
+                if let data = item.data(forType: type) { copy.setData(data, forType: type) }
+            }
+            return copy
+        } ?? []
+
+        board.clearContents()
+        board.setString(prompt, forType: .string)
+        input.typeKey("v", modifierFlags: .command)
+        Thread.sleep(forTimeInterval: 0.15)
+
+        if board.string(forType: .string) == prompt {
+            board.clearContents()
+            if !previous.isEmpty {
+                board.writeObjects(previous)
+            }
+        }
+    }
+
+    /// Brings Argo to the foreground, ensures focus on `input`, and tries direct `typeText` first
+    /// (zero clipboard touch on English/ASCII IME). If an active CJK IME mangles `typeText`,
+    /// falls back to clipboard-preserving paste without altering system input method settings.
+    private func typePromptReliably(_ prompt: String, into input: XCUIElement, app: XCUIApplication) {
+        for attempt in 1...3 {
+            app.activate()
+            _ = app.windows.firstMatch.waitForExistence(timeout: 5)
+            input.click()
+            clearInput(input)
+
+            if attempt == 1 {
+                input.typeText(prompt)
+            } else {
+                pastePreservingClipboard(prompt, into: input, app: app)
+            }
+
+            if (input.value as? String) == prompt {
+                return
+            }
+            Thread.sleep(forTimeInterval: 0.25)
+        }
+        XCTAssertEqual(input.value as? String, prompt, "Composer failed to receive exact prompt after foreground + IME-safe fallback")
+    }
+
     func testBundledDSH() throws {
         continueAfterFailure = false
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
@@ -16,44 +83,84 @@ final class DesktopUI: XCTestCase {
         app.launchEnvironment["ARGO_SKIP_DEV_GATEWAY"] = "1"
         app.launch()
         defer { app.terminate() }
+
+        app.activate()
         XCTAssertTrue(app.staticTexts["DSH 在线"].waitForExistence(timeout: 55))
         XCTAssertTrue(app.buttons["Main chat"].exists)
+
+        // 1. Verify center Main chat empty state specifically (never match the left sidebar "Main chat" button alone)
+        let emptyPredicate = NSPredicate(
+            format: "label CONTAINS '这里是你的 Main chat' OR value CONTAINS '这里是你的 Main chat' OR label CONTAINS 'Welcome to Main chat' OR value CONTAINS 'Welcome to Main chat' OR label CONTAINS '整理项目本周进展' OR value CONTAINS '整理项目本周进展'"
+        )
+        let emptyElement = app.descendants(matching: .any).matching(emptyPredicate).firstMatch
+        XCTAssertTrue(emptyElement.waitForExistence(timeout: 10), "Expected center Main chat empty state welcome/suggestion to be visible")
+        attachScreenshot("01-main-empty", app: app)
+
+        // 2. Open Nautical Chart (Starboat) -> switch to Cabin (船舱) -> close cleanly
+        let starboatBtn = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Argo' AND label CONTAINS '·'")).firstMatch
+        XCTAssertTrue(starboatBtn.waitForExistence(timeout: 10), "Expected floating Argo Starboat trigger")
+        starboatBtn.click()
+        let chartTitle = app.staticTexts["航海图"]
+        XCTAssertTrue(chartTitle.waitForExistence(timeout: 10), "Expected Nautical Chart drawer to open")
+        let cabinBtn = app.buttons.matching(NSPredicate(format: "label CONTAINS '船舱'")).firstMatch
+        XCTAssertTrue(cabinBtn.waitForExistence(timeout: 5), "Expected Cabin section button inside Nautical Chart")
+        cabinBtn.click()
+        attachScreenshot("02-inspector-cabin", app: app)
+        let closeChart = app.buttons["关闭航海图"]
+        XCTAssertTrue(closeChart.waitForExistence(timeout: 5), "Expected close Nautical Chart button")
+        closeChart.click()
+        XCTAssertTrue(chartTitle.waitForNonExistence(timeout: 5), "Nautical Chart drawer should close cleanly")
+
+        // 3. New Side chat + foreground-safe & IME-safe prompt entry
         app.buttons["chat.newSide"].click()
         let input = app.textFields["chat.input"]
+        XCTAssertTrue(input.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["chat.send"].isEnabled)
-        input.click()
+
         let prompt = "Compute 639 + 278. Write just the answer to output/check9b.md"
-        let board = NSPasteboard.general
-        let previous: [NSPasteboardItem] = board.pasteboardItems?.map { item in
-            let copy = NSPasteboardItem()
-            for type in item.types {
-                if let data = item.data(forType: type) { copy.setData(data, forType: type) }
-            }
-            return copy
-        } ?? []
-        board.clearContents()
-        board.setString(prompt, forType: .string)
-        input.typeKey("v", modifierFlags: .command)
-        if board.string(forType: .string) == prompt {
-            board.clearContents()
-            board.writeObjects(previous)
-        }
-        XCTAssertEqual(input.value as? String, prompt)
+        typePromptReliably(prompt, into: input, app: app)
         XCTAssertTrue(app.buttons["chat.send"].isEnabled)
-        let shot = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
-        shot.lifetime = .keepAlways
-        add(shot)
+        attachScreenshot("03-composer", app: app)
         XCTAssertTrue(FileManager.default.fileExists(atPath: data.appendingPathComponent("argo-plugin.patch.yml").path))
+
         guard ProcessInfo.processInfo.environment["ARGO_LIVE_UI"] == "1" else { return }
+
+        app.activate()
         app.buttons["chat.send"].click()
         let approval = app.buttons.matching(NSPredicate(format: "label CONTAINS '签收'")).firstMatch
         XCTAssertTrue(approval.waitForExistence(timeout: 100))
+
         let files = FileManager.default.enumerator(at: data, includingPropertiesForKeys: nil)!
         let output = try XCTUnwrap(files.compactMap { $0 as? URL }.first { $0.lastPathComponent == "check9b.md" })
         XCTAssertEqual(try String(contentsOf: output, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines), "917")
-        let result = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
-        result.lifetime = .keepAlways
-        add(result)
+
+        // 4. Before sign-off, manually open the deliverable preview, verify real canvas toolbar opens, then close and verify closed
+        let fileCard = app.buttons.matching(NSPredicate(format: "label CONTAINS 'check9b.md'")).firstMatch
+        XCTAssertTrue(fileCard.waitForExistence(timeout: 15), "Expected check9b.md deliverable card")
+        fileCard.click()
+
+        let editTab = app.buttons.matching(NSPredicate(format: "label == '编辑' OR label == 'Edit'")).firstMatch
+        let previewTab = app.buttons.matching(NSPredicate(format: "label == '预览' OR label == 'Preview'")).firstMatch
+        XCTAssertTrue(
+            editTab.waitForExistence(timeout: 15) && previewTab.exists,
+            "Expected document preview canvas toolbar (预览/编辑) to open after clicking check9b.md"
+        )
+        let previewText = app.staticTexts.matching(NSPredicate(format: "value CONTAINS '917' OR label CONTAINS '917'")).firstMatch
+        XCTAssertTrue(previewText.waitForExistence(timeout: 10), "Expected 917 inside opened file preview")
+        attachScreenshot("04-file-preview", app: app)
+
+        let closePreview = app.buttons.matching(NSPredicate(format: "label == 'xmark' OR label == 'Close' OR label CONTAINS '关闭'")).allElementsBoundByIndex.last
+        XCTAssertNotNil(closePreview, "Expected canvas close button")
+        if let closePreview, closePreview.exists {
+            closePreview.click()
+        }
+        XCTAssertTrue(
+            editTab.waitForNonExistence(timeout: 8),
+            "Document preview canvas toolbar (编辑) must disappear after closing preview"
+        )
+        attachScreenshot("05-after-preview-close", app: app)
+
+        // 5. Sign off delivery
         approval.click()
         XCTAssertTrue(approval.waitForNonExistence(timeout: 10))
     }

@@ -19,82 +19,58 @@ export const sourceInfo = (t: Translate) => ({
   feishu: {
     name: t('飞书', 'Feishu'),
     area: t('团队协作', 'Team'),
-    scope: t('青屿项目组 · 会议纪要', 'Qingyu · Meeting notes'),
+    scope: t('团队文档与会议纪要', 'Team docs & meeting notes'),
     action: t('梳理项目群纪要', 'Read project notes'),
-    sample: t(
-      '联调阶段增加两轮测试。林澄负责整理调整方案，周宁复核交付文案。\n周五的项目例会需要讨论客户确认进度。',
-      'Two more integration test cycles. 林澄 will update the plan. 周宁 will review delivery copy.\nCheck customer confirmation at the project meeting on Friday.',
-    ),
+    sample: t('尚未导入飞书本地快照。', 'No Feishu local snapshot imported yet.'),
   },
   github: {
     name: 'GitHub',
     area: t('研发', 'Engineering'),
-    scope: 'argo-team / workspace',
+    scope: t('代码仓库与 Issue', 'Repositories & issues'),
     action: t('汇总合并记录与未结问题', 'Inspect merged PRs and issues'),
-    sample: t(
-      '#248 已合并 · 修复多语言切换后搜索结果丢失。\n#251 已合并 · 缩短资料预览加载时间。\n#257 待评审 · 离线恢复后重新核对执行记录。',
-      '#248 Merged · Preserve search results across languages.\n#251 Merged · Faster previews for library files.\n#257 In review · Reconcile runs after reconnecting.',
-    ),
+    sample: t('尚未导入 GitHub 本地快照。', 'No GitHub local snapshot imported yet.'),
   },
   notion: {
     name: 'Notion',
     area: t('知识库', 'Knowledge'),
-    scope: t('产品空间 / 版本规划', 'Product / Roadmap'),
+    scope: t('知识库页面', 'Workspace pages'),
     action: t('提取产品规划与里程碑', 'Extract roadmap milestones'),
-    sample: t(
-      '下一版本优先交付资料检索、任务批注与执行恢复。\n排期草案计划在周四冻结需求，发布前完成可访问性验收。',
-      'Next release covers source search, task comments and run recovery.\nDraft scope freezes Thursday. Accessibility sign-off is required before release.',
-    ),
+    sample: t('尚未导入 Notion 本地快照。', 'No Notion local snapshot imported yet.'),
   },
   jira: {
     name: 'Jira',
     area: t('项目管理', 'Projects'),
-    scope: 'ARGO · Sprint 24',
+    scope: t('迭代与任务看板', 'Sprints & issues'),
     action: t('核对迭代进度与阻塞项', 'Check sprint progress and blockers'),
-    sample: t(
-      'ARGO-83 资料检索已完成，ARGO-91 批注定位在测试中。\nARGO-96 等待测试环境，许安将在周四前更新进度。',
-      'ARGO-83 search is complete. ARGO-91 comments are in QA.\nARGO-96 awaits a test environment. 许安 will update by Thursday.',
-    ),
+    sample: t('尚未导入 Jira 本地快照。', 'No Jira local snapshot imported yet.'),
   },
   calendar: {
     name: t('谷歌日历', 'Google Calendar'),
     area: t('日程', 'Calendar'),
     scope: t('我的工作日历', 'Work calendar'),
     action: t('核对会议与空闲时段', 'Check meetings and availability'),
-    sample: t(
-      '周四 10:00–10:30 产品评审，参会人林澄、陈嘉、苏晴。\n周五 14:00–15:00 项目例会。周五 10:00–11:00 暂无安排。',
-      'Thu 10:00–10:30 product review with 林澄, 陈嘉 and 苏晴.\nFri 14:00–15:00 project meeting. Fri 10:00–11:00 is open.',
-    ),
+    sample: t('尚未导入日历本地快照。', 'No calendar local snapshot imported yet.'),
   },
   gmail: {
     name: 'Gmail',
     area: t('邮件', 'Email'),
-    scope: t('青屿 · 客户来信', 'Qingyu · Customer messages'),
+    scope: t('收件箱', 'Inbox'),
     action: t('归纳待回复邮件', 'Summarize pending emails'),
-    sample: t(
-      '客户希望补充原交付日期和变更原因，并在本周内提供书面说明。\n客户尚未书面确认拟议的新日期。',
-      'The customer requests the original date and reason for the change in writing this week.\nThey have not confirmed the proposed date in writing.',
-    ),
+    sample: t('尚未导入邮件本地快照。', 'No email local snapshot imported yet.'),
   },
   slack: {
     name: 'Slack',
     area: t('团队协作', 'Team'),
-    scope: '#product-feedback',
+    scope: t('频道消息', 'Channel messages'),
     action: t('整理反馈与后续行动', 'Group feedback and next steps'),
-    sample: t(
-      '用户反馈长文批注难以定位，建议增加上一处和下一处。\n一线团队提出增加周报模板。',
-      'People need previous and next controls for comments in long documents.\nThe support team requested a weekly report template.',
-    ),
+    sample: t('尚未导入 Slack 本地快照。', 'No Slack local snapshot imported yet.'),
   },
   figma: {
     name: 'Figma',
     area: t('设计', 'Design'),
-    scope: 'Design / Review',
+    scope: t('设计文件与评注', 'Design files & comments'),
     action: t('整理设计评审批注', 'Read design review comments'),
-    sample: t(
-      '检查高对比度状态，空白页补充恢复入口。\n已更新中英文按钮间距。',
-      'Check high contrast and offer recovery on empty pages.\nButton spacing is updated in both languages.',
-    ),
+    sample: t('尚未导入 Figma 本地快照。', 'No Figma local snapshot imported yet.'),
   },
 })
 export const recipes = (
@@ -122,8 +98,8 @@ export const recipes = (
     title: t('客户邮件回复草稿', 'Client reply draft'),
     short: t('起草邮件', 'Draft an email'),
     prompt: t(
-      '根据 Gmail 里的客户邮件和飞书纪要，草拟一封青屿项目进度回复，先不发送。',
-      'Draft a response to the Qingyu client using Gmail and Feishu notes. Do not send.',
+      '根据 Gmail 里的客户邮件和飞书纪要，草拟一封项目进度回复，先不发送。',
+      'Draft a response to the client using Gmail and Feishu notes. Do not send.',
     ),
     tools: ['gmail', 'feishu'],
   },
@@ -149,7 +125,7 @@ export const recipes = (
     title: t('客户交付前检查', 'Delivery readiness review'),
     short: t('交付检查', 'Check delivery'),
     prompt: t(
-      '帮我核对青屿项目的交付条件，结合邮件和会议纪要列出仍需确认的内容。',
+      '帮我核对当前项目的交付条件，结合邮件和会议纪要列出仍需确认的内容。',
       'Check the delivery conditions and list unresolved items from email and meeting notes.',
     ),
     tools: ['gmail', 'feishu'],
@@ -320,7 +296,7 @@ export const event = (
 ) => {
   d.studio.events.unshift({
     role: d.studio.admins.includes(by) ? 'admin' : 'member',
-    space: d.studio.active || 'qingyu',
+    space: d.studio.active || 'local',
     id: uid(),
     by,
     action,
@@ -477,7 +453,7 @@ export const used = (d: Data, who: string) =>
   ).length
 export function blockers(d: Data, r: Run, t: Translate) {
   const issue: string[] = []
-  const space = d.studio.spaces.find((x) => x.id === (d.studio.active || 'qingyu'))
+  const space = d.studio.spaces.find((x) => x.id === (d.studio.active || 'local'))
   if (space?.locked || !space?.members.includes(r.who)) issue.push(t('空间不可用', 'Workspace unavailable'))
   if (d.studio.paused) issue.push(t('企业已暂停执行', 'The organization has paused execution'))
   if (d.studio.disabled.includes(r.who)) issue.push(t('账号不可用', 'Account disabled'))
@@ -657,7 +633,7 @@ export function scheduleIssues(d: Data, s: Schedule, t: Translate) {
         'Template version unavailable. Create a schedule from an approved version.',
       ),
     )
-  const space = d.studio.spaces.find((x) => x.id === (d.studio.active || 'qingyu'))
+  const space = d.studio.spaces.find((x) => x.id === (d.studio.active || 'local'))
   if (!space?.members.includes(s.owner) || space.locked || d.studio.disabled.includes(s.owner))
     issues.push(t('负责人或空间不可用', 'Owner or workspace unavailable'))
   if (d.studio.paused) issues.push(t('企业已暂停执行', 'Execution paused by your organization'))
@@ -783,13 +759,15 @@ export function nextWake(d: Data) {
 }
 export function newStudio(): Studio {
   return {
+    active: 'local',
+    defaultDisconnected: true,
     runs: [],
     integrations: {},
     schedules: [],
     events: [],
     prefs: {},
     disabled: [],
-    admins: ['lin'],
+    admins: ['owner'],
     paused: false,
     limit: 0,
     concurrency: 3,
@@ -798,10 +776,10 @@ export function newStudio(): Studio {
     devices: [],
     spaces: [
       {
-        id: 'qingyu',
-        name: '青屿项目',
-        admin: 'lin',
-        members: ['lin', 'zhou', 'chen', 'su', 'li', 'xu', 'wu', 'yang', 'song'],
+        id: 'local',
+        name: '个人空间',
+        admin: 'owner',
+        members: ['owner'],
       },
     ],
     views: {},
@@ -810,51 +788,9 @@ export function newStudio(): Studio {
     rules: { writes: false, external: false, channels: true },
   }
 }
-export function seedStudio(d: Data) {
-  const t = translator('zh'),
-    presets = recipes(t)
-  const at = Date.now()
-  for (const [i, age] of [
-    [0, 18],
-    [1, 80],
-    [3, 250],
-    [2, 1450],
-  ]) {
-    const when = at - age * 60000,
-      recipe = presets[i]
-    const r = makeRun(
-      { who: 'lin', prompt: recipe.prompt, tools: recipe.tools, recipe: i, lang: 'zh' },
-      when - 8300,
-    )
-    r.id = 'demo-' + i
-    d.studio.runs.push(r)
-    transition(d, r, 'running', when - 7200)
-    r.evidence = readEvidence(d, r)
-    r.output = composeReport(r)
-    transition(d, r, 'done', when)
-  }
-  // Sample history is independent of the enterprise task timeline.
-  d.studio.events.sort((a, b) => b.time - a.time)
-  const s: Schedule = {
-    id: 's-weekly',
-    owner: 'lin',
-    title: presets[0].title,
-    prompt: presets[0].prompt,
-    tools: presets[0].tools,
-    lang: 'zh',
-    kind: 'weekly',
-    time: '17:00',
-    day: 5,
-    enabled: false,
-    next: 0,
-  }
-  s.next = occurrences(s)[0]
-  d.studio.schedules.push(s)
-}
 export function normalize(d: Data) {
   if (!d.studio) {
     d.studio = newStudio()
-    seedStudio(d)
   }
   for (const w of d.works)
     for (const task of w.tasks) {

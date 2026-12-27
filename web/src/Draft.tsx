@@ -82,7 +82,7 @@ export function DraftEditor({ dialog }: { dialog: Dialog }) {
     const pieces = draft.requirement
       .split(/(?:[，,。.;；\n]|然后|并且|以及|再| and | then )+/i)
       .map((s) => s.replace(/^(请|帮我|并|再)/, '').trim())
-      .filter((s) => s && !s.match(/^(交给|由|给周宁|周宁|让.*验收|不要发送)/))
+      .filter((s) => s && !s.match(/^(交给|由|让.*验收|不要发送)/))
     const fallback =
       draft.language === 'zh' ? ['资料梳理', '撰写初稿'] : ['Check the sources', 'Prepare the draft']
     const labels = pieces.length >= 2 ? pieces.slice(0, 5) : fallback

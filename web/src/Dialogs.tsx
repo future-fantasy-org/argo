@@ -26,7 +26,6 @@ import { DraftEditor } from './Draft'
 import { useEffect, useRef, useState } from 'react'
 import {
   ArrowRight,
-  Check,
   ChevronRight,
   FileText,
   Folder,
@@ -43,7 +42,6 @@ import {
   activePeople,
   contactName,
   searchRoom,
-  people,
   person,
   taskPair,
 } from './model'
@@ -51,83 +49,8 @@ import { Avatar, Blank, FileIcon, Modal, Section, State, Tabs } from './ui'
 import { SearchBox } from './Panels'
 import { Closing, Reopening, Review, Revision } from './Actions'
 
-function Roles({ target, source }: { target?: string; source?: string }) {
-  const { who, t, switchTo, works, pop, show, db } = useApp()
-  const involved = new Set(works.flatMap((w) => [w.owner, ...w.tasks.flatMap((a) => [a.by, a.reviewer])]))
-  const order = people
-    .filter((p) => involved.has(p.id) || ['lin', 'zhou', who, target].includes(p.id))
-    .sort((a, b) => Number(b.id === target) - Number(a.id === target))
-  const [all, setAll] = useState(false)
-  return (
-    <Modal
-      title={t('切换演示身份', 'Switch demo profile')}
-      mini
-      footer={
-        <>
-          <button className="btn ghost" onClick={() => show({ type: 'settings' })}>
-            {t('个人设置', 'Settings')}
-          </button>
-          <button className="btn" onClick={pop}>
-            {t('取消', 'Cancel')}
-          </button>
-        </>
-      }
-    >
-      <p className="hint">
-        {t(
-          '两位同事共享事项，各自查看自己的助手私信和待办。',
-          'Teammates share work items. Each has their own assistant chat and requests.',
-        )}
-      </p>
-      <div className="role-list">
-        {(all ? people : order).map((p) => (
-          <button
-            key={p.id}
-            disabled={db.studio.disabled.includes(p.id)}
-            className={'team-row ' + (p.id === who ? 'selected' : '')}
-            onClick={() => {
-              if (p.id === who) pop()
-              else
-                switchTo(
-                  p.id,
-                  p.id === target && source && window.innerWidth >= 1190 ? { type: 'inbox' } : undefined,
-                )
-            }}
-          >
-            <Avatar id={p.id} size={41} />
-            <div>
-              <strong>{p.name}</strong>
-              <small>
-                {p.id === 'lin'
-                  ? t('负责人 · 经办人', 'Owner · Assignee')
-                  : p.id === 'zhou'
-                    ? t('验收人', 'Reviewer')
-                    : t(p.role, p.title)}
-                {db.studio.disabled.includes(p.id) ? t(' · 已停用', ' · Disabled') : ''}
-              </small>
-            </div>
-            {p.id === who ? <Check className="accent" size={18} /> : <ArrowRight size={17} />}
-          </button>
-        ))}
-      </div>
-      {!all && order.length < people.length && (
-        <button className="link" onClick={() => setAll(true)}>
-          {t('其他成员', 'Other members')}
-          <ChevronRight size={14} />
-        </button>
-      )}
-      <p className="callout">
-        <Info size={15} />
-        {t(
-          '仅切换本地示例视角，不会改变任务或发送消息。',
-          'This changes your local view only. No task changes or messages will be sent.',
-        )}
-      </p>
-    </Modal>
-  )
-}
 function Profile({ id }: { id: string }) {
-  const { t, who, showChat, pop, show, space, db, org } = useApp()
+  const { t, who, showChat, pop, space, db, org } = useApp()
   const p = person(id)
   return (
     <Modal
@@ -160,12 +83,6 @@ function Profile({ id }: { id: string }) {
         <dt>{t('项目空间', 'Workspace')}</dt>
         <dd>{space.name}</dd>
       </dl>
-      {who !== id && (
-        <button className="link" onClick={() => show({ type: 'roles', id })}>
-          {t('以该成员身份体验', 'Try this profile')}
-          <ChevronRight size={14} />
-        </button>
-      )}
     </Modal>
   )
 }
@@ -458,7 +375,7 @@ function Finder({
   )
 }
 function Help() {
-  const { t, pop, switchTo } = useApp()
+  const { t, pop, show } = useApp()
   return (
     <Modal
       title={t('关于 Argo', 'About Argo')}
@@ -467,8 +384,8 @@ function Help() {
           <button className="btn" onClick={pop}>
             {t('关闭', 'Close')}
           </button>
-          <button className="btn primary" onClick={() => switchTo('lin', { type: 'task', id: 'T-2' })}>
-            {t('查看示例任务', 'View sample task')}
+          <button className="btn primary" onClick={() => show({ type: 'settings', mode: 'runtime' })}>
+            {t('配置 DSH 运行时', 'Configure DSH runtime')}
             <ArrowRight size={16} />
           </button>
         </>
@@ -478,38 +395,26 @@ function Help() {
         <img src="./argo.svg" width="45" alt="" />
         <div>
           <h2>Argo</h2>
-          <p>{t('企业助手 · Web 交互预览', 'Enterprise assistant · Web preview')}</p>
+          <p>{t('跨端 Super Agent 工作台', 'Cross-platform Super Agent workspace')}</p>
         </div>
       </div>
       <ol className="walk">
         <li>
           {t(
-            '从工作台选择「生成周报」，点击箭头，确认使用的平台和资料，再执行。',
-            'Pick Weekly report on Home, review the plan, then run it.',
+            '在「设置 → DSH 运行时与模型」中配置模型接口与密钥，即可在工作台直接发起任务。',
+            'Configure your model endpoint and key in Settings → DSH Runtime & Model to run tasks.',
           )}
         </li>
         <li>
           {t(
-            '在执行全景查看来源与结果。可继续处理、存入资料库或转为事项。',
-            'Review sources and results in Live runs. Continue, save to Library or create a work item.',
+            '在工作台 Main chat 或新建 Side chat 中输入任务，执行过程中的文件交付会在右侧画布预览。',
+            'Start tasks in Main chat or a new Side chat; delivered files open in the right-hand canvas.',
           )}
         </li>
         <li>
           {t(
-            '在林澄的助手私信中点「确认修改」，核对意见后提交。',
-            'As 林澄, review the feedback in the assistant chat and submit the revision.',
-          )}
-        </li>
-        <li>
-          {t(
-            '收到 v2 后切换到周宁，在助手私信中打开新稿，对照 T-1，确认验收。',
-            'Switch to 周宁 when v2 arrives. Compare it with T-1, then approve or request changes.',
-          )}
-        </li>
-        <li>
-          {t(
-            '切回林澄，完成事项。也可以在事项页新建工作。',
-            'Switch back to 林澄 to complete the work item. Start another one in Work items.',
+            '点击顶部星舟打开航海图，在航程与船舱中核对步骤、交付物并完成签收。',
+            'Click the top Starboat button to open the Nautical Chart, inspect steps and files, and sign off.',
           )}
         </li>
       </ol>
@@ -578,8 +483,6 @@ function DialogView({ d }: { d: Dialog }) {
       return <Quick />
     case 'draft':
       return <DraftEditor dialog={d} />
-    case 'roles':
-      return <Roles target={d.id} source={d.source} />
     case 'settings':
       return <Preferences start={d.mode} />
     case 'help':
@@ -624,7 +527,7 @@ function DialogView({ d }: { d: Dialog }) {
     case 'reset':
       return (
         <Modal
-          title={t('重置演示数据？', 'Reset demo data?')}
+          title={t('清空本地工作空间？', 'Clear local workspace?')}
           mini
           footer={
             <>
@@ -632,15 +535,15 @@ function DialogView({ d }: { d: Dialog }) {
                 {t('取消', 'Cancel')}
               </button>
               <button className="btn danger" onClick={reset}>
-                {t('重置演示', 'Reset demo')}
+                {t('确认清空', 'Clear workspace')}
               </button>
             </>
           }
         >
           <p>
             {t(
-              '会移除当前企业所有演示身份新增的消息、草稿和任务，恢复该企业的初始状态。此操作无法撤销。',
-              'This resets messages, drafts and tasks for all demo profiles in this organization. This cannot be undone.',
+              '会移除当前工作空间中保存的消息、草稿与任务记录。此操作无法撤销。',
+              'This removes saved messages, drafts, and tasks in this workspace. This cannot be undone.',
             )}
           </p>
         </Modal>

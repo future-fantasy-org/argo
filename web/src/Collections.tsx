@@ -7,7 +7,7 @@ import { FileIcon, IconButton, Toggle } from './ui'
 import { fileAt } from './policy'
 
 export function personalGroups(f: FileRef, who: string) {
-  return f.collections?.[who] ?? ((f.owner ?? 'lin') === who && f.group ? [f.group] : [])
+  return f.collections?.[who] ?? ((f.owner ?? 'owner') === who && f.group ? [f.group] : [])
 }
 export const groupList = (d: Data, who: string) =>
   [...new Set(d.docs.filter((f) => canReadDoc(d, f, who)).flatMap((f) => personalGroups(f, who)))].sort(

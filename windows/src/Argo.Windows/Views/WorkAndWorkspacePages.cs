@@ -68,6 +68,16 @@ public sealed class WorkItemsPage : Page
             };
             left.Children.Add(btn);
         }
+        if (store.SpaceWorks.Count == 0)
+        {
+            left.Children.Add(new TextBlock
+            {
+                Text = lang.T("当前空间暂无事项", "No work items yet"),
+                FontSize = 12.5,
+                Foreground = ArgoPalette.Muted,
+                Margin = new Thickness(4, 8, 4, 0)
+            });
+        }
         Grid.SetColumn(left, 0);
         root.Children.Add(left);
 
@@ -178,6 +188,16 @@ public sealed class WorkItemsPage : Page
                 }
             }
         }
+        else
+        {
+            var cta = ArgoUI.CreatePrimaryButton(lang.T("新建事项", "New work item"), "\uE710");
+            cta.Click += (_, _) => onNewWork();
+            detail.Children.Add(ArgoUI.CreateEmptyState(
+                "\uE73A",
+                lang.T("当前空间暂无事项", "No work items in this space"),
+                lang.T("可点击新建事项起草并分配交付任务，或在工作台与 Argo 完成交付后转为正式协作事项。", "Create a work item to assign deliverables, or convert a completed Super-Agent output from Workbench."),
+                cta));
+        }
 
         var detailScroll = new ScrollViewer { Content = detail, Background = ArgoPalette.Paper };
         Grid.SetColumn(detailScroll, 2);
@@ -200,6 +220,13 @@ public sealed class SessionsPage : Page
         root.Children.Add(new TextBlock { Text = lang.T($"我的个人会话 ({store.CurrentUser.Name})", $"My personal sessions ({store.CurrentUser.Name})"), FontSize = 22, FontWeight = FontWeights.Bold, Foreground = ArgoPalette.Ink });
         root.Children.Add(new TextBlock { Text = lang.T("个人问答仅自己可见，不会向同事或管理员公开。", "Private Q&A is isolated to you."), FontSize = 13, Foreground = ArgoPalette.Muted });
 
+        if (store.SpaceSessions.Count == 0)
+        {
+            root.Children.Add(ArgoUI.CreateEmptyState(
+                "\uE8F2",
+                lang.T("暂无个人会话", "No personal sessions yet"),
+                lang.T("在下方直接输入问题即可开启仅自己可见的私有会话。", "Ask a question below to start a private session visible only to you.")));
+        }
         foreach (var session in store.SpaceSessions)
         {
             var sp = new StackPanel { Spacing = 8 };
@@ -248,7 +275,7 @@ public sealed class LibraryPage : Page
         var header = new Grid();
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        header.Children.Add(new TextBlock { Text = lang.T("项目资料库", "Library"), FontSize = 22, FontWeight = FontWeights.Bold, Foreground = ArgoPalette.Ink });
+        header.Children.Add(new TextBlock { Text = lang.T($"资料库 ({store.SpaceDocs.Count})", $"Library ({store.SpaceDocs.Count})"), FontSize = 22, FontWeight = FontWeights.Bold, Foreground = ArgoPalette.Ink });
 
         var importBtn = ArgoUI.CreatePrimaryButton(lang.T("导入本机文本 (≤64 KB)", "Import local text (≤64 KB)"), "\uE898");
         importBtn.Click += async (_, _) =>
@@ -268,6 +295,13 @@ public sealed class LibraryPage : Page
         header.Children.Add(importBtn);
         root.Children.Add(header);
 
+        if (store.SpaceDocs.Count == 0)
+        {
+            root.Children.Add(ArgoUI.CreateEmptyState(
+                "\uE8B7",
+                lang.T("资料库为空", "Library is empty"),
+                lang.T("点击右上角导入本机文本资料（TXT / MD / CSV / JSON ≤ 64 KB），即可在工作台与事项中授权引用。", "Import local text files (TXT / MD / CSV / JSON ≤ 64 KB) to reference them in Workbench and Work items.")));
+        }
         foreach (var doc in store.SpaceDocs)
         {
             var sp = new StackPanel { Spacing = 6 };

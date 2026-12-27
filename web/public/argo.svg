@@ -1,9 +1,20 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none">
-<defs>
-  <linearGradient id="a" x1="23" y1="2" x2="12" y2="38" gradientUnits="userSpaceOnUse"><stop stop-color="#6d93ff"/><stop offset="1" stop-color="#304dea"/></linearGradient>
-  <linearGradient id="b" x1="30" y1="10" x2="35" y2="40" gradientUnits="userSpaceOnUse"><stop stop-color="#39ceff"/><stop offset="1" stop-color="#4265ff"/></linearGradient>
-</defs>
-<path d="M22.55 3.36c.65-1.3 2.65-.83 2.61.62l-.66 25.61a1.6 1.6 0 0 1-1.2 1.49L4.71 35.86c-1 .23-1.84-.79-1.31-1.73L22.55 3.36Z" fill="url(#a)"/>
-<path d="M28.75 9.16c.03-.87 1.2-1.16 1.65-.4l13.3 23.83c.39.75-.29 1.62-1.11 1.38l-13.56-3.91a1.54 1.54 0 0 1-1.14-1.54l.86-19.36Z" fill="url(#b)"/>
-<path d="M5.14 39.14c8.83-.7 14.33-5.7 22.38-5.1 5.93.44 10.47 3.87 17.08 3.37.94-.07 1.16.89.45 1.49-5.03 4.23-10.43 3.22-16.21 2.05C18.67 38.9 14.11 45.33 5.01 40.6c-.84-.44-.63-1.4.13-1.46Z" fill="#365aea"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none" role="img" aria-label="Argo 星舟">
+  <!-- Masthead Warm Gold Star Beacon (#F8CF80) -->
+  <path d="M56 12 L58.4 18.2 L64.8 20.5 L58.4 22.8 L56 29 L53.6 22.8 L47.2 20.5 L53.6 18.2 Z" fill="#F8CF80"/>
+  <!-- Mast (#10263D) -->
+  <path d="M56 27 L56 76" stroke="#10263D" stroke-width="3.2" stroke-linecap="round"/>
+  <!-- Larger Main Sail (Sail White with subtle Deep Sea contour) -->
+  <path d="M54 31 C36 39, 25 56, 24 72 C35 70, 46 70, 54 72 Z" fill="#F8FAFC" stroke="#10263D" stroke-width="2.2" stroke-linejoin="round"/>
+  <!-- Smaller Forward Jib Sail (Cyan Blue #7CD9ED) -->
+  <path d="M59 38 C72 46, 82 58, 86 71 C77 70, 67 70, 59 71 Z" fill="#7CD9ED" stroke="#10263D" stroke-width="2.2" stroke-linejoin="round"/>
+  <!-- Shallow Curved Hull with Slightly Upturned Bow (#10263D) -->
+  <path d="M18 75 C32 76, 70 76, 98 70 C101 69.2, 103 71.5, 100.5 74.5 C92 85, 78 90, 56 90 C35 90, 23 85, 17 77.8 C15.8 76.4, 16.5 74.9, 18 75 Z" fill="#10263D"/>
+  <!-- Minimal Friendly Eyes & Smile -->
+  <circle cx="72" cy="80.5" r="1.7" fill="#F8FAFC"/>
+  <circle cx="81.5" cy="79.5" r="1.7" fill="#F8FAFC"/>
+  <path d="M74.5 83.2 Q77.2 85.4 80.2 82.6" stroke="#7CD9ED" stroke-width="1.5" stroke-linecap="round" fill="none"/>
+  <!-- Light Wake Line beneath Hull (#7CD9ED) -->
+  <path d="M14 96 C30 99, 52 99, 76 96 C88 94.6, 98 95.5, 106 97" stroke="#7CD9ED" stroke-width="2.6" stroke-linecap="round" opacity="0.88"/>
+  <circle cx="24" cy="102" r="2.1" fill="#7CD9ED" opacity="0.65"/>
+  <circle cx="44" cy="103" r="1.7" fill="#F8CF80" opacity="0.8"/>
 </svg>

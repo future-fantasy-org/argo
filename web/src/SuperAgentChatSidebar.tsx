@@ -62,6 +62,7 @@ export function SuperAgentChatSidebar({
 
   return (
     <aside
+      data-testid="chat-sidebar"
       style={{
         width: 224,
         minWidth: 224,
@@ -87,6 +88,7 @@ export function SuperAgentChatSidebar({
         >
           <Search size={12} style={{ color: 'var(--muted)', flexShrink: 0 }} />
           <input
+            data-testid="chat-search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={t('搜索对话', 'Search')}
@@ -206,6 +208,7 @@ export function SuperAgentChatSidebar({
       <div style={{ padding: '0 8px' }}>
         <button
           type="button"
+          data-testid="chat-main"
           onClick={() => {
             if (mainTicket) onSelectTicket(mainTicket.id)
           }}
@@ -249,6 +252,7 @@ export function SuperAgentChatSidebar({
         </span>
         <button
           type="button"
+          data-testid="chat-new-side-btn"
           onClick={onStartNewSideChat}
           title={t('新建并行 Side chat', 'New Side chat')}
           aria-label={t('新建并行 Side chat', 'New Side chat')}
@@ -301,6 +305,7 @@ export function SuperAgentChatSidebar({
             >
               <button
                 type="button"
+                data-testid="chat-side-item"
                 onClick={() => onSelectTicket(tk.id)}
                 title={tk.title}
                 style={{

@@ -5,7 +5,6 @@ import {
   Building2,
   CalendarDays,
   ChevronDown,
-  ChevronsUpDown,
   CircleHelp,
   Clock3,
   Command,
@@ -16,6 +15,7 @@ import {
   LayoutGrid,
   Menu,
   MessageSquare,
+  Moon,
   PanelLeft,
   PanelLeftClose,
   PanelLeftOpen,
@@ -24,6 +24,7 @@ import {
   Settings2,
   ShieldCheck,
   SquareCheckBig,
+  Sun,
   UsersRound,
   X,
   Zap,
@@ -62,6 +63,8 @@ export function Sidebar() {
     narrow,
     lang,
     changeLang,
+    prefs,
+    setPrefs,
   } = useApp()
   const labels = navTitles(t)
   // Align primary navigation order with macOS benchmark (no standalone panorama/live-runs item)
@@ -90,8 +93,7 @@ export function Sidebar() {
       go('enterprise')
       return
     }
-    go('home')
-    requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.goal-input')?.focus())
+    show({ type: 'quick' })
   }
   useEffect(() => {
     if (drawer) document.querySelector<HTMLButtonElement>('.sidebar-close')?.focus()
@@ -160,14 +162,14 @@ export function Sidebar() {
               ),
             )}
           </div>
-          {!small && (
+          {!small && top.length > 0 && (
             <div className="recent-nav">
               <div className="side-rule" />
               <div className="recent-label">
                 {t('最近任务', 'Recent tasks')}
                 <button
                   title={t('查看全部', 'View all')}
-                  onClick={() => go('panorama')}
+                  onClick={() => go('home')}
                   aria-label={t('查看全部', 'View all')}
                 >
                   <ArrowUpRight size={14} />
@@ -194,6 +196,12 @@ export function Sidebar() {
               <Settings2 size={17} />
             </IconButton>
             <IconButton
+              label={prefs.theme === 'night' ? t('切换为明亮模式', 'Switch to Light') : t('切换为夜间模式', 'Switch to Dark')}
+              onClick={() => setPrefs({ theme: prefs.theme === 'night' ? 'day' : 'night' })}
+            >
+              {prefs.theme === 'night' ? <Sun size={17} /> : <Moon size={17} />}
+            </IconButton>
+            <IconButton
               label={t('切换到 English', '切换到简体中文')}
               onClick={() => changeLang(lang === 'en' ? 'zh' : 'en')}
             >
@@ -210,16 +218,15 @@ export function Sidebar() {
           </div>
           <button
             className="actor"
-            title={t('当前身份', 'Current profile')}
-            aria-label={t('当前身份', 'Current profile')}
-            onClick={() => show({ type: 'roles' })}
+            title={t('个人设置', 'Settings')}
+            aria-label={t('个人设置', 'Settings')}
+            onClick={() => show({ type: 'settings' })}
           >
             <Avatar id={who} size={32} online />
             <span>
               <b>{person(who).name}</b>
               <small>{t(person(who).role, person(who).title)}</small>
             </span>
-            <ChevronsUpDown size={15} />
           </button>
         </div>
       </nav>
