@@ -62,6 +62,7 @@
 - 密钥仅存于宿主安全存储（Node 宿主采用 `0o600` 权限密钥文件，iOS 使用 Keychain，Android 使用 Keystore），协议与界面永远只暴露脱敏后的视图（`apiKeyMasked`）。
 - Node 宿主把已保存的配置注册为 DSH 模型适配器 `argo-byok`（[`plugin/byokProvider.ts`](../../runtime/src/plugin/byokProvider.ts)、[`plugin/openaiWire.ts`](../../runtime/src/plugin/openaiWire.ts)），工单的 `modelLabel` 为 `argo-byok/<model>`。`POST /v1/config/test` 成功只说明地址与鉴权此刻可用；连接测试通过不代表执行器读取了同一份配置，保存后以实际执行的 `modelLabel` 和模型服务收到的请求为准（见 [UI09、UI10](../verification/ui-parity.md#按操作验收)）。
 - 执行失败由运行时统一分类，并在工单、Worker 与运行事件上投影 `errorCode`（`ARGO_RUN_ERROR_CODES`，见 [`kernel/runErrors.ts`](../../runtime/src/kernel/runErrors.ts)）。客户端按该字段决定提示与恢复入口，不匹配上游返回的文本；`errorDetail` 已去除宿主已知的凭据。
+- **Node 宿主的凭据桥接**（[`runtime/src/plugin/credentialBridge.ts`](../../runtime/src/plugin/credentialBridge.ts)）：经 harness 自身路由执行的情况（`deepseek-official`，例如没有在设置页保存配置、而以 `ARGO_DSH_PROVIDER=deepseek-official` 启动）由 harness 的 credentials 服务（`$DSH_HOME/.credentials.yaml`）或环境变量 `DEEPSEEK_API_KEY` 解析密钥，不读取 Argo 的配置存储。`PUT /v1/config` 保存密钥时同步写入该服务；运行时启动时把 Argo 已持有的密钥补交给尚无凭据的 harness，已有的 harness 凭据不会被启动覆盖。桥接只在 `baseUrl` 与该路由实际发往的部署同源时转发，第三方端点的密钥不会被送往 DeepSeek。在设置页保存过的配置由 `argo-byok` 适配器执行，不经过这条路。
 
 ---
 

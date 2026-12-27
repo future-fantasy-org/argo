@@ -8,6 +8,7 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { Agent, AgentHandle, AgentStatus, AssistantStreamFrame } from '@deepseek-ai/dsh-agent';
 import { installModelSelection } from '@deepseek-ai/dsh-agent';
 import { brandString } from '@deepseek-ai/dsh-brand';
+import type {} from '@deepseek-ai/dsh-credentials';
 import { createUserMessage } from '@deepseek-ai/dsh-llm';
 import type { Session, SessionEvent, SessionId } from '@deepseek-ai/dsh-session';
 import type {} from '@deepseek-ai/dsh-session-persistence';
@@ -38,13 +39,18 @@ import {
   type PoolWorkerNode,
   type PoolWorkerStatus,
 } from '../protocol.js';
-import { ArgoProviderConfigStore, DEFAULT_DEEPSEEK_MODEL } from '../kernel/config.js';
+import { ArgoProviderConfigStore, DEFAULT_DEEPSEEK_MODEL, normalizeBaseUrl } from '../kernel/config.js';
 import { createRunFailureDescriber } from './runFailure.js';
 import { isSessionOwnedError, releaseSession, settleWithin } from './sessionTeardown.js';
 import { WorkerPoolManager } from '../kernel/pool.js';
 import { ArgoProtocolRouter } from '../kernel/router.js';
 import { createNodeKvAdapter, createNodeSecretAdapter } from '../kernel/nodeAdapters.js';
 import { ARGO_BYOK_PROVIDER, registerArgoByokProvider } from './byokProvider.js';
+import {
+  bridgeProviderApiKey,
+  syncProviderApiKeyAtBoot,
+  type HarnessCredentialBridgeTarget,
+} from './credentialBridge.js';
 import type {
   AskSessionRequest,
   AuthorizedDocInput,
@@ -59,7 +65,7 @@ import type {
 } from '../types.js';
 
 export const name = 'argo-bridge';
-export const inject = ['agents', 'llm', 'sessionPersistence', 'sessions', 'tools'] as const;
+export const inject = ['agents', 'credentials', 'llm', 'sessionPersistence', 'sessions', 'tools'] as const;
 
 export interface ArgoBridgeConfig {
   host?: string;
@@ -316,7 +322,20 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
   registerArgoByokProvider(ctx, providerConfig);
   // Single choke point where provider/runtime errors become ticket text: classify + redact.
   const runFailure = createRunFailureDescriber();
-  void providerConfig.resolve().then((resolved) => runFailure.rememberSecret(resolved.apiKey));
+  const harnessCredentials: HarnessCredentialBridgeTarget = { credentials: ctx.credentials, env: process.env };
+  void providerConfig
+    .resolve()
+    .then((resolved) => {
+      runFailure.rememberSecret(resolved.apiKey);
+      // A key the harness never saw — saved by a build without the bridge, or into a fresh harness home — is handed
+      // over now; later saves go through bridgeProviderApiKey in applyProviderConfigUpdate.
+      return syncProviderApiKeyAtBoot(harnessCredentials, resolved);
+    })
+    .catch((err: unknown) => {
+      // Without the hand-over a route that resolves credentials through the harness still fails every turn
+      // with MISSING_CREDENTIAL.
+      console.error(`[argo-bridge] harness credential sync failed: ${err instanceof Error ? err.message : String(err)}`);
+    });
   const queuedTicketDocs = new Map<string, { docs: AuthorizedDocInput[]; language: 'zh' | 'en' }>();
 
   const nodeCapabilities: ArgoCapability[] =
@@ -404,6 +423,13 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
     input: ArgoProviderConfigInput
   ): Promise<Awaited<ReturnType<ArgoProviderConfigStore['update']>>> {
     runFailure.rememberSecret(input.apiKey);
+    // Routes the harness executes through its own credential lookup (`deepseek-official`) do not read Argo's
+    // config store: hand the key over before Argo's config reports the provider as configured, so a store
+    // failure surfaces here instead of on the next turn.
+    await bridgeProviderApiKey(harnessCredentials, {
+      baseUrl: normalizeBaseUrl(input.baseUrl),
+      apiKey: input.apiKey,
+    });
     const updated = await providerConfig.update(input);
     resolvedModelRoute = null;
     // `dispose()` is async: it stops the loop, unregisters the agent and only then releases the
