@@ -1,10 +1,15 @@
 import fs from 'node:fs';
-import { app, ipcMain } from 'electron';
+import { app, dialog, globalShortcut, ipcMain, Menu, nativeImage, safeStorage, shell, Tray } from 'electron';
 import { installLocalAssetProtocol, registerAppSchemePrivileges } from './assetProtocol.js';
+import { DesktopCredentialStore } from './credentialStore.js';
+import { migrateFromLegacy } from './dataMigration.js';
 import { registerDesktopIpcBridge, type DesktopIpcBridgeHandle } from './ipcBridge.js';
+import { NativeFileAccessService } from './nativeFiles.js';
 import { resolveDesktopPaths } from './runtimeLocator.js';
 import { RuntimeSupervisor } from './runtimeSupervisor.js';
 import { parseLoopbackDevOrigin } from './security.js';
+import { registerSystemIpcHandlers, type SystemIpcHandle } from './systemIpc.js';
+import { DesktopSystemShell } from './systemShell.js';
 import { DesktopWindowManager } from './windowManager.js';
 
 registerAppSchemePrivileges();
@@ -29,6 +34,19 @@ async function bootstrapDesktopApp(): Promise<void> {
   const securityOptions = { devOrigin };
   const headless = process.env.ARGO_DESKTOP_HEADLESS === '1';
 
+  // Optional legacy data migration ONLY when explicitly configured via env var (isolated targetDir).
+  const legacySourceDir = process.env.ARGO_DESKTOP_LEGACY_DATA_DIR?.trim();
+  if (legacySourceDir) {
+    try {
+      migrateFromLegacy({
+        sourceDir: legacySourceDir,
+        targetDir: paths.dataDir,
+      });
+    } catch (err) {
+      console.warn(`[argo-desktop] Legacy data migration skipped: ${String(err)}`);
+    }
+  }
+
   const supervisor = new RuntimeSupervisor({
     nodeBin: paths.nodeBin,
     launcherPath: paths.launcherPath,
@@ -42,7 +60,29 @@ async function bootstrapDesktopApp(): Promise<void> {
     },
   });
 
+  const credentialStore = new DesktopCredentialStore({
+    dataDir: paths.dataDir,
+    safeStorage,
+  });
+
+  const nativeFiles = new NativeFileAccessService({
+    dialog: {
+      showOpenDialog: async (ownerWindow, opts) =>
+        ownerWindow
+          ? await dialog.showOpenDialog(ownerWindow as Electron.BrowserWindow, opts)
+          : await dialog.showOpenDialog(opts),
+    },
+    shell: {
+      openPath: (fullPath) => shell.openPath(fullPath),
+      showItemInFolder: (fullPath) => shell.showItemInFolder(fullPath),
+    },
+  });
+
   let ipcBridge: DesktopIpcBridgeHandle | null = null;
+  let systemIpc: SystemIpcHandle | null = null;
+  let systemShell: DesktopSystemShell | null = null;
+  let offShellStatus: (() => void) | null = null;
+
   const windowManager = new DesktopWindowManager({
     preloadPath: paths.preloadPath,
     supervisor,
@@ -51,6 +91,7 @@ async function bootstrapDesktopApp(): Promise<void> {
     headless,
     onWindowClosed: (wcId) => {
       ipcBridge?.cleanupWindowSubscriptions(wcId);
+      nativeFiles.revokeWindowGrants(wcId);
     },
   });
 
@@ -58,12 +99,18 @@ async function bootstrapDesktopApp(): Promise<void> {
   const shutdownRuntimeAndQuit = async (): Promise<void> => {
     if (shutdownStarted) return;
     shutdownStarted = true;
+    windowManager.markQuitting();
+    offShellStatus?.();
+    offShellStatus = null;
+    systemShell?.dispose();
+    systemIpc?.dispose();
     ipcBridge?.dispose();
+    windowManager.destroyQuickPanel();
     await supervisor.stop();
   };
 
   app.on('second-instance', () => {
-    windowManager.focusPrimaryWindow();
+    void windowManager.focusOrCreatePrimaryWindow();
   });
 
   app.on('before-quit', (event) => {
@@ -73,6 +120,10 @@ async function bootstrapDesktopApp(): Promise<void> {
         app.quit();
       });
     }
+  });
+
+  app.on('will-quit', () => {
+    systemShell?.dispose();
   });
 
   app.on('window-all-closed', () => {
@@ -99,17 +150,71 @@ async function bootstrapDesktopApp(): Promise<void> {
 
   installLocalAssetProtocol(paths.webDistDir, securityOptions);
 
+  systemShell = new DesktopSystemShell({
+    isDev: Boolean(devRendererUrl),
+    headless,
+    shortcutAccelerator: process.env.ARGO_DESKTOP_QUICK_PANEL_SHORTCUT,
+    menu: Menu,
+    createTray: (icon) => new Tray(icon as Electron.NativeImage),
+    nativeImage,
+    globalShortcut,
+    actions: {
+      onToggleQuickPanel: () => {
+        void windowManager.toggleQuickPanel();
+      },
+      onFocusPrimaryWindow: () => {
+        void windowManager.focusOrCreatePrimaryWindow();
+      },
+      onCreateNewWindow: () => {
+        void windowManager.createWindow();
+      },
+      onQuit: () => {
+        app.quit();
+      },
+    },
+    onLog: (level, message) => {
+      if (level === 'warn') console.warn(message);
+      else console.log(message);
+    },
+  });
+  systemShell.initialize(supervisor.getStatus());
+  offShellStatus = supervisor.onStatusChange((status) => {
+    systemShell?.updateRuntimeStatus(status);
+  });
+
+  const ipcMainAdapter = ipcMain as unknown as Parameters<typeof registerDesktopIpcBridge>[0]['ipcMain'];
+
   ipcBridge = registerDesktopIpcBridge({
-    ipcMain: ipcMain as unknown as Parameters<typeof registerDesktopIpcBridge>[0]['ipcMain'],
+    ipcMain: ipcMainAdapter,
     supervisor,
     trustedWebContentsIds: windowManager.trustedWebContentsIds,
     getWebContentsById: (id) => windowManager.getWebContentsById(id),
     securityOptions,
   });
 
+  systemIpc = registerSystemIpcHandlers({
+    ipcMain: ipcMainAdapter,
+    trustedWebContentsIds: windowManager.trustedWebContentsIds,
+    securityOptions,
+    quickPanel: windowManager,
+    nativeFiles,
+    credentialStore,
+    getShellStatus: () =>
+      systemShell?.getStatus() ?? {
+        menuInstalled: false,
+        trayCreated: false,
+        shortcutAccelerator: null,
+        shortcutRegistered: false,
+        shortcutError: null,
+      },
+    dataDir: paths.dataDir,
+  });
+
   app.on('activate', () => {
-    if (windowManager.listWindows().length === 0) {
+    if (windowManager.listPrimaryWindows().length === 0) {
       void windowManager.createWindow();
+    } else {
+      windowManager.focusPrimaryWindow();
     }
   });
 
@@ -137,15 +242,30 @@ async function runSmokeVerification(
   const secondPid = supervisor.getPid();
   const secondSpawnCount = supervisor.getSpawnCount();
 
+  // Open independent QuickPanel window and verify it also reuses the exact same runtime host.
+  const quickPanel = await windowManager.showQuickPanel();
+  const quickPanelPid = supervisor.getPid();
+  const quickPanelSpawnCount = supervisor.getSpawnCount();
+
   const rendererProbe = await primaryWindow.webContents.executeJavaScript(
     `(async () => {
       const hasBridge = typeof window.argoDesktop === 'object' && window.argoDesktop !== null;
+      const hasSystemBridge = typeof window.argoDesktopSystem === 'object' && window.argoDesktopSystem !== null;
       const hasNodeRequire = typeof window.require !== 'undefined';
       const hasNodeProcess = typeof window.process !== 'undefined';
       const hasIpcRenderer = typeof window.ipcRenderer !== 'undefined';
       const status = await window.argoDesktop.getHostStatus();
       const health = await window.argoDesktop.getHealth();
       const rpcResp = await window.argoDesktop.rpc('runtime.handshake', {});
+      const systemCapabilities = await window.argoDesktopSystem.getCapabilities();
+      const migrationStatus = await window.argoDesktopSystem.getMigrationStatus();
+      const credentialList = await window.argoDesktopSystem.listCredentialStatuses();
+      let forgedOpenRejected = false;
+      try {
+        await window.argoDesktopSystem.openAuthorizedFile('000000000000000000000000');
+      } catch {
+        forgedOpenRejected = true;
+      }
       const received = [];
       const unsubscribe = await window.argoDesktop.subscribeEvents({ fromSeq: 0 }, (ev) => {
         received.push(ev);
@@ -157,12 +277,17 @@ async function runSmokeVerification(
       return {
         locationHref: window.location.href,
         hasBridge,
+        hasSystemBridge,
         hasNodeRequire,
         hasNodeProcess,
         hasIpcRenderer,
         status,
         health,
         rpcResp,
+        systemCapabilities,
+        migrationStatus,
+        credentialSlotCount: Array.isArray(credentialList) ? credentialList.length : 0,
+        forgedOpenRejected,
         receivedCount: received.length,
         countAfterUnsub,
         receivedTypes: received.map((e) => e.type),
@@ -174,14 +299,28 @@ async function runSmokeVerification(
     `(async () => window.argoDesktop.getHealth())()`
   );
 
+  const quickPanelProbe = await quickPanel.webContents.executeJavaScript(
+    `(async () => {
+      const health = await window.argoDesktop.getHealth();
+      return {
+        locationHref: window.location.href,
+        hasSystemBridge: typeof window.argoDesktopSystem === 'object' && window.argoDesktopSystem !== null,
+        healthOk: Boolean(health?.ok),
+      };
+    })()`
+  );
+
   const report = {
     type: 'argo-desktop-smoke-result',
     firstPid,
     secondPid,
     firstSpawnCount,
     secondSpawnCount,
+    quickPanelPid,
+    quickPanelSpawnCount,
     rendererProbe,
     secondWindowHealthOk: Boolean(secondWindowHealth?.ok),
+    quickPanelProbe,
   };
   process.stdout.write(JSON.stringify(report) + '\n');
 }

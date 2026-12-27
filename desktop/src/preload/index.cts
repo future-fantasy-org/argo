@@ -96,3 +96,80 @@ const bridge: ArgoDesktopBridge = Object.freeze({
 });
 
 contextBridge.exposeInMainWorld('argoDesktop', bridge);
+
+// Restricted system-integration preload surface (separate from the general runtime bridge).
+// All channel literals stay inline so preload has zero local runtime require() calls.
+const SYSTEM_CHANNELS = {
+  CAPABILITIES: 'argo:system:capabilities',
+  QUICK_PANEL_TOGGLE: 'argo:system:quick-panel:toggle',
+  QUICK_PANEL_SHOW: 'argo:system:quick-panel:show',
+  QUICK_PANEL_HIDE: 'argo:system:quick-panel:hide',
+  FILES_SELECT: 'argo:system:files:select',
+  FILES_OPEN: 'argo:system:files:open',
+  FILES_REVEAL: 'argo:system:files:reveal',
+  CREDENTIALS_STATUS: 'argo:system:credentials:status',
+  CREDENTIALS_LIST: 'argo:system:credentials:list',
+  CREDENTIALS_SET: 'argo:system:credentials:set',
+  CREDENTIALS_DELETE: 'argo:system:credentials:delete',
+  MIGRATION_STATUS: 'argo:system:migration:status',
+} as const;
+
+const systemBridge = Object.freeze({
+  async getCapabilities(): Promise<unknown> {
+    return await ipcRenderer.invoke(SYSTEM_CHANNELS.CAPABILITIES);
+  },
+
+  async toggleQuickPanel(): Promise<{ visible: boolean }> {
+    return (await ipcRenderer.invoke(SYSTEM_CHANNELS.QUICK_PANEL_TOGGLE)) as { visible: boolean };
+  },
+
+  async showQuickPanel(): Promise<{ visible: boolean }> {
+    return (await ipcRenderer.invoke(SYSTEM_CHANNELS.QUICK_PANEL_SHOW)) as { visible: boolean };
+  },
+
+  async hideQuickPanel(): Promise<{ visible: false }> {
+    return (await ipcRenderer.invoke(SYSTEM_CHANNELS.QUICK_PANEL_HIDE)) as { visible: false };
+  },
+
+  async selectFiles(options?: {
+    mode?: 'file' | 'directory';
+    multiSelections?: boolean;
+    title?: string;
+    filters?: Array<{ name: string; extensions: string[] }>;
+  }): Promise<{ canceled: boolean; files: unknown[] }> {
+    return (await ipcRenderer.invoke(SYSTEM_CHANNELS.FILES_SELECT, options ?? {})) as {
+      canceled: boolean;
+      files: unknown[];
+    };
+  },
+
+  async openAuthorizedFile(grantId: string): Promise<{ ok: true }> {
+    return (await ipcRenderer.invoke(SYSTEM_CHANNELS.FILES_OPEN, grantId)) as { ok: true };
+  },
+
+  async revealAuthorizedFile(grantId: string): Promise<{ ok: true }> {
+    return (await ipcRenderer.invoke(SYSTEM_CHANNELS.FILES_REVEAL, grantId)) as { ok: true };
+  },
+
+  async getCredentialStatus(slot: string): Promise<unknown> {
+    return await ipcRenderer.invoke(SYSTEM_CHANNELS.CREDENTIALS_STATUS, slot);
+  },
+
+  async listCredentialStatuses(): Promise<unknown[]> {
+    return (await ipcRenderer.invoke(SYSTEM_CHANNELS.CREDENTIALS_LIST)) as unknown[];
+  },
+
+  async setCredential(slot: string, secret: string): Promise<unknown> {
+    return await ipcRenderer.invoke(SYSTEM_CHANNELS.CREDENTIALS_SET, slot, secret);
+  },
+
+  async deleteCredential(slot: string): Promise<unknown> {
+    return await ipcRenderer.invoke(SYSTEM_CHANNELS.CREDENTIALS_DELETE, slot);
+  },
+
+  async getMigrationStatus(): Promise<unknown> {
+    return await ipcRenderer.invoke(SYSTEM_CHANNELS.MIGRATION_STATUS);
+  },
+});
+
+contextBridge.exposeInMainWorld('argoDesktopSystem', systemBridge);

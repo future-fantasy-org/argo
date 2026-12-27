@@ -92,20 +92,36 @@ test('Electron loads local web/dist with sandbox/isolation, shares single host a
     assert.ok(resultLine, `Missing smoke result line in stdout.\nstdout:\n${stdout}\nstderr:\n${stderr}`);
     const report = JSON.parse(resultLine);
 
-    // Multi-window single host guarantee.
+    // Multi-window single host guarantee (primary + secondary + independent QuickPanel).
     assert.ok(typeof report.firstPid === 'number' && report.firstPid > 0);
     assert.equal(report.secondPid, report.firstPid, 'Second window must reuse the same runtime PID');
+    assert.equal(report.quickPanelPid, report.firstPid, 'QuickPanel window must reuse the same runtime PID');
     assert.equal(report.firstSpawnCount, 1);
     assert.equal(report.secondSpawnCount, 1);
+    assert.equal(report.quickPanelSpawnCount, 1);
     assert.equal(report.secondWindowHealthOk, true);
+
+    // QuickPanel independent window verification.
+    assert.equal(report.quickPanelProbe.locationHref, 'argo-app://renderer/index.html?window=quick-panel');
+    assert.equal(report.quickPanelProbe.hasSystemBridge, true);
+    assert.equal(report.quickPanelProbe.healthOk, true);
 
     // Renderer isolation & local asset origin checks.
     const probe = report.rendererProbe;
     assert.equal(probe.locationHref, 'argo-app://renderer/index.html');
     assert.equal(probe.hasBridge, true);
+    assert.equal(probe.hasSystemBridge, true);
     assert.equal(probe.hasNodeRequire, false, 'window.require must not exist in sandboxed renderer');
     assert.equal(probe.hasNodeProcess, false, 'window.process must not exist in sandboxed renderer');
     assert.equal(probe.hasIpcRenderer, false, 'window.ipcRenderer must not be exposed directly');
+
+    // Restricted system integration bridge checks.
+    assert.equal(probe.systemCapabilities.quickPanel.supported, true);
+    assert.equal(probe.systemCapabilities.nativeFiles.grantScoped, true);
+    assert.equal(probe.systemCapabilities.shell.menuInstalled, true);
+    assert.equal(probe.migrationStatus.status, 'not_started');
+    assert.equal(probe.credentialSlotCount, 5);
+    assert.equal(probe.forgedOpenRejected, true, 'Forged file grantId must be rejected over IPC');
 
     // Typed bridge health, RPC, event stream, and unsubscribe.
     assert.equal(probe.status.state, 'ready');
