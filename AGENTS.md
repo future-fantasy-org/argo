@@ -8,7 +8,7 @@ Standalone cross-platform **Super Agent** powered by **DeepSeek Harness (DSH)** 
 - **Dual local host profiles**:
   - `argo-host-node`: Embedded portable Node 24 sidecar/server for `macOS`, `Windows`, and self-hosted `Web`.
   - `argo-host-embedded`: Headless system WebView / Web Worker (system JS + WASM JIT, in-process virtual Bash / QuickJS WASM, native HTTP/FS/SQLite bridges) for `iOS`, `Android`, and zero-backend `Web`.
-- **Five deployment targets, three UI implementations**. Build desktop features once in `web/` (React + TypeScript) for browsers and both Electron apps. Use `desktop/` (planned) for main, preload, OS integration and packaging. Keep browser builds independent of Electron.
+- **Five deployment targets, three UI implementations**. Build desktop features once in `web/` (React + TypeScript) for browsers and both Electron apps. Use `desktop/` (Electron candidate, not yet released) for main, preload, OS integration and packaging. Keep browser builds independent of Electron.
   - Read [the desktop decision](docs/architecture/electron-desktop.md) before touching desktop IPC, packaging, data migration or release workflows. Keep the existing `macos/` and `windows/` clients available for parity, fixes, release and rollback until both replacements pass acceptance.
   - Keep iOS SwiftUI as the touch reference for Android Compose and narrow Web. Mobile headless WebViews host the runtime only.
 - **`futurefantasy` org naming**: NPM `@futurefantasy/argo-*`, Apple `com.futurefantasy.argo.{macos,ios}`, Android `com.futurefantasy.argo`, Windows `FutureFantasy.Argo`.

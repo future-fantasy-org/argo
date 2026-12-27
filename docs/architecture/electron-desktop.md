@@ -32,15 +32,15 @@
 
 ## 实施顺序与验收
 
-| GitHub 任务 | 前置任务 | 完成证据 |
-| --- | --- | --- |
-| [#36 桌面宿主](https://github.com/future-fantasy-org/argo/issues/36) | 无 | 加载本地资源，握手、断开、重启、退出及多窗口单宿主测试通过 |
-| [#37 共享工作台](https://github.com/future-fantasy-org/argo/issues/37) | #36 | 浏览器双视口与 Electron 交付闭环通过，覆盖重连、密钥恢复和预览隔离 |
-| [#38 Windows 候选包](https://github.com/future-fantasy-org/argo/issues/38) | #37 | x64 ZIP 验证托盘、快捷键、输入法、DPI、凭据与迁移回退 |
-| [#39 macOS 候选包](https://github.com/future-fantasy-org/argo/issues/39) | #37 | arm64 DMG 验证签名、菜单栏、快捷键、Retina、Keychain 与迁移回退 |
-| [#40 发布切换](https://github.com/future-fantasy-org/argo/issues/40) | #38 和 #39 | 四端产物及校验和演练通过，保留上一版原生包与构建入口 |
+| GitHub 任务 | 前置任务 | 完成证据 | 状态 |
+| --- | --- | --- | --- |
+| [#36 桌面宿主](https://github.com/future-fantasy-org/argo/issues/36) | 无 | 加载本地资源，握手、断开、重启、退出及多窗口单宿主测试通过 | 已合入 [#42](https://github.com/future-fantasy-org/argo/pull/42)；钥匙串桥接与退出加固见 [#49](https://github.com/future-fantasy-org/argo/pull/49) |
+| [#37 共享工作台](https://github.com/future-fantasy-org/argo/issues/37) | #36 | 浏览器双视口与 Electron 交付闭环通过，覆盖重连、密钥恢复和预览隔离 | 已合入 [#45](https://github.com/future-fantasy-org/argo/pull/45)；Linux CI 校验见 [#43](https://github.com/future-fantasy-org/argo/pull/43) |
+| [#38 Windows 候选包](https://github.com/future-fantasy-org/argo/issues/38) | #37 | x64 ZIP 验证托盘、快捷键、输入法、DPI、凭据与迁移回退 | 系统集成与打包脚本已合入 [#44](https://github.com/future-fantasy-org/argo/pull/44)、[#46](https://github.com/future-fantasy-org/argo/pull/46)；安装包验收进行中 [#48](https://github.com/future-fantasy-org/argo/issues/48) |
+| [#39 macOS 候选包](https://github.com/future-fantasy-org/argo/issues/39) | #37 | arm64 DMG 验证签名、菜单栏、快捷键、Retina、Keychain 与迁移回退 | 系统集成、打包脚本与 Keychain 桥接已合入 [#44](https://github.com/future-fantasy-org/argo/pull/44)、[#46](https://github.com/future-fantasy-org/argo/pull/46)、[#49](https://github.com/future-fantasy-org/argo/pull/49)；安装包验收进行中 [#48](https://github.com/future-fantasy-org/argo/issues/48) |
+| [#40 发布切换](https://github.com/future-fantasy-org/argo/issues/40) | #38 和 #39 | 四端产物及校验和演练通过，保留上一版原生包与构建入口 | CI 校验已合入 [#43](https://github.com/future-fantasy-org/argo/pull/43)；发布流程仍只构建原生包，切换待双端证据评审 |
 
-共享交互优先在 Linux 跑。每个桌面候选包都要在对应系统上、未安装 Node 且没有开发网关的环境中启动。使用随包 DSH 和可控模型完成生成、编辑、保存、签收与重新打开。对照当前 macOS 工作台，提交[适用 UI01–UI10](../verification/ui-parity.md) 的截图和差异说明，检查窄窗口抽屉、中文输入和键盘焦点。浏览器测试不能代替安装包验收。iOS、Android 继续独立回归与发布。
+共享交互优先在 Linux 跑：CI 的 `desktop.yml` 运行共享工作台双视口验收与 Electron 全量测试，[`acceptance/electron.playwright.mjs`](../../acceptance/electron.playwright.mjs) 是使用真实 DSH 和回环模型替身的本地入口，尚未接入 CI。每个桌面候选包都要在对应系统上、未安装 Node 且没有开发网关的环境中启动：使用随包 DSH 和可控模型完成生成、编辑、保存、签收与重新打开，确认 Keychain / DPAPI 可用、没有明文密钥文件、退出后不遗留宿主进程。这项安装包验收及其 macOS / Windows 执行机入口由 [#48](https://github.com/future-fantasy-org/argo/issues/48) 补充，目前尚未合入。对照当前 macOS 工作台，提交[适用 UI01–UI10](../verification/ui-parity.md) 的截图和差异说明，检查窄窗口抽屉、中文输入和键盘焦点。浏览器测试不能代替安装包验收。iOS、Android 继续独立回归与发布。
 
 ## 升级与回退
 

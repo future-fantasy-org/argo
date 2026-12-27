@@ -89,6 +89,7 @@ docs/
 | Android 客户端 | [`android/README.md`](../android/README.md) | Kotlin + Jetpack Compose（对齐 iOS） |
 | Windows 客户端 | [`windows/README.md`](../windows/README.md) | C# + WinUI 3 + .NET 8（对齐 macOS，内嵌便携 Node 24） |
 | Web 客户端 | [`web/README.md`](../web/README.md) | React 19 + TypeScript + Vite（浏览器宽窄屏及桌面共享工作台） |
+| Electron 桌面宿主（候选） | [`desktop/README.md`](../desktop/README.md) | Electron 主进程、preload 桥、系统集成与候选包打包（尚未发布） |
 | 五端 UI 验收 | [`acceptance/README.md`](../acceptance/README.md) | 无密钥夹具网关、Playwright / XCUITest / Compose / Windows UIA 验收脚本 |
 
 ---
