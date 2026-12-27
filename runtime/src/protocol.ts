@@ -33,7 +33,11 @@ export type ArgoCapability =
   | 'runtime.upgrade'
   | 'background.keepalive'
   | 'worker_pool'
-  | 'byok.config';
+  | 'byok.config'
+  /** This host executes work itself and routes dispatches to registered nodes. */
+  | 'local_node'
+  /** This host can reach and dispatch to remote `argo-host-node` gateways. */
+  | 'remote_node';
 
 export type LlmWireProtocol = 'anthropic' | 'openai';
 
@@ -65,6 +69,9 @@ export const ARGO_RPC_ERROR_CODES = {
   /** No plugin build approval with that id, or it was already decided. */
   PLUGIN_APPROVAL_RESOLVED: -32023,
   NOT_FOUND: -32010,
+  NODE_NOT_FOUND: -32011,
+  NODE_UNREACHABLE: -32012,
+  DISPATCH_IN_PROGRESS: -32013,
 } as const;
 
 export type ArgoRpcErrorCode = (typeof ARGO_RPC_ERROR_CODES)[keyof typeof ARGO_RPC_ERROR_CODES];
@@ -267,6 +274,89 @@ export interface RuntimeHandshakeResult {
   capabilities: ArgoCapability[];
   provider: ArgoProviderConfigView;
   pool: PoolSnapshot;
+  /** Highest `seq` ever emitted by this host; monotonic across restarts once the event log is durable. */
+  latestSeq: number;
+  /** This host's own entry in the node registry (present on `argo-host-node`). */
+  node?: ArgoNodeDescriptor;
+  /** Node that receives dispatches which name no `targetNode` (present on `argo-host-node`). */
+  selectedNode?: ArgoTargetNode;
+  /** Durable event log bounds, so a client can tell whether its `fromSeq` is still replayable. */
+  eventLog?: ArgoEventLogBounds;
+}
+
+// ---------------------------------------------------------------------------
+// Node Routing Layer (Local Host / Remote Host)
+// ---------------------------------------------------------------------------
+
+/** `local` is the host answering the call; `remote:<name>` is a registered remote gateway. */
+export type ArgoTargetNode = 'local' | `remote:${string}`;
+
+export type ArgoNodeKind = 'local' | 'remote';
+
+export interface ArgoNodeDescriptor {
+  id: ArgoTargetNode;
+  kind: ArgoNodeKind;
+  label: string;
+  /** Remote gateway base URL (`http://` or `https://`). Never carries credentials. Absent for `local`. */
+  url?: string;
+  /** Remote only: whether a bearer token is stored. The token itself is never projected. */
+  tokenSet?: boolean;
+  reachable?: boolean;
+  /** Human-readable reason of the last failed probe (credentials redacted). */
+  lastError?: string;
+  latencyMs?: number;
+  /** Id the remote host reports for itself, once a probe has succeeded. */
+  remoteNodeId?: string;
+  protocolVersion?: string;
+  lastProbeAt?: string;
+  updatedAt: string;
+}
+
+export interface ArgoNodeListResult {
+  selected: ArgoTargetNode;
+  nodes: ArgoNodeDescriptor[];
+}
+
+export interface ArgoNodeUpsertParams {
+  /** Remote node name: lowercase letters, digits and dashes (`remote:` prefix is implied). */
+  id: string;
+  url: string;
+  label?: string;
+  /** Omit to keep the stored token; an empty string clears it. */
+  token?: string;
+}
+
+export interface ArgoNodeProbeResult extends ArgoNodeDescriptor {
+  ok: boolean;
+  /** HTTP status of the probe when the gateway answered. */
+  status?: number;
+}
+
+export interface ArgoEventLogBounds {
+  /** Oldest `seq` still replayable (0 when the log is empty). */
+  earliestSeq: number;
+  latestSeq: number;
+  retainedEvents: number;
+}
+
+export type SessionReconcileRecommendation =
+  | 'safe_to_retry'
+  | 'still_running'
+  | 'verify_before_retry'
+  | 'new_session_required'
+  | 'create_new_session';
+
+export interface SessionReconcileResult {
+  argoSessionId: string;
+  known: boolean;
+  dshSessionId?: string;
+  dshFingerprint?: string;
+  workspaceExists: boolean;
+  inFlightRunId?: string | null;
+  /** Most recent run of the session as recorded in the durable run log, when one exists. */
+  lastRun?: { runId: string; traceId?: string; status: string; updatedAt: string };
+  /** `verify_before_retry`: the previous run was interrupted by a restart and its outcome is unknown. */
+  recommendation: SessionReconcileRecommendation;
   latestSeq: number;
 }
 
@@ -310,6 +400,8 @@ export interface PoolWorkerNode {
   artifactCount: number;
   contextUsed?: number;
   contextSize?: number;
+  /** Owning execution node (`local`, or `remote:<name>` for a worker mirrored from a remote gateway). */
+  nodeId?: ArgoTargetNode;
   lastHeartbeatAt: string;
   createdAt: string;
   updatedAt: string;
@@ -346,6 +438,13 @@ export interface PoolDispatchParams {
   model?: string;
   docs?: Array<{ id: string; name: string; version: number; body: string }>;
   language?: 'zh' | 'en';
+  /** Where to execute. Omitted: the selected node (`local` until `runtime.nodes.select` changes it). */
+  targetNode?: ArgoTargetNode;
+  /**
+   * Idempotency key for retries: a repeated dispatch with the same key returns the worker the
+   * first call created instead of starting another one. Without it every call dispatches anew.
+   */
+  idempotencyKey?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -875,6 +974,11 @@ export type ArgoRpcMethod =
   | 'runtime.config.get'
   | 'runtime.config.set'
   | 'runtime.config.test'
+  | 'runtime.nodes.list'
+  | 'runtime.nodes.select'
+  | 'runtime.nodes.upsert'
+  | 'runtime.nodes.remove'
+  | 'runtime.nodes.probe'
   | 'pool.overview'
   | 'pool.list'
   | 'pool.dispatch'

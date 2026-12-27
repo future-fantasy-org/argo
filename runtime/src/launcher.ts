@@ -9,6 +9,7 @@
  * bridge plugin directly and no secrets are relayed or persisted here.
  */
 import path from 'node:path';
+import { resolveListenPolicy } from './host-node/listenPolicy.js';
 import { fileURLToPath } from 'node:url';
 import { StartupError, loadLayeredEnv } from '@deepseek-ai/dsh-app-boot';
 import { runProfile } from '@deepseek-ai/dsh/profile-boot';
@@ -23,6 +24,7 @@ const bridgePluginPath = path.join(__dirname, 'plugin', 'index.js');
 
 const decisions = readLauncherEnv(process.env);
 applyLauncherEnv(process.env, decisions);
+resolveListenPolicy(process.env.ARGO_RUNTIME_HOST || '127.0.0.1', process.env.ARGO_RUNTIME_TOKEN || '');
 ensureDataDir(decisions.dataDir);
 
 const boot = bootstrapProfile({

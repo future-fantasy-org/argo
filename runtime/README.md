@@ -47,4 +47,5 @@ npm test        # Build + run all unit & embedded host tests
 npm start       # Launch standalone Node DSH host on 127.0.0.1:4310
 ```
 
+[自托管节点与跨节点派发](SELF-HOST.md)
 [DSH 插件安装与审批](PLUGINS.md)
