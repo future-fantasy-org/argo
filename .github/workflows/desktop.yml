@@ -23,7 +23,7 @@ concurrency:
 jobs:
   web-ui-acceptance:
     name: Web UI Acceptance (Desktop + Narrow)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -36,10 +36,8 @@ jobs:
         run: |
           npm ci
           npm run build
-      - name: Install Playwright Chromium
-        run: |
-          npm install --no-save playwright@$(node -p "require('./web/package.json').devDependencies['playwright-core']")
-          npx playwright install --with-deps chromium
+      - name: Check runner Chrome for the locked playwright-core client
+        run: google-chrome --version
       - name: Run dual-viewport Playwright UI acceptance against CI HTTP fixture (14310)
         run: |
           node acceptance/fixture-gateway.mjs > /tmp/fixture.log 2>&1 &
@@ -67,7 +65,7 @@ jobs:
 
   electron:
     name: Electron workbench (Linux)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
