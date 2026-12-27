@@ -1,81 +1,104 @@
-# Argo 五端真实 UI 验收手册与 CI 说明
+# Argo 五端 UI 验收
 
-本目录包含五端（macOS、iOS、Android、Windows、Web 桌面 + 窄屏）真实启动应用并操作界面的 UI 验收测试、测试夹具与说明。
+桌面以 macOS 为准，触控和窄屏以 iOS 为准。先看[一致性指南与 UI01–UI10](../docs/verification/ui-parity.md)，再按下表选择测试。每轮使用新的测试目录，保留版本、平台、屏幕尺寸、操作记录、截图与最终状态。不要在公开附件中放入配置文件、账号信息、运行时目录或未经检查的日志。
 
-## 重要区分：CI 无密钥夹具 vs 真实 DSH 执行
+## GitHub 工作流
 
-| 维度 | GitHub CI 无密钥模式（`acceptance/fixture-gateway.mjs`） | 本机/独立包真实 DSH 验收 |
+- [CI](../.github/workflows/ci.yml) 在 PR 上执行仓库检查、图标校验、生产代码及 Web 构建产物的演示数据扫描、运行时测试、Web 检查与两端的核心测试。运行时测试包含[真实启动器与配置恢复](../runtime/test/byok-launcher.test.mjs)。
+- [UI Acceptance](../.github/workflows/ui-acceptance.yml) 提供独立的界面验收。选择待审分支运行，核对执行的提交号和每个作业的结论。手动触发命令为 `gh workflow run ui-acceptance.yml --ref "$(git branch --show-current)"`。打开对应运行记录的 Artifacts 下载截图和 Apple 结果包。
+- 新增界面用例要断言用户看得见的结果。涉及文件时，再从工作区校验正文与所属会话。失败后核对界面、请求次数与消息数，不以程序成功退出作为唯一依据。
+
+| 环境 | 验证了什么 | 另需验证 |
 | --- | --- | --- |
-| 运行时 | 仅测试用的确定性 HTTP 夹具（默认 `127.0.0.1:14310`） | 真实 DeepSeek Harness（DSH）与真实模型 API Key |
-| 覆盖目标 | 验证五端真实启动、界面布局、无生产样例、发送/轮询/预览/签收协议闭环、同名不同会话防串线、截图与断言退出 | 除 UI 闭环外，额外验证真实模型推理、真实沙箱落盘与端内独立便携运行时 |
-| 生产打包 | **严禁**打入任何生产安装包，仅限 CI / 测试启动 | macOS 与 Windows 已内嵌便携 Node 24 + `runtime/` |
+| Web、iOS、Android 的 CI 网关 | [HTTP 夹具](fixture-gateway.mjs) 提供固定数据，客户端实际运行并点击、轮询、预览、签收 | 真实模型推理、工具执行、设备端离线能力 |
+| Windows 的 `-TestModel` | 真实 WinUI、独立 Node 和 DSH，回环测试服务只扮演外部模型。DSH 工具写入工作区 | 外部提供商、真实用户配置、服务端限流及错误 |
+| macOS 默认用例 | 独立应用启动、DSH 在线、空态、导航与输入 | 用 `TEST_RUNNER_ARGO_LIVE_UI=1` 验证实际交付 |
+| 本地真实网关 | 在完整 DSH 上执行工具并验证文件、预览与签收 | 网关运行在电脑时，移动端与浏览器仍依赖该电脑 |
+| Android WebView | 独立验证运行时启动、未授权失败、文件读写和配置脱敏 | 实体设备推理、后台保活与系统回收 |
 
----
+## 先准备独立环境
 
-## 各端独立 DSH 现状与明确遗留问题
+在仓库根目录操作，准备 Node 24。桌面端内置模式用独立数据目录和 `ARGO_SKIP_DEV_GATEWAY=1`，脚本会为本次运行设置这些值。测试模型配置时使用干净的测试用户，避免已有 DSH 登录或环境变量让错误的执行路径也能通过。仅在测试环境使用夹具。
 
-- **macOS (`macos/`)**：已实现端内独立便携 Node 24 + DSH 运行时（`macos/scripts/bundle-app.sh --with-runtime`），验收用例 `acceptance/apple/DesktopUI.swift` 启动独立 `Argo.app` 并设置 `ARGO_SKIP_DEV_GATEWAY=1` 与隔离 `ARGO_RUNTIME_DATA_DIR`。
-- **Windows (`windows/`)**：已实现端内独立便携 `node.exe` + DSH 运行时（`DshRuntimeSupervisor.Shared` 单例串行化防重复拉起，冷启动等待 95s），验收脚本 `acceptance/windows.ps1` 设置 `ARGO_SKIP_DEV_GATEWAY=1` 并验证独立包启动与 UIA 交互。
-- **Web (`web/`)**：桌面宽屏（1366×840）对齐 macOS，窄屏（390×844）对齐 iOS；当前通过 HTTP 连接本机/自托管 DSH 网关（`argo-host-node`），零后端浏览器内嵌 `argo-host-embedded`（WASM/WebWorker 端内执行）为后续阶段遗留项，**绝不**用网关健康检查冒充端内执行。
-- **iOS (`ios/`) & Android (`android/`)**：当前通过真实 HTTP 协议（`POST /v1/superagent/tickets` → `GET /:id?view=mobile` 轮询 → `POST /:id/approve` 后取回确认 `signedOff=true`）连接本机/企业 DSH 网关，连不上明确阻塞报错，绝不模拟成功。端内无头 WebView/QuickJS WASM 独立执行（`argo-host-embedded`）为后续阶段遗留项。
+```bash
+(cd runtime && npm ci && npm run build && npm run build:embedded)
+(cd web && npm ci && npm run build)
+node acceptance/verify-no-demo-data.mjs --require-web-dist
+node acceptance/verify-brand-icons.mjs
+```
 
----
+Web 和移动端共用一个测试网关。在单独的终端启动下列任一种服务，完成后关闭。真实服务沿用当前授权的模型账号，发送任务会消耗模型用量。
 
-## 中文验收用例与步骤
+```bash
+# 确定性界面测试
+node acceptance/fixture-gateway.mjs
 
-### 1. Web 双尺寸（桌面 1366×840 + 窄屏 390×844）— `acceptance/web.playwright.mjs`
+# 或启动独立本地运行时
+ARGO_RUNTIME_HOST=127.0.0.1 ARGO_RUNTIME_PORT=14310 \
+  ARGO_RUNTIME_DATA_DIR="$(mktemp -d)" node runtime/dist/launcher.js
+```
 
-1. 启动测试夹具（或真实 DSH）与 Web 静态服务：
-   ```bash
-   node acceptance/fixture-gateway.mjs &
-   (cd web && npm run build && npx vite preview --host 127.0.0.1 --port 4173) &
-   ARGO_WEB_URL=http://127.0.0.1:4173 ARGO_RUNTIME_URL=http://127.0.0.1:14310 node acceptance/web.playwright.mjs
-   ```
-2. **桌面端断言**：首页无「远帆科技」「林澄」「切换演示身份」；空输入发送按钮禁用；新建会话 A 发送 `Compute 913+246 Save only the number to output/9same.md`，自动选中 `output/9same.md`（非 `MANIFEST.md`）并渲染 `1159`，点击签收后显示「已签收」；新建会话 B 发送 `Compute 400+223 Save only the number to output/9same.md`，验证正文为 `623` 且绝不串线显示 `1159`。
-3. **窄屏端断言**：390×844 下首页仅展示目标（Goals）与建议（Ideas）两张入口；发送任务后点击交付卡片全屏预览 `1159`，点「完成」关闭弹窗并签收确认。
-4. 截图输出：`output/web/*.png`。
+## Web
 
-### 2. Android（Compose 真机/模拟器）— `android/.../RuntimeUiTest.kt`
+启动 `(cd web && npm run preview -- --strictPort)`。在另一终端运行 [Playwright 用例](web.playwright.mjs)，本地需要 Chrome 或 Playwright Chromium。
 
-1. 构建并安装 Debug APK 与 AndroidTest APK，执行单行脚本 `acceptance/android.sh`（避免 Gradle `connectedDebugAndroidTest` 卸载应用丢失外部目录截图，并强断言 `OK (1 test)` 及 5 张截图存在）：
-   ```bash
-   (cd android && ./gradlew assembleDebug assembleDebugAndroidTest)
-   bash acceptance/android.sh
-   ```
-2. **断言**：首页仅目标/想法两张入口、无「核对青屿合同与排期表差异」、无「工作台」；设置 `10.0.2.2:14310` 并检测健康成功；发送 `Compute 913+246 Save only the number to output/9a.md`；等待交付卡片出现，点击预览弹窗通过 `artifact.preview.body` 精确校验正文含 `1159` 且不含「本地演示」；点 `sheet.done` 关闭弹窗并签收，等待「已签收」。
+```bash
+ARGO_WEB_URL=http://127.0.0.1:4173 ARGO_RUNTIME_URL=http://127.0.0.1:14310 \
+  ARGO_OUT_DIR=output/web node acceptance/web.playwright.mjs
+```
 
-### 3. iOS（SwiftUI 模拟器 XCUITest）— `acceptance/apple/MobileUI.swift`
+1. 在 1280×650、1366×768、1440×900 检查主侧栏、会话列、星舟、输入栏范围与草稿隔离。首页无预置身份、额外导航或空画布，空输入无法发送。
+2. 在会话 A、B 各生成 `output/9same.md`。点击实际交付卡片打开预览。分别核对 1159 和 623，关闭后回到聊天。禁止用清单文件或消息中的数字替代正文。
+3. 390×844 下只显示一个顶部栏，目标和建议为两个入口。发送后打开 `9m.md`，校验 1159，完成后签收，检查成功状态。
 
-1. 使用 XcodeGen 生成验收工程并运行 `MobileUI`：
-   ```bash
-   (cd acceptance/apple && xcodegen generate)
-   xcodebuild test \
-     -project acceptance/apple/ArgoAcceptance.xcodeproj \
-     -scheme MobileUI \
-     -destination 'platform=iOS Simulator,name=iPhone 16' \
-     -resultBundlePath output/ios/MobileUI.xcresult
-   ```
-2. **断言**：首页仅目标/想法入口；设置端口 `14310` 检测健康；发送 `Compute 913+246. Save only the number to output/9i.md`；预览弹窗通过 `artifact.preview.body` 等待并验证 `1159`；通过精确 `sheet.done` 关闭弹窗；点击 `chat.signOff` 并等待「已签收」。
+## Android
 
-### 4. macOS（独立 `Argo.app` + 内嵌便携 DSH）— `acceptance/apple/DesktopUI.swift`
+使用专用模拟器，设好 `ANDROID_SERIAL` 后执行[仪器测试脚本](android.sh)。若由脚本自行启动夹具，去掉下面的 `ARGO_USE_EXISTING_RUNTIME=1`，并确保 14310 空闲。
 
-1. 构建带内嵌 Node 24/DSH 的 `macos/build/Argo.app` 并运行 `DesktopUI`：
-   ```bash
-   bash macos/scripts/bundle-app.sh --with-runtime
-   codesign --force --deep --sign - macos/build/Argo.app
-   (cd acceptance/apple && xcodegen generate)
-   TEST_RUNNER_ARGO_APP_PATH="$PWD/macos/build/Argo.app" xcodebuild test \
-     -project acceptance/apple/ArgoAcceptance.xcodeproj \
-     -scheme DesktopUI \
-     -destination 'platform=macOS' \
-     -resultBundlePath output/macos/DesktopUI.xcresult
-   ```
-2. **断言**：在 `ARGO_SKIP_DEV_GATEWAY=1` 与隔离数据目录下启动独立包，等待「DSH 在线」，验证 `Main chat`、新建 Side chat、输入框粘贴与发送按钮状态，以及 `argo-plugin.patch.yml` 落盘；设置 `ARGO_LIVE_UI=1` 时进一步验证真实 DSH 落盘 `917` 与签收。
+```bash
+(cd android && ./gradlew assembleDebug assembleDebugAndroidTest)
+ARGO_USE_EXISTING_RUNTIME=1 ARGO_ANDROID_ENDPOINT=http://10.0.2.2:14310 \
+  ARGO_OUT_DIR=output/android bash acceptance/android.sh
+```
 
-### 5. Windows（WinUI 3 独立包 + UIA）— `acceptance/windows.ps1`
+检查设备端状态以及网关模式的首页、连接、交付、预览、签收六张截图。打开 `9a.md` 后用 `artifact.preview.body` 确认实际正文为 1159，点击 `sheet.done` 返回并签收。单独运行的 `EmbeddedRuntimeHostTest` 也必须通过。
 
-1. 在 Windows 上执行（加 `-Live` 进行真实 DSH 落盘验收）：
-   ```powershell
-   pwsh -File acceptance/windows.ps1 -Exe dist/argo-windows-x64/Argo.Windows.exe -OutDir output/windows
-   ```
-2. **断言**：隔离 `ARGO_RUNTIME_DATA_DIR` 且 `ARGO_SKIP_DEV_GATEWAY=1`；通过 `MainWindowHandle` + `AutomationElement.FromHandle` 定位主窗（不扫描桌面全树、不强制 `SetFocus`）；等待内嵌便携运行时冷启动（最长 120s）直到 `chat.send` 就绪，验证空输入禁用、`chat.input` 写入后启用，以及 `argo-plugin.patch.yml` 落盘并保存截图。
+## iOS
+
+启动测试网关，选择本机可用的 iPhone 模拟器。由 [MobileUI](apple/MobileUI.swift) 在模拟器里完成配置、提交、预览 `9i.md`、关闭和签收。端口可通过 `TEST_RUNNER_ARGO_RUNTIME_PORT` 覆盖。
+
+```bash
+mkdir -p output/ios
+(cd acceptance/apple && xcodegen generate)
+TEST_RUNNER_ARGO_RUNTIME_PORT=14310 xcodebuild test \
+  -project acceptance/apple/ArgoAcceptance.xcodeproj -scheme MobileUI \
+  -destination 'platform=iOS Simulator,name=iPhone 16' \
+  -resultBundlePath output/ios/MobileUI.xcresult
+```
+
+## macOS
+
+在可交互的已登录桌面运行 [DesktopUI](apple/DesktopUI.swift)。真实执行用例会检查 `check9b.md` 的磁盘正文、画布内独立的 917、预览和编辑按钮、关闭后可点击的签收按钮，以及 `ended/completed` 的最终记录。只做启动和交互检查时去掉 `TEST_RUNNER_ARGO_LIVE_UI=1`。
+
+```bash
+mkdir -p output/macos
+bash macos/scripts/bundle-app.sh --with-runtime
+codesign --force --deep --sign - macos/build/Argo.app
+(cd acceptance/apple && xcodegen generate)
+TEST_RUNNER_ARGO_APP_PATH="$PWD/macos/build/Argo.app" TEST_RUNNER_ARGO_LIVE_UI=1 \
+  xcodebuild test -project acceptance/apple/ArgoAcceptance.xcodeproj \
+  -scheme DesktopUI -destination 'platform=macOS' \
+  -resultBundlePath output/macos/DesktopUI.xcresult
+```
+
+## Windows
+
+用[工作流中的打包步骤](../.github/workflows/ui-acceptance.yml) 准备含 Node 24 和 DSH 的 x64 客户端。关闭上轮验收应用后，在交互式桌面运行 [Windows UIA](windows.ps1)。
+
+```powershell
+pwsh -File acceptance/windows.ps1 -Exe dist/argo-windows-x64/Argo.Windows.exe -OutDir output/windows -TestModel
+```
+
+- 默认模式检查启动、布局、空输入、草稿、深色主题、星舟与输入框。运行时应写入自己的启动配置。
+- `-TestModel` 和 `-Live` 二选一。前者使用[本机模型替身](test-anthropic-model.mjs)，后者要求可用的模型账号。交付用例检查 `output/check9win.md`、预览 1159、关闭与签收。核对至少八张关键截图以及真实文件和最终状态。
+- **升级回归** 先在旧版创建失败会话，保留真实 DSH 历史和工作区。新版打开同一目录，先重试旧会话，再新建会话。只记录脱敏结果。手工拼一个缺少 DSH 历史的票据无法覆盖恢复时的模型选择。

@@ -226,10 +226,22 @@ jobs:
               throw "Missing required Windows acceptance screenshot: $p"
             }
           }
+      - name: Run Windows UIA acceptance (Zero-Env BYOK saved via Settings UI)
+        shell: pwsh
+        run: |
+          pwsh -File acceptance/windows.ps1 -Exe dist/argo-windows-x64/Argo.Windows.exe -OutDir output/windows-byok-ui -ByokUi
+          foreach ($shot in @("home.png", "byok-settings-saved.png", "delivery.png", "after-close-canvas.png", "approved.png")) {
+            $p = Join-Path "output/windows-byok-ui" $shot
+            if (!(Test-Path $p) -or (Get-Item $p).Length -le 0) {
+              throw "Missing required Windows BYOK-UI acceptance screenshot: $p"
+            }
+          }
       - name: Upload Windows UI screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: ui-acceptance-windows
-          path: output/windows
+          path: |
+            output/windows
+            output/windows-byok-ui
           if-no-files-found: warn

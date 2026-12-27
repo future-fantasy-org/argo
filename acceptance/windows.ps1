@@ -2,11 +2,13 @@
     [Parameter(Mandatory)][string]$Exe,
     [string]$OutDir = "output/windows",
     [switch]$Live,
-    [switch]$TestModel
+    [switch]$TestModel,
+    [switch]$ByokUi
 )
 $ErrorActionPreference = "Stop"
-if ($Live -and $TestModel) {
-    throw "Use either -Live (real model credentials) or -TestModel (local loopback test double), not both."
+$modeCount = ([int]$Live.IsPresent) + ([int]$TestModel.IsPresent) + ([int]$ByokUi.IsPresent)
+if ($modeCount -gt 1) {
+    throw "Use at most one of -Live (real credentials), -TestModel (env loopback test double), or -ByokUi (zero-env BYOK saved through Settings UI)."
 }
 
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
@@ -173,6 +175,13 @@ try {
         $env:ARGO_LLM_BASE_URL = $modelServer.BaseUrl
         $env:ARGO_LLM_API_KEY = "sk-argo-local-test-model-only"
     }
+    elseif ($ByokUi.IsPresent) {
+        $modelServer = Start-LocalTestModel
+        # Explicitly clear all model env vars so Settings UI BYOK save is genuinely exercised!
+        foreach ($envKey in @("DEEPSEEK_BASE_URL", "DEEPSEEK_API_KEY", "ARGO_LLM_BASE_URL", "ARGO_LLM_API_KEY", "OPENAI_API_KEY", "OPENAI_BASE_URL")) {
+            Remove-Item "Env:$envKey" -ErrorAction SilentlyContinue
+        }
+    }
 
     $proc = Start-Process -PassThru -FilePath $Exe -WorkingDirectory (Split-Path (Resolve-Path $Exe))
     $id = [System.Windows.Automation.AutomationElement]::AutomationIdProperty
@@ -321,7 +330,40 @@ try {
         throw "Draft lost after switching back to Light theme: '$lightVal'"
     }
 
-    # 5. Composer & Full Delivery E2E Check (-Live real model OR -TestModel local loopback test double)
+    # 5. Composer & Full Delivery E2E Check (-Live real model, -TestModel env double, OR -ByokUi zero-env Settings UI save)
+    if ($ByokUi.IsPresent) {
+        Add-Type -AssemblyName System.Windows.Forms
+        $settingsBtn = Wait-Control $window $id "sidebar.settings" 10
+        $settingsBtn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+        $urlBox = Wait-Control $window $id "settings.byok.baseUrl" 10
+        $keyBox = Wait-Control $window $id "settings.byok.apiKey" 10
+        $modelBox = Wait-Control $window $id "settings.byok.model" 10
+        $saveTestBtn = Wait-Control $window $id "settings.byok.saveTest" 10
+        $statusEl = Wait-Control $window $id "settings.byok.status" 10
+
+        $byokUrl = "$($modelServer.BaseUrl)/anthropic"
+        $urlBox.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($byokUrl)
+        $keyBox.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue("sk-argo-local-byok-ui-only")
+        $modelBox.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue("deepseek-chat")
+        $saveTestBtn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+
+        $statusDeadline = [DateTime]::UtcNow.AddSeconds(15)
+        $connectedViaUi = $false
+        do {
+            $statusVal = $statusEl.Current.Name
+            if ($statusVal -match "已连通|Connected") {
+                $connectedViaUi = $true
+                break
+            }
+            Start-Sleep -Milliseconds 250
+        } while ([DateTime]::UtcNow -lt $statusDeadline)
+        if (-not $connectedViaUi) {
+            throw "BYOK Settings UI Save & Test did not report connected status (status='$($statusEl.Current.Name)')"
+        }
+        Save-Window byok-settings-saved
+        [System.Windows.Forms.SendKeys]::SendWait("{ESC}")
+        Start-Sleep -Milliseconds 400
+    }
     $newSideBtn = Wait-Control $window $id "chat.newSide" 10
     Invoke-Control $newSideBtn
     Start-Sleep -Milliseconds 400
@@ -345,7 +387,7 @@ try {
     if (-not $sendEnabled) { throw "Send still disabled after 10s polling" }
     Save-Window composer
 
-    if ($Live.IsPresent -or $TestModel.IsPresent) {
+    if ($Live.IsPresent -or $TestModel.IsPresent -or $ByokUi.IsPresent) {
         Invoke-Control $send
         $until = [DateTime]::UtcNow.AddSeconds(120)
         $file = $null
@@ -406,7 +448,7 @@ try {
 
     # Verify all required key screenshots exist and are non-empty
     $expectedShots = @("home.png", "draft-isolation.png", "inspector.png", "dark-theme.png", "composer.png")
-    if ($Live.IsPresent -or $TestModel.IsPresent) {
+    if ($Live.IsPresent -or $TestModel.IsPresent -or $ByokUi.IsPresent) {
         $expectedShots += @("delivery.png", "after-close-canvas.png", "approved.png")
     }
     foreach ($shot in $expectedShots) {
@@ -417,7 +459,9 @@ try {
     }
 
     if ($proc.HasExited) { throw "Unexpected app exit" }
-    if ($TestModel.IsPresent) {
+    if ($ByokUi.IsPresent) {
+        Write-Output "[BYOK-UI] Windows zero-env Settings UI BYOK save -> real DSH write tool -> check9win.md=1159 -> canvas.body preview open/close -> sign-off PASS (model layer = local loopback test double, NOT real LLM inference)"
+    } elseif ($TestModel.IsPresent) {
         Write-Output "[TEST-MODEL] Windows bundled DSH E2E (UI -> real DSH write tool -> check9win.md=1159 -> canvas.body preview open/close -> sign-off) PASS (model layer = local loopback test double, NOT real LLM inference)"
     } elseif ($Live.IsPresent) {
         Write-Output "[LIVE] Windows bundled DSH E2E delivery + preview + sign-off PASS"

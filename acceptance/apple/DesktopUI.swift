@@ -127,41 +127,70 @@ final class DesktopUI: XCTestCase {
 
         app.activate()
         app.buttons["chat.send"].click()
-        let approval = app.buttons.matching(NSPredicate(format: "label CONTAINS '签收'")).firstMatch
-        XCTAssertTrue(approval.waitForExistence(timeout: 100))
+        let approval = app.buttons["ticket.approve"]
+        XCTAssertTrue(approval.waitForExistence(timeout: 100), "Expected ticket.approve button once deliverable is awaiting review")
 
         let files = FileManager.default.enumerator(at: data, includingPropertiesForKeys: nil)!
         let output = try XCTUnwrap(files.compactMap { $0 as? URL }.first { $0.lastPathComponent == "check9b.md" })
         XCTAssertEqual(try String(contentsOf: output, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines), "917")
 
-        // 4. Before sign-off, manually open the deliverable preview, verify real canvas toolbar opens, then close and verify closed
+        // 4. Before sign-off, manually open the deliverable preview, verify exact canvas AX controls & standalone 917 body, then close and verify closed
         let fileCard = app.buttons.matching(NSPredicate(format: "label CONTAINS 'check9b.md'")).firstMatch
         XCTAssertTrue(fileCard.waitForExistence(timeout: 15), "Expected check9b.md deliverable card")
         fileCard.click()
 
-        let editTab = app.buttons.matching(NSPredicate(format: "label == '编辑' OR label == 'Edit'")).firstMatch
-        let previewTab = app.buttons.matching(NSPredicate(format: "label == '预览' OR label == 'Preview'")).firstMatch
+        let previewTab = app.buttons["canvas.tab.preview"]
+        let editTab = app.buttons["canvas.tab.edit"]
+        let closePreview = app.buttons["canvas.close"]
+        let canvasBody = app.scrollViews["canvas.body"]
         XCTAssertTrue(
-            editTab.waitForExistence(timeout: 15) && previewTab.exists,
-            "Expected document preview canvas toolbar (预览/编辑) to open after clicking check9b.md"
+            previewTab.waitForExistence(timeout: 15) && editTab.exists && closePreview.exists,
+            "Expected document preview canvas toolbar (canvas.tab.preview / canvas.tab.edit / canvas.close) after clicking check9b.md"
         )
-        let previewText = app.staticTexts.matching(NSPredicate(format: "value CONTAINS '917' OR label CONTAINS '917'")).firstMatch
-        XCTAssertTrue(previewText.waitForExistence(timeout: 10), "Expected 917 inside opened file preview")
+        XCTAssertTrue(canvasBody.waitForExistence(timeout: 10), "Expected canvas.body scroll view inside file preview")
+        let standaloneAnswer = canvasBody.staticTexts.matching(
+            NSPredicate(format: "value == '917' OR label == '917'")
+        ).firstMatch
+        XCTAssertTrue(
+            standaloneAnswer.waitForExistence(timeout: 10),
+            "Expected standalone staticText '917' inside canvas.body (must not match chat bubble paragraph)"
+        )
         attachScreenshot("04-file-preview", app: app)
 
-        let closePreview = app.buttons.matching(NSPredicate(format: "label == 'xmark' OR label == 'Close' OR label CONTAINS '关闭'")).allElementsBoundByIndex.last
-        XCTAssertNotNil(closePreview, "Expected canvas close button")
-        if let closePreview, closePreview.exists {
-            closePreview.click()
-        }
+        closePreview.click()
         XCTAssertTrue(
             editTab.waitForNonExistence(timeout: 8),
-            "Document preview canvas toolbar (编辑) must disappear after closing preview"
+            "canvas.tab.edit must disappear after closing preview"
         )
+        XCTAssertFalse(previewTab.exists, "canvas.tab.preview must disappear after closing preview")
+        XCTAssertFalse(canvasBody.exists, "canvas.body must disappear after closing preview")
+        XCTAssertTrue(approval.exists && approval.isHittable, "ticket.approve must be visible and clickable after closing preview")
         attachScreenshot("05-after-preview-close", app: app)
 
-        // 5. Sign off delivery
+        // 5. Sign off delivery and verify Side ticket transitions to ended/completed
         approval.click()
-        XCTAssertTrue(approval.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(approval.waitForNonExistence(timeout: 10), "ticket.approve should disappear after sign-off")
+
+        let ticketsFile = data.appendingPathComponent("superagent-tickets.json")
+        var verifiedCompleted = false
+        let stateDeadline = Date().addingTimeInterval(10)
+        while Date() < stateDeadline {
+            if let raw = try? Data(contentsOf: ticketsFile),
+               let arr = try? JSONSerialization.jsonObject(with: raw) as? [[String: Any]] {
+                if arr.contains(where: { ticket in
+                    let isSide = (ticket["chatKind"] as? String) == "side"
+                        || (ticket["prompt"] as? String)?.contains("check9b.md") == true
+                    return isSide
+                        && (ticket["stage"] as? String) == "ended"
+                        && (ticket["outcome"] as? String) == "completed"
+                }) {
+                    verifiedCompleted = true
+                    break
+                }
+            }
+            Thread.sleep(forTimeInterval: 0.25)
+        }
+        XCTAssertTrue(verifiedCompleted, "Expected signed-off Side ticket in superagent-tickets.json to have stage=ended and outcome=completed")
+        attachScreenshot("06-approved", app: app)
     }
 }
