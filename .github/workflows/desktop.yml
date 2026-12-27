@@ -7,6 +7,8 @@ on:
     branches: [main]
     paths:
       - 'desktop/**'
+      - 'assets/argo-starboat.svg'
+      - 'windows/src/Argo.Windows/Assets/AppIcon.ico'
       - 'web/**'
       - 'runtime/**'
       - 'acceptance/**'
@@ -73,6 +75,10 @@ jobs:
       - name: Run isolated desktop tests
         working-directory: desktop
         run: xvfb-run -a node --test --test-concurrency=1 test/*.test.mjs
+      - name: Verify delivery through the real local DSH with the loopback test model
+        env:
+          ARGO_E2E_SCREENSHOT_DIR: output/desktop
+        run: xvfb-run -a node acceptance/electron.playwright.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

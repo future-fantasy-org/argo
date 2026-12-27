@@ -1,3 +1,4 @@
+import path from 'node:path';
 import fs from 'node:fs';
 import { app, dialog, globalShortcut, ipcMain, Menu, nativeImage, safeStorage, shell, Tray } from 'electron';
 import { installLocalAssetProtocol, registerAppSchemePrivileges } from './assetProtocol.js';
@@ -84,7 +85,10 @@ async function bootstrapDesktopApp(): Promise<void> {
   let systemShell: DesktopSystemShell | null = null;
   let offShellStatus: (() => void) | null = null;
 
+  const icons = path.resolve(import.meta.dirname, '..', 'icons');
+  const starboat = path.join(icons, 'starboat.png');
   const windowManager = new DesktopWindowManager({
+    icon: starboat,
     preloadPath: paths.preloadPath,
     supervisor,
     securityOptions,
@@ -142,6 +146,8 @@ async function bootstrapDesktopApp(): Promise<void> {
   }
 
   await app.whenReady();
+  if (process.platform === 'darwin' && !app.isPackaged) app.dock?.setIcon(starboat);
+  if (process.platform === 'win32') app.setAppUserModelId('com.futurefantasy.argo.desktop');
 
   if (!devRendererUrl && !fs.existsSync(paths.webDistDir)) {
     throw new Error(
@@ -157,7 +163,7 @@ async function bootstrapDesktopApp(): Promise<void> {
     shortcutAccelerator: process.env.ARGO_DESKTOP_QUICK_PANEL_SHORTCUT,
     menu: Menu,
     createTray: (icon) => new Tray(icon as Electron.NativeImage),
-    nativeImage,
+    nativeImage: { trayIcon: () => nativeImage.createFromPath(path.join(icons, 'tray.png')) },
     globalShortcut,
     actions: {
       onToggleQuickPanel: () => {

@@ -13,10 +13,13 @@
  *   so the real bundled DSH executes its native tool, writes `output/check9win.md`,
  *   updates artifacts, and transitions the ticket to awaiting_review.
  */
+import { once } from 'node:events';
 import http from 'node:http';
 
 const host = process.env.ARGO_TEST_MODEL_HOST || '127.0.0.1';
 const requestedPort = Number(process.env.ARGO_TEST_MODEL_PORT || '0');
+// Only the Electron premature-signoff test starts this fixture with an IPC channel.
+let holdFirstTurn = process.env.ARGO_TEST_MODEL_HOLD_FIRST_TURN === '1' && Boolean(process.send);
 
 if (host !== '127.0.0.1' && host !== '::1' && host !== 'localhost') {
   console.error(`[test-anthropic-model] REFUSED: non-loopback host "${host}" is forbidden.`);
@@ -118,7 +121,7 @@ function sendSseEvent(res, eventName, payload) {
   res.write(`event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`);
 }
 
-function handleMessages(req, res, body) {
+async function handleMessages(req, res, body) {
   const model = typeof body?.model === 'string' && body.model ? body.model : 'deepseek-chat';
   const messages = Array.isArray(body?.messages) ? body.messages : [];
   const allUserText = messages
@@ -161,6 +164,15 @@ function handleMessages(req, res, body) {
         }),
       );
       return;
+    }
+
+    if (holdFirstTurn) {
+      holdFirstTurn = false;
+      const release = once(process, 'message', { signal: AbortSignal.timeout(15_000) });
+      process.send({ type: 'test-model-turn-paused' });
+      const [event] = await release;
+      if (event.type !== 'release-turn') throw new Error('Unexpected test fixture message');
+      if (res.writableEnded || res.destroyed) return;
     }
 
     res.writeHead(200, {
@@ -299,7 +311,7 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'POST' && (urlPath === '/v1/messages' || urlPath === '/messages' || urlPath === '/anthropic/v1/messages')) {
     try {
       const body = await readJsonBody(req);
-      handleMessages(req, res, body);
+      await handleMessages(req, res, body);
     } catch (err) {
       res.writeHead(400, { 'Content-Type': 'application/json' });
       res.end(

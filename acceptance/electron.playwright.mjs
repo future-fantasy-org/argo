@@ -19,6 +19,7 @@
  */
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
@@ -45,8 +46,13 @@ function startLoopbackModelServer() {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [path.join(__dirname, 'test-anthropic-model.mjs')], {
       cwd: repoRoot,
-      env: { ...process.env, ARGO_TEST_MODEL_HOST: '127.0.0.1', ARGO_TEST_MODEL_PORT: '0' },
-      stdio: ['ignore', 'pipe', 'pipe'],
+      env: {
+        ...process.env,
+        ARGO_TEST_MODEL_HOST: '127.0.0.1',
+        ARGO_TEST_MODEL_PORT: '0',
+        ARGO_TEST_MODEL_HOLD_FIRST_TURN: '1',
+      },
+      stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
     });
     let stderr = '';
     let settled = false;
@@ -71,7 +77,11 @@ function startLoopbackModelServer() {
           if (parsed.type === 'test-model-ready' && parsed.baseUrl) {
             settled = true;
             clearTimeout(timer);
-            resolve({ child, baseUrl: `${parsed.baseUrl}/anthropic`, port: parsed.port });
+            resolve({
+              child,
+              baseUrl: `${parsed.baseUrl}/anthropic`,
+              port: parsed.port,
+            });
             return;
           }
         } catch {
@@ -101,10 +111,11 @@ async function run() {
   let electronApp = null;
 
   try {
-    const args = process.platform === 'linux' ? ['--no-sandbox', desktopRoot] : [desktopRoot];
+    // CI runners and developer machines must not see a Keychain prompt for Chromium safe storage.
+    const flags = process.platform === 'linux' ? ['--no-sandbox'] : process.platform === 'darwin' ? ['--use-mock-keychain'] : [];
     electronApp = await electron.launch({
       executablePath: electronExecutablePath,
-      args,
+      args: [...flags, desktopRoot],
       cwd: desktopRoot,
       env: {
         ...process.env,
@@ -197,33 +208,50 @@ async function run() {
       '计算 913 + 246，并将结果和一行验收摘要写入 output/check37.md，最后总结给我。';
     await composer.fill(promptText);
     const sendBtn = page.locator('[data-testid="chat-send"], button[type="submit"]').first();
-    await sendBtn.click();
+    const paused = once(modelServer.child, 'message', { signal: AbortSignal.timeout(30_000) });
 
-    // Verify premature approve while working is rejected (and does not lose activeRunId), then wait for signoff button.
-    const prematureCheck = await page.evaluate(async () => {
-      const bridge = window.argoDesktop;
-      const ov = await bridge.compatRequest('GET', '/v1/superagent/overview');
-      const workingTk = (ov.tickets || []).find((t) => t.stage === 'working' || t.stage === 'queued');
-      if (!workingTk) return { checked: false };
-      let rejected = false;
-      try {
-        await bridge.compatRequest('POST', `/v1/superagent/tickets/${encodeURIComponent(workingTk.id)}/approve`);
-      } catch {
-        rejected = true;
-      }
-      const afterOv = await bridge.compatRequest('GET', '/v1/superagent/overview?spaceId=sp-main');
-      const afterTk = (afterOv.tickets || []).find((t) => t.id === workingTk.id);
-      return {
-        checked: true,
-        rejected,
-        keptActiveRunId: Boolean(afterTk && (afterTk.activeRunId || afterTk.stage === 'awaiting_review')),
-        notEndedPrematurely: afterTk?.stage !== 'ended',
-      };
-    });
-    if (prematureCheck.checked) {
+    // Verify premature approve while working is rejected and preserves activeRunId unchanged.
+    try {
+      const [, [event]] = await Promise.all([sendBtn.click(), paused]);
+      assert.equal(event.type, 'test-model-turn-paused');
+      const prematureCheck = await page.evaluate(async () => {
+        const bridge = window.argoDesktop;
+        const ov = await bridge.compatRequest('GET', '/v1/superagent/overview');
+        const workingTk = (ov.tickets || []).find((t) => t.stage === 'working' || t.stage === 'queued');
+        if (!workingTk) return { found: false };
+        const beforeRunId = workingTk.activeRunId ?? null;
+        let rejected = false;
+        try {
+          await bridge.compatRequest('POST', `/v1/superagent/tickets/${encodeURIComponent(workingTk.id)}/approve`);
+        } catch {
+          rejected = true;
+        }
+        const afterOv = await bridge.compatRequest('GET', '/v1/superagent/overview');
+        const afterTk = (afterOv.tickets || []).find((t) => t.id === workingTk.id);
+        return {
+          found: true,
+          rejected,
+          beforeStage: workingTk.stage,
+          afterStage: afterTk?.stage ?? null,
+          beforeRunId,
+          afterRunId: afterTk?.activeRunId ?? null,
+        };
+      });
+      assert.equal(prematureCheck.found, true, 'Expected active working ticket while loopback model turn is paused');
+      assert.equal(
+        typeof prematureCheck.beforeRunId === 'string' && prematureCheck.beforeRunId.length > 0,
+        true,
+        `Working ticket must have non-empty activeRunId before premature approve (got ${JSON.stringify(prematureCheck)})`,
+      );
       assert.equal(prematureCheck.rejected, true, 'Premature approve while working must be rejected');
-      assert.equal(prematureCheck.notEndedPrematurely, true, 'Ticket must not transition to ended prematurely');
-      assert.equal(prematureCheck.keptActiveRunId, true, 'Rejected approve must not drop activeRunId');
+      assert.equal(prematureCheck.afterStage, prematureCheck.beforeStage, 'Ticket stage must not change on rejected approve');
+      assert.equal(
+        prematureCheck.afterRunId,
+        prematureCheck.beforeRunId,
+        `Rejected approve must not drop or alter activeRunId (${prematureCheck.beforeRunId} -> ${prematureCheck.afterRunId})`,
+      );
+    } finally {
+      if (modelServer.child.connected) modelServer.child.send({ type: 'release-turn' });
     }
 
     // Wait for real DSH run to finish and surface sign-off button in the React UI.

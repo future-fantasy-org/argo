@@ -14,6 +14,11 @@ on:
         required: true
         default: "v0.2.0-alpha.1"
         type: string
+      desktop:
+        description: "Desktop build (Electron candidate is dry-run only)"
+        type: choice
+        options: [native, electron]
+        default: native
       publish_release:
         description: "Create/update a GitHub Release (false = dry-run artifacts only)"
         required: false
@@ -37,7 +42,7 @@ on:
         type: boolean
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-${{ github.event.release.tag_name || inputs.tag || github.ref_name }}
@@ -48,6 +53,7 @@ jobs:
     name: Prepare Release Metadata
     runs-on: ubuntu-latest
     outputs:
+      desktop: ${{ steps.meta.outputs.desktop }}
       tag: ${{ steps.meta.outputs.tag }}
       checkout_ref: ${{ steps.meta.outputs.checkout_ref }}
       version: ${{ steps.meta.outputs.version }}
@@ -59,6 +65,7 @@ jobs:
       - id: meta
         shell: bash
         env:
+          DESKTOP: ${{ inputs.desktop || 'native' }}
           EVENT_NAME: ${{ github.event_name }}
           REF_NAME: ${{ github.ref_name }}
           RELEASE_TAG: ${{ github.event.release.tag_name }}
@@ -67,7 +74,12 @@ jobs:
           INPUT_PUBLISH: ${{ inputs.publish_release }}
           RUN_NUMBER: ${{ github.run_number }}
         run: |
-          if [ "$EVENT_NAME" = "release" ]; then
+          # Reusable workflows inherit the caller's push event, including ref_name=main.
+          if [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
+            CHECKOUT_REF="${INPUT_REF:-$GITHUB_SHA}"
+            SHOULD_PUBLISH="$INPUT_PUBLISH"
+          elif [ "$EVENT_NAME" = "release" ]; then
             TAG="$RELEASE_TAG"
             CHECKOUT_REF="$RELEASE_TAG"
             SHOULD_PUBLISH="true"
@@ -76,10 +88,18 @@ jobs:
             CHECKOUT_REF="$REF_NAME"
             SHOULD_PUBLISH="true"
           else
-            TAG="$INPUT_TAG"
-            CHECKOUT_REF="${INPUT_REF:-}"
-            SHOULD_PUBLISH="$INPUT_PUBLISH"
+            echo "::error::Missing release tag"
+            exit 1
           fi
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.+-]+)?$ ]]; then
+            echo "::error::Expected a version tag such as v0.3.0-rc.1"
+            exit 1
+          fi
+          if [[ "$DESKTOP" == electron && "$SHOULD_PUBLISH" != false ]]; then
+            echo "::error::Electron candidate builds are dry-run only"
+            exit 1
+          fi
+          echo "desktop=$DESKTOP" >> "$GITHUB_OUTPUT"
 
           VERSION="${TAG#v}"
           NUMERIC_VERSION="$(printf '%s' "$VERSION" | sed -E 's/^([0-9]+\.[0-9]+\.[0-9]+).*/\1/')"
@@ -115,17 +135,20 @@ jobs:
         with:
           ref: ${{ needs.prepare.outputs.checkout_ref }}
       - uses: actions/setup-node@v4
+        if: needs.prepare.outputs.desktop == 'native'
         with:
           node-version: "24"
           cache: npm
           cache-dependency-path: runtime/package-lock.json
       - name: Build production DSH runtime
+        if: needs.prepare.outputs.desktop == 'native'
         working-directory: runtime
         run: |
           npm ci
           npm run build
           npm prune --omit=dev
       - name: Bundle Argo.app with embedded Node 24 & DSH runtime
+        if: needs.prepare.outputs.desktop == 'native'
         env:
           NUMERIC_VERSION: ${{ needs.prepare.outputs.numeric_version }}
           BUILD_NUMBER: ${{ needs.prepare.outputs.build_number }}
@@ -133,6 +156,7 @@ jobs:
           bash macos/scripts/bundle-app.sh --with-runtime --version "$NUMERIC_VERSION" --build-number "$BUILD_NUMBER"
           codesign --force --deep --sign - macos/build/Argo.app
       - name: Package macOS DMG
+        if: needs.prepare.outputs.desktop == 'native'
         env:
           TAG: ${{ needs.prepare.outputs.tag }}
         run: |
@@ -144,6 +168,39 @@ jobs:
             -ov -format UDZO \
             "dist/apple/Argo-${TAG}-macos-arm64.dmg"
           ls -lh dist/apple/
+      - uses: ./.github/actions/desktop-build
+        if: needs.prepare.outputs.desktop == 'electron'
+      - name: Package and test Electron from its distribution archive
+        if: needs.prepare.outputs.desktop == 'electron'
+        timeout-minutes: 12
+        shell: bash
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          node desktop/scripts/package.mjs "$TAG"
+          # The hosted runner's login keychain can prompt for a password on first use.
+          # Both launches must share a real, unlocked Keychain, without UI prompts.
+          keychain="$RUNNER_TEMP/argo-test.keychain-db"
+          previous="$(security default-keychain -d user | cut -d '"' -f 2)"
+          password="$(openssl rand -hex 32)"
+          security create-keychain -p "$password" "$keychain"
+          cleanup() {
+            security default-keychain -d user -s "$previous"
+            security delete-keychain "$keychain"
+          }
+          trap cleanup EXIT
+          security unlock-keychain -p "$password" "$keychain"
+          unset password
+          security default-keychain -d user -s "$keychain"
+          node acceptance/desktop-package.mjs dist/desktop/*.dmg
+          mkdir -p dist/apple
+          mv dist/desktop/*.dmg dist/apple/
+      - uses: actions/upload-artifact@v4
+        if: always() && needs.prepare.outputs.desktop == 'electron'
+        with:
+          name: desktop-evidence-macos
+          path: output/desktop
+          if-no-files-found: warn
       - name: Run iOS core tests
         working-directory: ios
         run: swift run ArgoIOSCoreTests
@@ -263,14 +320,17 @@ jobs:
         with:
           ref: ${{ needs.prepare.outputs.checkout_ref }}
       - uses: actions/setup-dotnet@v4
+        if: needs.prepare.outputs.desktop == 'native'
         with:
           dotnet-version: "8.0.x"
       - uses: actions/setup-node@v4
+        if: needs.prepare.outputs.desktop == 'native'
         with:
           node-version: "24"
           cache: npm
           cache-dependency-path: runtime/package-lock.json
       - name: Build production DSH runtime
+        if: needs.prepare.outputs.desktop == 'native'
         working-directory: runtime
         shell: pwsh
         run: |
@@ -278,9 +338,11 @@ jobs:
           npm run build
           npm prune --omit=dev
       - name: Run Argo.Core unit tests
+        if: needs.prepare.outputs.desktop == 'native'
         shell: pwsh
         run: dotnet test windows/tests/Argo.Core.Tests/Argo.Core.Tests.csproj --configuration Release
       - name: Publish self-contained WinUI 3 app with embedded runtime
+        if: needs.prepare.outputs.desktop == 'native'
         shell: pwsh
         env:
           TAG: ${{ needs.prepare.outputs.tag }}
@@ -309,6 +371,25 @@ jobs:
           $zipPath = "dist/windows/Argo-$($env:TAG)-windows-x64.zip"
           Compress-Archive -Path "$stageDir\*" -DestinationPath $zipPath -Force
           Get-ChildItem dist/windows
+      - uses: ./.github/actions/desktop-build
+        if: needs.prepare.outputs.desktop == 'electron'
+      - name: Package and test Electron from its distribution archive
+        if: needs.prepare.outputs.desktop == 'electron'
+        timeout-minutes: 12
+        shell: bash
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          node desktop/scripts/package.mjs "$TAG"
+          node acceptance/desktop-package.mjs dist/desktop/*.zip
+          mkdir -p dist/windows
+          mv dist/desktop/*.zip dist/windows/
+      - uses: actions/upload-artifact@v4
+        if: always() && needs.prepare.outputs.desktop == 'electron'
+        with:
+          name: desktop-evidence-windows
+          path: output/desktop
+          if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         with:
           name: release-windows-x64
@@ -316,6 +397,8 @@ jobs:
           if-no-files-found: error
 
   publish-release:
+    permissions:
+      contents: write
     name: Assemble Checksums & Publish GitHub Release
     needs: [prepare, build-apple, build-android, build-windows]
     runs-on: ubuntu-latest
@@ -329,6 +412,8 @@ jobs:
           pattern: release-*
           merge-multiple: true
       - name: Generate SHA256SUMS.txt
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
         working-directory: release-stage
         run: |
           find . -mindepth 2 -type f -exec mv -t . -- {} +
@@ -336,7 +421,11 @@ jobs:
           rm -f SHA256SUMS.txt
           ls -lh
           find . -maxdepth 1 -type f ! -name 'SHA256SUMS.txt' -printf '%P\n' | sort | xargs sha256sum > SHA256SUMS.txt
-          cat SHA256SUMS.txt
+          for suffix in macos-arm64.dmg windows-x64.zip android-preview.apk ios-unsigned.ipa ios-simulator.app.zip; do
+            test -s "Argo-$TAG-$suffix"
+          done
+          test -s "Argo-$TAG-android-release-unsigned.apk" || test -s "Argo-$TAG-android-release.apk"
+          sha256sum --check SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: argo-release-${{ needs.prepare.outputs.tag }}
