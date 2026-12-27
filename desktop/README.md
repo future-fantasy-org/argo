@@ -50,4 +50,56 @@ npm run check          # TypeScript strict typecheck (main + preload + shared)
 npm run test:unit      # Security, IPC rejection, single-host supervisor, crash & exit cleanup tests
 npm run test:electron  # Real Electron window smoke test (local web/dist, sandbox, multi-window single host, zero orphan exit)
 npm test               # Full suite (unit + Electron smoke)
+node --test test/runtimeLocator.test.mjs test/packaging.test.mjs  # Strict packaged locator & dual-platform packaging tests
 ```
+
+## Candidate Packaging (macOS arm64 DMG & Windows x64 ZIP)
+
+Both macOS (`#39`) and Windows (`#38`) candidate packages are built by the shared script `desktop/scripts/package.mjs`, directly from `desktop/node_modules/electron/dist` without external packager downloads.
+
+### Prerequisites
+
+In CI and local builds, install dependencies and build all three workspaces first:
+
+```bash
+cd runtime && npm ci && npm run build
+cd ../web && npm ci && npm run build
+cd ../desktop && npm ci && npm run build
+```
+
+### Build a Candidate Package
+
+Run from the repository root with a SemVer tag:
+
+```bash
+node desktop/scripts/package.mjs v0.3.0
+```
+
+Outputs under `dist/desktop/`:
+- **macOS (`darwin/arm64`)**: `dist/desktop/Argo-v0.3.0-macos-arm64.dmg` (+ `.sha256`), containing `Argo.app` and an `/Applications` symlink.
+- **Windows (`win32/x64`)**: `dist/desktop/Argo-v0.3.0-windows-x64.zip` (+ `.sha256`), with `Argo.exe` directly at the ZIP root.
+
+Useful options for isolated local testing:
+- `--out-dir <dir>`: write artifacts to an isolated output directory instead of `dist/desktop`.
+- `--work-dir <dir>`: use a specific staging directory.
+- `--node-bin <path>`: override the Node 24 binary embedded into `resources/runtime/bin/`.
+- `--build-number <n>`: set macOS `CFBundleVersion` (defaults to `GITHUB_RUN_NUMBER` or `1`).
+
+### Bundle Layout, Identifiers & Verification
+
+- **Non-colliding app identifiers**:
+  - macOS candidate bundle uses `CFBundleIdentifier = com.futurefantasy.argo.desktop` (helpers: `com.futurefantasy.argo.desktop.helper`) so it does not overwrite the existing native SwiftUI app (`com.futurefantasy.argo.macos`).
+  - Windows candidate package uses `appId = com.futurefantasy.argo.desktop` and `Argo.exe` at ZIP root.
+- **Original project icons**:
+  - macOS embeds `macos/Sources/ArgoMac/Resources/AppIcon.icns`.
+  - Windows bundles `windows/src/Argo.Windows/Assets/AppIcon.ico` into `resources/AppIcon.ico` and `resources/app/assets/AppIcon.ico` (and optionally patches `Argo.exe` PE icon/version metadata when `RCEDIT_PATH` is explicitly configured on Windows).
+- **Embedded runtime & licenses**:
+  - Embeds Node 24 (`resources/runtime/bin/node` or `node.exe`), `runtime/dist/`, `runtime/config/`, and production-only `runtime/node_modules/` (including `@deepseek-ai/dsh`, pruning `devDependencies` via `runtime/package-lock.json` without mutating the workspace).
+  - Embeds built `web/dist/` into `resources/web/` and desktop main/preload into `resources/app/` (removing `default_app.asar`).
+  - Preserves `LICENSE`, `NOTICE`, `LICENSE.electron`, and `LICENSES.chromium.html`.
+- **Strict packaged locator (`src/main/runtimeLocator.ts`)**:
+  - When `app.isPackaged` is `true`, `resolveDesktopPaths` strictly resolves bundled Node 24, `launcher.js`, `runtime/`, `web/`, and `preload/index.cjs` inside `process.resourcesPath`, rejects symlink escapes, ignores external `ARGO_DESKTOP_NODE_BIN` / `ARGO_DESKTOP_LAUNCHER` / `ARGO_DESKTOP_RUNTIME_CWD` / `ARGO_DESKTOP_WEB_DIST` overrides, and never falls back to `PATH`.
+  - `ARGO_DESKTOP_DATA_DIR` remains honored so candidate testing can use an isolated data directory.
+- **Signing & integrity checks**:
+  - macOS runs inside-out `codesign` (ad-hoc `-` by default, or `ARGO_MACOS_SIGN_IDENTITY` when explicitly supplied), verifies `codesign --verify --deep --strict`, confirms `Identifier=com.futurefantasy.argo.desktop`, validates `Info.plist` via `plutil -lint`, verifies the DMG via `hdiutil verify`, and writes `.sha256`.
+  - Windows verifies ZIP root `Argo.exe` and required payload entries, then writes `.sha256`.
