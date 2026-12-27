@@ -9,6 +9,7 @@
 ## Affected Platforms / 影响范围
 
 - [ ] `runtime/` (DSH kernel & protocol)
+- [ ] `desktop/` (Electron main, preload and packaging)
 - [ ] `macos/` (SwiftUI + AppKit)
 - [ ] `ios/` (SwiftUI)
 - [ ] `android/` (Kotlin + Jetpack Compose)
@@ -25,4 +26,4 @@
 - [ ] Commits are signed off with DCO (`git commit -s` / `Signed-off-by:`)
 - [ ] No secrets, tokens, `.env`, `local.properties`, personal paths, or build artifacts included
 - [ ] Relevant unit tests and builds pass locally
-- [ ] Cross-platform consistency preserved (desktop aligns with `macos/`, mobile aligns with `ios/`)
+- [ ] Cross-platform consistency preserved (shared React workbench, native macOS migration reference, iOS touch reference)

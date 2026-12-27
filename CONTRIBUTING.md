@@ -110,7 +110,7 @@ Argo 全流程依托 **GitHub 生态自动化交付**（本地构建仅作为可
 ### 跨端一致性原则
 
 1. **业务状态机与视图投影下沉 `runtime/`**：不要在各端原生 UI 中重复手写运行状态推导、权限判断或工具步骤翻译逻辑。
-2. **双基准端对齐**：桌面端（`windows/`、桌面 `web/`）对照 `macos/`；移动端（`android/`、移动 `web/`）对照 `ios/`。
+2. **桌面工作台共享**。在 `web/` 实现 React 交互，在 `desktop/` 处理 Electron 系统能力。迁移期对照现有 macOS 工作台，按[桌面决策](docs/architecture/electron-desktop.md)分别验收两个包。移动端与窄屏 Web 对照 iOS。
 3. **统一 `futurefantasy` 命名**：NPM `@futurefantasy/argo-*`、Apple `com.futurefantasy.argo.*`、Android `com.futurefantasy.argo`、Windows `FutureFantasy.Argo`。
 
 ### 提交 PR 前自检

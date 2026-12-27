@@ -2,11 +2,13 @@
 
 [文档中心](../docs/README.md) · [项目现状](../docs/STATUS.md) · [五端能力对照](../docs/verification/platform-matrix.md)
 
+> [桌面统一 Electron 的迁移决策](../docs/architecture/electron-desktop.md)已采纳。本文记录当前 WinUI 3 客户端的运行与验收。迁移期间保留此发布和回退路径。
+
 ## Super Agent 对齐情况
 
-产品以 Mac 工作台为准，直接在对话中输入目标、追问、查看执行过程与产物。当前 Windows 构建的首页仍是本地快照演示，DSH 组件尚待合入首页。
+当前 Windows 独立包内置 Node 24 和 DSH。从工作台发起任务，核对主副对话、文件预览、保存和签收。
 
-调试现有构建时，可在 `runtime/` 依次运行 `npm ci`、`npm run build`、`npm start`，从尚未清理的「执行全景」打开「Super-Agent (DSH)」并连接。该入口、「动态与建议」和「信箱」均属旧设计。当前建议卡会直接发起任务，尚无 Mac 的草稿确认步骤。
+新桌面功能在 `web/` 实现。迁移时用[现有 UIA 验收](../acceptance/windows.ps1)对照 Windows 的快捷窗口、配置恢复和文件落盘。
 
 ## 工程结构
 

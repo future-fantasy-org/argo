@@ -2,7 +2,7 @@
 
 [文档中心（TOC）](README.md) · [五端统一架构](architecture/five-platform-architecture.md) · [五端能力对照](verification/platform-matrix.md) · [五端 UI 验收手册](../acceptance/README.md)
 
-> 本文档基于仓库当前代码与最近发布记录（最新标签 `0.2.2`，含 `v0.2.0`、`v0.2.1`）整理，区分 **已落地并验证**、**部分落地（依赖网关/待替换）** 与 **尚未开始** 三类状态。
+> 本页记录当前实现。目标架构见[五端设计](architecture/five-platform-architecture.md)，迁移进度以[桌面实施任务](architecture/electron-desktop.md#实施顺序与验收)为准。
 
 ---
 
@@ -10,7 +10,7 @@
 
 Argo 已完成 **统一运行时协议与内核模块化**、**macOS 与 Windows 端内便携运行时打包**、**iOS 与 Android 移动 UI 对齐及真实网关交付闭环**、**Web 桌面/窄屏双布局与 Playwright 验收**，以及 **GitHub Actions CI + 四端自动发布流水线**。
 
-当前最大的架构缺口在于：**移动端（iOS / Android）和纯静态 Web 尚未接入端内嵌入式运行时（`argo-host-embedded`）**——目前三者通过 HTTP 协议连接本机或局域网 DSH 网关完成真实执行与签收，还不能在断开网关后于设备端内独立运行 DSH。
+**桌面迁移已立项，尚未切换发布。** macOS 与 Windows 将共用 Electron 宿主和 `web/` 的 React 工作台。当前发布仍使用 SwiftUI + AppKit 和 WinUI 3。iOS 与 Android 保留原生界面和已接入的无界面 WebView 宿主。纯静态 Web 的 Worker 路径仍待完成。
 
 ---
 
@@ -34,7 +34,7 @@ Argo 已完成 **统一运行时协议与内核模块化**、**macOS 与 Windows
 
 | 客户端 | 工程与技术栈 | 独立运行时状态 | UI 与核心闭环现状 | 自动化验收状态 |
 | --- | --- | --- | --- | --- |
-| **macOS**（桌面基准） | [`macos/`](../macos/README.md) · SwiftUI + AppKit (Swift 6) | **已端内集成**：`bundle-app.sh --with-runtime` 内嵌便携 Node 24 + DSH | 首页直达工作台，支持 Main/Side chats、选资料、流式步骤、文件画布预览/编辑/保存、停止、签收、航海图两组五项、菜单栏与快速面板 | `swift run ArgoCoreTests` 通过；XCUITest（[`DesktopUI.swift`](../acceptance/apple/DesktopUI.swift)）在 CI 上以独立包、随包 DSH 和回环模型替身跑通实时交付、预览与签收，见[验收记录](../acceptance/issue-26-results.md) |
+| **macOS**（迁移参照） | [`macos/`](../macos/README.md) · SwiftUI + AppKit (Swift 6) | **已端内集成**：`bundle-app.sh --with-runtime` 内嵌便携 Node 24 + DSH | 首页直达工作台，支持 Main/Side chats、选资料、流式步骤、文件画布预览/编辑/保存、停止、签收、航海图两组五项、菜单栏与快速面板 | `swift run ArgoCoreTests` 通过；XCUITest（[`DesktopUI.swift`](../acceptance/apple/DesktopUI.swift)）在 CI 上以独立包、随包 DSH 和回环模型替身跑通实时交付、预览与签收，见[验收记录](../acceptance/issue-26-results.md) |
 | **Windows**（对齐 macOS） | [`windows/`](../windows/README.md) · C# + WinUI 3 (.NET 8) | **已端内集成**：`DshRuntimeSupervisor` 托管随包便携 `node.exe` + DSH | 独立包已支持拉起内嵌运行时并进入聊天工作台、预览/保存/签收；模型配置和重试按会话校验，发送失败会区分缺少密钥、鉴权失败、模型或配置、网络、服务端错误并给出对应恢复入口；部分旧入口仍在持续收敛 | `Argo.Core.Tests` 检查错误分类和草稿隔离；Windows Server 2025 UIA（[`windows.ps1`](../acceptance/windows.ps1)）检查真实窗口，以及零环境变量下从失败横幅进入设置、保存模型配置后重试同一工单的落盘交付；[验收记录](../acceptance/issue-26-results.md) 区分回环模型与真实推理 |
 | **Web**（宽/窄对齐双源） | [`web/`](../web/README.md) · React 19 + TS + Vite | **网关模式已通**；纯静态 Worker 嵌入式运行时待接入 | 支持桌面宽屏（1366×768）与移动窄屏（390×844）双布局，并行多会话同名文件隔离预览与签收已跑通 | `npm run check && npm test && npm run build` 通过；[Playwright](../acceptance/web.playwright.mjs) 检查 1280×650、1324×614、1366×768、1440×900、390×844，以及多会话同名文件隔离 |
 | **iOS**（移动基准） | [`ios/`](../ios/README.md) · SwiftUI (iOS 17+) | **端内独立运行时 MVP 已落地**（`0x0 Headless WKWebView` + `argo-embedded.js` + `KeychainSecretStore` + `RuntimeBundleResolver`），保留可选外部网关模式 | 默认走端内独立运行（BYOK `Base URL + API Key`），支持 `RuntimeBundleResolver` 自动回滚、工作区文件交付与签收；同时兼容外部网关 | `swift run ArgoIOSCoreTests` 通过；iOS 模拟器 XCUITest（[`MobileUI.swift`](../acceptance/apple/MobileUI.swift)）走网关交付闭环 |
@@ -57,13 +57,13 @@ Argo 已完成 **统一运行时协议与内核模块化**、**macOS 与 Windows
 
 ## 5. 已知缺口与下一阶段重点
 
-按优先级排列当前最核心的待办事项：
+桌面迁移按 [#36 至 #40 的依赖顺序](architecture/electron-desktop.md#实施顺序与验收)推进。以下运行时与验收工作独立延续。
 
 1. **端内嵌入式运行时闭环（`argo-host-embedded`）**：
-   - 将 `runtime/src/host-embedded/` 产物接入 **iOS `0x0 Headless WKWebView` + `URLSession` 流式代理**、**Android `Headless WebView` + `WebMessagePort` + `OkHttp` + `ForegroundService`** 与 **Web `Dedicated Web Worker` + OPFS**。
+   - 验证 iOS 与 Android 端内宿主的流式代理与后台恢复，补齐静态 Web 的 Dedicated Worker 与 OPFS。
    - 补齐进程内 WASM 虚拟工具箱（虚拟 Bash + QuickJS-WASM），实现移动端与纯静态 Web 断网关独立运行。
 2. **协议与持久化收敛**：
-   - 抽离 `shared-apple/ArgoKit`（macOS / iOS 共享非 UI Swift Package），统一客户端向 `argo-rpc` 迁移。
+   - 对照现有 HTTP 路由和 `argo-rpc` 能力，统一浏览器与 Electron 的客户端接口。
    - 落地单库 **SQLite（WAL）** 持久化，替换零散 JSON 状态文件，支持崩溃重启后 `reconcile` 事件重放。
    - 继续拆解 `runtime/src/plugin/index.ts` 遗留大文件。
 3. **跨端细节与真机验收**：
