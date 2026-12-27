@@ -1,6 +1,6 @@
 # 桌面架构决策 · macOS 和 Windows 统一使用 Electron
 
-**决策已采纳；宿主、共享工作台、系统集成与候选包打包已合入，候选包尚未发布。** [决策记录 #35](https://github.com/future-fantasy-org/argo/issues/35) 确定五个独立部署目标、三套 UI 实现。Electron 宿主、`web/` 共享工作台、系统集成和双端打包脚本见 #42–#46、#49；[#51](https://github.com/future-fantasy-org/argo/pull/51) 提供候选包的图标统一、安装包验收脚本与演练入口。现有 [macOS](../../macos/README.md) 和 [Windows](../../windows/README.md) 仍是当前发布与回退路径。各端已验证的能力见[支持矩阵](../verification/platform-matrix.md)。
+**决策已采纳并完成默认发布切换（v0.3.0，#53）。** [决策记录 #35](https://github.com/future-fantasy-org/argo/issues/35) 确定五个独立部署目标、三套 UI 实现。Electron 宿主、`web/` 共享工作台、系统集成和双端打包脚本见 #42–#46、#49；[#51](https://github.com/future-fantasy-org/argo/pull/51) 提供图标统一、安装包验收脚本与演练入口；[#53](https://github.com/future-fantasy-org/argo/issues/53) 补齐首次启动密码框 API Key 配置与隔离升级回退验收，并将 macOS / Windows 默认发布切换为 Electron。现有 [macOS](../../macos/README.md) 和 [Windows](../../windows/README.md) 保留为 `desktop=native` 回退构建路径。各端已验证的能力见[支持矩阵](../verification/platform-matrix.md)。
 
 ## 为什么共享工作台
 
@@ -8,7 +8,7 @@
 
 | 部署目标 | UI 归属 | 宿主 |
 | --- | --- | --- |
-| macOS arm64 DMG、Windows x64 ZIP（候选，未发布） | `desktop/` 加载随包的 `web/` React 资源 | Electron 主进程管理一个本地 Node 24 + DSH 子进程 |
+| macOS arm64 DMG、Windows x64 ZIP（默认发布，v0.3.0+） | `desktop/` 加载随包的 `web/` React 资源 | Electron 主进程管理一个本地 Node 24 + DSH 子进程 |
 | 独立 Web | 同一 `web/`，保留宽屏与窄屏 | 现有 HTTP 网关，静态 Worker 路线独立推进 |
 | iOS | `ios/` SwiftUI | 无界面 WKWebView 运行嵌入式内核 |
 | Android | `android/` Jetpack Compose | 无界面 WebView 运行嵌入式内核 |
@@ -38,7 +38,7 @@
 | [#37 共享工作台](https://github.com/future-fantasy-org/argo/issues/37) | #36 | 浏览器双视口与 Electron 交付闭环通过，覆盖重连、密钥恢复和预览隔离 | [#45](https://github.com/future-fantasy-org/argo/pull/45) 已合入；[#43](https://github.com/future-fantasy-org/argo/pull/43) 提供 Linux CI 校验；[#51](https://github.com/future-fantasy-org/argo/pull/51) 把真实 DSH 交付闭环接入 Linux CI |
 | [#38 Windows 候选包](https://github.com/future-fantasy-org/argo/issues/38) | #37 | x64 ZIP 验证托盘、快捷键、输入法、DPI、凭据与迁移回退 | [#44](https://github.com/future-fantasy-org/argo/pull/44)、[#46](https://github.com/future-fantasy-org/argo/pull/46) 已合入系统集成与打包脚本；#51 提供可执行文件品牌信息、安装包验收脚本与执行机演练入口 |
 | [#39 macOS 候选包](https://github.com/future-fantasy-org/argo/issues/39) | #37 | arm64 DMG 验证签名、菜单栏、快捷键、Retina、Keychain 与迁移回退 | #44、#46 与 #49 已合入系统集成、打包脚本与 Keychain 桥接；#51 提供图标统一、安装包验收脚本与执行机演练入口 |
-| [#40 发布切换](https://github.com/future-fantasy-org/argo/issues/40) | #38 和 #39 | 四端产物及校验和演练通过，保留上一版原生包与构建入口 | #43 提供 Linux CI 校验；#51 配置只演练、不发布的 `desktop=electron` 入口。自动发布仍为原生包，切换前需演练升级与回退 |
+| [#40 发布切换](https://github.com/future-fantasy-org/argo/issues/40) | #38 和 #39 | 四端产物及校验和演练通过，保留上一版原生包与构建入口 | #43 提供 Linux CI 校验；#51 提供演练入口；[#53](https://github.com/future-fantasy-org/argo/issues/53) 完成首次启动配置、隔离升级回退验收与 `v0.3.0` 默认 Electron 发布切换（保留 `desktop=native` 回退） |
 
 共享交互优先在 Linux 跑。[`desktop.yml`](../../.github/workflows/desktop.yml) 运行共享工作台双视口验收、Electron 全量测试和真实 DSH 交付闭环，后者由 #51 接入 [`acceptance/electron.playwright.mjs`](../../acceptance/electron.playwright.mjs)。每个桌面候选包都要在对应系统的隔离目录中启动。验收脚本从应用的 PATH 排除开发机 Node，检查子进程使用包内的 Node 24，再用随包 DSH 与回环模型完成生成、编辑、保存、签收与重新打开，确认 Keychain / DPAPI 可用、没有明文密钥文件、退出后不遗留宿主进程。这项安装包验收由 #51 提供，在 macOS 与 Windows 执行机上运行；候选包的完成证据只认演练产物，本地跑通不作为发布依据。对照当前 macOS 工作台，提交[适用 UI01–UI10](../verification/ui-parity.md) 的截图和差异说明，检查窄窗口抽屉、中文输入和键盘焦点。浏览器测试不能代替安装包验收。iOS、Android 继续独立回归与发布。
 
@@ -47,7 +47,7 @@
 #51 提供以下入口，本地运行方式见 [`acceptance/README.md`](../../acceptance/README.md#electron-候选包)。
 
 - 安装包验收脚本 [`acceptance/desktop-package.mjs`](../../acceptance/desktop-package.mjs)：从 DMG 或 ZIP 安装后启动应用，本地与执行机运行同一份脚本。
-- 演练入口 [`release.yml`](../../.github/workflows/release.yml)：自动发布调用时 `desktop` 为 `native`，仍构建原生 macOS 与 Windows 包。手动触发 `Release` 工作流，`tag` 填 `v0.3.0-rc.N` 这类版本号，`desktop` 选 `electron`，`publish_release` 选 `false`。`desktop=electron` 且允许发布时，`prepare` 作业直接报错，所以该入口只构建和验收，不创建 Release。
+- 发布与演练入口 [`release.yml`](../../.github/workflows/release.yml)：自动发布与默认手动触发使用 `desktop=electron`，在 macOS 与 Windows 执行机上构建并验收 Electron 安装包（覆盖首次密码框配置、已配置重启直达、以及隔离测试副本的升级迁移、重复启动与回退）。手动触发 `Release` 工作流并设置 `publish_release=false` 可进行四端不发布演练；选择 `desktop=native` 可构建原生回退包。
 - Linux 检查 [`desktop.yml`](../../.github/workflows/desktop.yml)：Electron workbench 作业在真实 DSH 上执行交付闭环，产物名为 `desktop-linux-evidence`。
 
 演练时 macOS 与 Windows 执行机各自运行验收脚本，分别归档产物 `desktop-evidence-macos` 与 `desktop-evidence-windows`。判断一次演练是否通过：

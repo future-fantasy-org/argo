@@ -104,15 +104,42 @@ export async function exerciseSystemIntegration(app, page, out) {
   return { backend: system.credentials.backend, scale: await page.evaluate(() => devicePixelRatio) }
 }
 
-export async function deliver(page, baseUrl, out) {
+export async function configureFirstRun(page, baseUrl, out) {
+  const modal = page.getByTestId('first-run-setup')
+  await modal.waitFor({ state: 'visible', timeout: 30_000 })
+  const apiKeyInput = page.getByTestId('first-run-api-key')
+  assert.equal(await apiKeyInput.getAttribute('type'), 'password', 'First-run API key field must be a password input')
+  await page.screenshot({ path: join(out, 'first-run.png') })
+
   const marker = randomUUID()
-  const saved = await page.evaluate(async ({ baseUrl, marker }) => {
-    const result = await window.argoDesktop.rpc('runtime.config.set', {
-      baseUrl, apiKey: marker, protocol: 'anthropic', model: 'deepseek-chat',
-    })
-    return result.configured && !JSON.stringify(result).includes(marker)
-  }, { baseUrl, marker })
-  assert(saved, 'Credential write or masking failed')
+  const anthropicBaseUrl = baseUrl.endsWith('/anthropic') ? baseUrl : `${baseUrl}/anthropic`
+
+  // Verify invalid endpoint surfaces an error and keeps the modal open without saving.
+  await page.getByTestId('first-run-base-url').fill('http://127.0.0.1:1/anthropic')
+  await apiKeyInput.fill(marker)
+  await page.getByTestId('first-run-model').fill('deepseek-chat')
+  await page.getByTestId('first-run-save-test').click()
+  await page.getByTestId('first-run-status').waitFor({ state: 'visible' })
+  assert.equal(await modal.isVisible(), true, 'Failed verification must keep first-run setup open')
+  assert.equal(await page.evaluate(key => document.body.innerText.includes(key), marker), false,
+    'Plaintext API key leaked into first-run error UI')
+
+  // Now enter the valid loopback model endpoint and verify connection + save via the real form.
+  await page.getByTestId('first-run-base-url').fill(anthropicBaseUrl)
+  await page.getByTestId('first-run-save-test').click()
+  await modal.waitFor({ state: 'hidden', timeout: 15_000 })
+  await page.getByTestId('chat-input').waitFor({ state: 'visible' })
+
+  assert(await page.evaluate(async key => {
+    const cfg = await window.argoDesktop.rpc('runtime.config.get')
+    return cfg.configured && cfg.apiKeySet && !JSON.stringify(cfg).includes(key)
+  }, marker), 'First-run configuration write or masking failed')
+  assert.equal(await page.evaluate(key => document.body.innerText.includes(key), marker), false,
+    'Plaintext API key leaked into DOM after first-run setup')
+  return marker
+}
+
+export async function deliver(page, marker, out) {
   await assertWorkState(page, 0)
   // Returning from narrow mode leaves showChats=false in SuperAgentPanel; explicitly reopen the sidebar.
   const sidebar = await openSidebar(page)
@@ -145,6 +172,8 @@ export async function deliver(page, baseUrl, out) {
 }
 
 export async function verifyRestart(page, marker, out) {
+  assert.equal(await page.getByTestId('first-run-setup').count(), 0,
+    'Already-configured user must enter workbench directly without first-run modal')
   assert(await page.evaluate(async key => {
     const cfg = await window.argoDesktop.rpc('runtime.config.get')
     return cfg.configured && cfg.apiKeySet && !JSON.stringify(cfg).includes(key)

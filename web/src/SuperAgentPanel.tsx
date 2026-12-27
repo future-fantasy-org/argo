@@ -14,6 +14,7 @@ import {
   generateFeedAndIdeas,
   getDshBaseUrl,
   getProviderConfig,
+  isDesktopHost,
   probeDshHealth,
   replySuperagentTicket,
   saveAgentMemory,
@@ -47,6 +48,7 @@ import { ArgoStarboat } from './ArgoStarboat'
 import type { StarboatState } from './ArgoStarboat'
 import { SuperAgentChatSidebar } from './SuperAgentChatSidebar'
 import { SuperAgentComposer } from './SuperAgentComposer'
+import { FirstRunSetupModal } from './FirstRunSetupModal'
 import {
   artifactKey,
   createArtifactPreviewController,
@@ -314,6 +316,8 @@ export function SuperAgentPanel() {
   const [llmApiKey, setLlmApiKey] = useState('')
   const [llmModel, setLlmModel] = useState('deepseek-chat')
   const [byokStatus, setByokStatus] = useState('')
+  const [providerConfigured, setProviderConfigured] = useState<boolean | null>(null)
+  const [firstRunDismissed, setFirstRunDismissed] = useState(false)
   const [poolSummary, setPoolSummary] = useState('')
   const [showChats, setShowChats] = useState(() => !narrow)
   const [creatingNewSideChat, setCreatingNewSideChat] = useState(false)
@@ -393,6 +397,7 @@ export function SuperAgentPanel() {
       if (cfg) {
         setLlmBaseUrl(cfg.baseUrl)
         setLlmModel(cfg.model)
+        setProviderConfigured(cfg.configured)
         setByokStatus(cfg.configured ? `${cfg.protocol} · ${cfg.apiKeyMasked}` : '')
       }
       if (pool) {
@@ -1909,6 +1914,24 @@ export function SuperAgentPanel() {
           </div>
         </div>
       )}
+      {isDesktopHost() &&
+        providerConfigured === false &&
+        !firstRunDismissed &&
+        new URLSearchParams(window.location.search).get('window') !== 'quick-panel' && (
+          <FirstRunSetupModal
+            t={t}
+            initialBaseUrl={llmBaseUrl}
+            initialModel={llmModel}
+            onConfigured={(saved, check) => {
+              setLlmBaseUrl(saved.baseUrl)
+              setLlmModel(saved.model)
+              setProviderConfigured(true)
+              setByokStatus(`${check.resolvedProtocol} · ${check.latencyMs}ms · ${saved.apiKeyMasked}`)
+              void refresh()
+            }}
+            onSkip={() => setFirstRunDismissed(true)}
+          />
+        )}
     </div>
   )
 }

@@ -147,58 +147,63 @@ async function run() {
     assert.equal(envCheck.hasProcess, false);
     assert.equal(envCheck.hasIpcRenderer, false);
 
-    // Wait for React workbench composer to mount (proves health check passed over IPC bridge!).
+    // 2. Verify first-run password-input BYOK setup + error recovery + SINGLE config_update event + zero plaintext key leak.
+    const firstRunModal = page.getByTestId('first-run-setup');
+    await firstRunModal.waitFor({ state: 'visible', timeout: 20_000 });
+    const apiKeyInput = page.getByTestId('first-run-api-key');
+    assert.equal(await apiKeyInput.getAttribute('type'), 'password', 'First-run API key input must be type="password"');
+    await page.screenshot({ path: path.join(screenshotDir, '01-first-run-setup.png') });
+
+    // Start listening for config_update events before submitting the form.
+    await page.evaluate(async () => {
+      const bridge = window.argoDesktop;
+      const events = [];
+      const unsub = await bridge.subscribeEvents({ fromSeq: 0 }, (ev) => {
+        if (ev.type === 'config_update') events.push(ev);
+      });
+      window.__argoTestConfigEvents = events;
+      window.__argoTestConfigUnsub = unsub;
+    });
+
+    // Error recovery: unreachable loopback port shows error and keeps first-run modal open.
+    await page.getByTestId('first-run-base-url').fill('http://127.0.0.1:1/anthropic');
+    await apiKeyInput.fill(TEST_API_KEY);
+    await page.getByTestId('first-run-model').fill('deepseek-chat');
+    await page.getByTestId('first-run-save-test').click();
+    await page.getByTestId('first-run-status').waitFor({ state: 'visible', timeout: 10_000 });
+    assert.equal(await firstRunModal.isVisible(), true, 'Unreachable endpoint must keep first-run modal open');
+
+    // Valid loopback model URL verifies and saves via the real form, then closes into workbench.
+    await page.getByTestId('first-run-base-url').fill(modelServer.baseUrl);
+    await page.getByTestId('first-run-save-test').click();
+    await firstRunModal.waitFor({ state: 'hidden', timeout: 15_000 });
+
     const composer = page.getByTestId('chat-input');
-    await composer.waitFor({ state: 'visible', timeout: 20_000 });
+    await composer.waitFor({ state: 'visible', timeout: 15_000 });
     await page.screenshot({ path: path.join(screenshotDir, '01-workbench-ready.png') });
 
-    // 2. Verify BYOK error recovery + SINGLE config_update event per save + zero plaintext key leak.
-    const byokResult = await page.evaluate(
-      async ({ modelBaseUrl, testKey }) => {
-        const bridge = window.argoDesktop;
-        const configEvents = [];
-        const unsub = await bridge.subscribeEvents({ fromSeq: 0 }, (ev) => {
-          if (ev.type === 'config_update') configEvents.push(ev);
-        });
+    const byokResult = await page.evaluate(async () => {
+      await new Promise((r) => setTimeout(r, 250));
+      if (window.__argoTestConfigUnsub) await window.__argoTestConfigUnsub();
+      const saved = await window.argoDesktop.rpc('runtime.config.get', {});
+      const goodProbe = await window.argoDesktop.rpc('runtime.config.test', {});
+      const configEvents = window.__argoTestConfigEvents || [];
+      return {
+        savedConfigured: saved.configured,
+        savedMasked: saved.apiKeyMasked,
+        savedRawJson: JSON.stringify(saved),
+        configUpdateCount: configEvents.length,
+        configEventsJson: JSON.stringify(configEvents),
+        goodProbeOk: goodProbe.ok,
+      };
+    });
 
-        // Error recovery: testing an unreachable loopback port fails gracefully.
-        const badProbe = await bridge.rpc('runtime.config.test', {
-          baseUrl: 'http://127.0.0.1:1/anthropic',
-          apiKey: testKey,
-          model: 'deepseek-chat',
-        });
-
-        // Save valid loopback model config via runtime.config.set.
-        const saved = await bridge.rpc('runtime.config.set', {
-          baseUrl: modelBaseUrl,
-          apiKey: testKey,
-          model: 'deepseek-chat',
-        });
-
-        await new Promise((r) => setTimeout(r, 250));
-        await unsub();
-
-        const goodProbe = await bridge.rpc('runtime.config.test', {});
-        return {
-          badProbeOk: badProbe.ok,
-          savedConfigured: saved.configured,
-          savedMasked: saved.apiKeyMasked,
-          savedRawJson: JSON.stringify(saved),
-          configUpdateCount: configEvents.length,
-          configEventsJson: JSON.stringify(configEvents),
-          goodProbeOk: goodProbe.ok,
-        };
-      },
-      { modelBaseUrl: modelServer.baseUrl, testKey: TEST_API_KEY },
-    );
-
-    assert.equal(byokResult.badProbeOk, false, 'Unreachable BYOK endpoint must fail test cleanly');
     assert.equal(byokResult.savedConfigured, true, 'Valid BYOK save must configure provider');
     assert.equal(byokResult.goodProbeOk, true, 'Loopback BYOK probe must succeed');
     assert.equal(
       byokResult.configUpdateCount,
       1,
-      `Expected exactly 1 config_update event per runtime.config.set, got ${byokResult.configUpdateCount}`,
+      `Expected exactly 1 config_update event per first-run save, got ${byokResult.configUpdateCount}`,
     );
     assert.equal(byokResult.savedRawJson.includes(TEST_API_KEY), false, 'Plaintext API key must never echo in saved view');
     assert.equal(byokResult.configEventsJson.includes(TEST_API_KEY), false, 'Plaintext API key must never leak in events');
