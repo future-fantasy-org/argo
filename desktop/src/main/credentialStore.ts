@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DesktopBridgeError } from '../shared/bridge.js';
+import { validateNodeId } from './security.js';
 
 export const ALLOWED_CREDENTIAL_SLOTS = [
   'byok.apiKey',
@@ -10,9 +11,15 @@ export const ALLOWED_CREDENTIAL_SLOTS = [
   'provider.custom',
 ] as const;
 
-export type CredentialSlot = (typeof ALLOWED_CREDENTIAL_SLOTS)[number];
+export type FixedCredentialSlot = (typeof ALLOWED_CREDENTIAL_SLOTS)[number];
+
+/** Remote node bearer tokens live in their own `node.<id>` slot so they never mix with model keys. */
+export type NodeCredentialSlot = `node.${string}`;
+
+export type CredentialSlot = FixedCredentialSlot | NodeCredentialSlot;
 
 const ALLOWED_SLOT_SET = new Set<string>(ALLOWED_CREDENTIAL_SLOTS);
+const NODE_SLOT_PATTERN = /^node\.[a-z0-9][a-z0-9_-]{0,63}$/;
 const MAX_SECRET_LENGTH = 4096;
 
 export interface SafeStorageAdapter {
@@ -58,10 +65,19 @@ export interface DesktopCredentialStoreOptions {
 }
 
 export function validateCredentialSlot(raw: unknown): CredentialSlot {
-  if (typeof raw !== 'string' || !ALLOWED_SLOT_SET.has(raw)) {
+  if (typeof raw !== 'string' || (!ALLOWED_SLOT_SET.has(raw) && !NODE_SLOT_PATTERN.test(raw))) {
     throw new DesktopBridgeError('INVALID_PARAMS', 'Invalid or disallowed credential slot');
   }
   return raw as CredentialSlot;
+}
+
+export function nodeCredentialSlot(nodeId: string): NodeCredentialSlot {
+  return `node.${validateNodeId(nodeId)}`;
+}
+
+/** Node tokens are managed exclusively through the remote-node path, never the generic credential IPC. */
+export function isNodeCredentialSlot(raw: unknown): boolean {
+  return typeof raw === 'string' && NODE_SLOT_PATTERN.test(raw);
 }
 
 export function maskSecretHint(secret: string): string {

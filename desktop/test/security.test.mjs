@@ -19,6 +19,7 @@ import {
   resolveLocalAssetPath,
   validateCompatRequest,
   validateNavigationUrl,
+  validateRemoteNodeUrl,
   validateRpcMethodAndParams,
   validateSubscribeOptions,
   validateSubscriptionId,
@@ -211,4 +212,15 @@ test('preload bundle keeps channel names aligned and has zero local runtime requ
   // Ensure sandboxed preload only requires "electron" at runtime.
   const requires = [...preloadBuilt.matchAll(/require\((['"])([^'"]+)\1\)/g)].map((m) => m[2]);
   assert.deepEqual(requires, ['electron']);
+});
+
+test('remote gateways require HTTPS outside loopback, including lookalike hostnames', () => {
+  for (const host of ['localhost', '127.0.1.2', '[::1]']) {
+    const gateway = `http://${host}:4310/argo`;
+    assert.equal(validateRemoteNodeUrl(gateway), gateway);
+  }
+  for (const host of ['127.example.invalid', '127.0.0.1.example.invalid', 'localhost.example.invalid']) {
+    assert.throws(() => validateRemoteNodeUrl(`http://${host}`), { code: 'INVALID_PARAMS' });
+  }
+  assert.equal(validateRemoteNodeUrl('https://node.example.invalid/argo/'), 'https://node.example.invalid/argo');
 });

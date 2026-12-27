@@ -12,7 +12,16 @@ import {
   type DesktopRuntimeStatusView,
   type RuntimeHealthView,
   type RuntimeLifecycleState,
+  type RuntimeNodeView,
 } from '../shared/bridge.js';
+import {
+  endpointSecrets,
+  fetchRuntime,
+  LOCAL_ENDPOINT_ID,
+  probeRemoteNode,
+  type RemoteRuntimeEndpoint,
+  type RuntimeEndpoint,
+} from './runtimeConnection.js';
 
 export interface RuntimeHandshakePayload {
   type: 'argo-runtime-ready';
@@ -34,6 +43,10 @@ export interface RuntimeSupervisorOptions {
   runtimeMode?: 'superagent' | 'readonly';
   handshakeTimeoutMs?: number;
   shutdownTimeoutMs?: number;
+  /** Delay before the single automatic re-attach attempt after a remote node drops unexpectedly. */
+  remoteReconnectDelayMs?: number;
+  /** Window in which RPCs fail fast with the last remote attach error instead of re-probing each time. */
+  attachFailureCooldownMs?: number;
   keychain?: DesktopKeychain;
   extraEnv?: Record<string, string>;
   onLog?: (level: 'info' | 'warn' | 'error', message: string) => void;
@@ -43,6 +56,32 @@ interface ActiveSubscription {
   id: string;
   lastDeliveredSeq: number;
   callback: (event: ArgoBridgeStreamEvent) => void;
+}
+
+interface CapturedRequest {
+  endpoint: RuntimeEndpoint;
+  generation: number;
+}
+
+const EPOCH_ISO = new Date(0).toISOString();
+
+/** Status descriptor of the embedded runtime (always present, never removable). */
+export function localNodeView(name = 'Local node'): RuntimeNodeView {
+  return {
+    id: LOCAL_ENDPOINT_ID,
+    kind: 'local',
+    name,
+    url: null,
+    authConfigured: true,
+    authHint: null,
+    active: true,
+    createdAt: EPOCH_ISO,
+    updatedAt: EPOCH_ISO,
+  };
+}
+
+function supersededError(): DesktopBridgeError {
+  return new DesktopBridgeError('RUNTIME_UNAVAILABLE', 'Runtime attachment was replaced while starting');
 }
 
 async function allocateLoopbackPort(): Promise<number> {
@@ -95,9 +134,32 @@ function killProcessTree(child: ChildProcess, signal: NodeJS.Signals): void {
   }
 }
 
+/**
+ * Owns the single runtime attachment of the desktop shell: either the embedded local
+ * `argo-host-node` child process or a remote `argo-host-node` reached over HTTPS.
+ *
+ * Node isolation invariants:
+ * - The bearer token of the connected endpoint never leaves this class; every value handed to a
+ *   renderer is sanitised against the *current* endpoint's token.
+ * - `lastSeq` and every subscription cursor belong to one node and are reset on switch, because
+ *   each node numbers its own event stream.
+ * - A generation counter invalidates in-flight responses, event frames and probe results from a
+ *   previously attached node so nothing from node A is delivered after the switch to node B.
+ */
 export class RuntimeSupervisor {
   private readonly options: Required<
-    Pick<RuntimeSupervisorOptions, 'nodeBin' | 'launcherPath' | 'runtimeCwd' | 'dataDir' | 'runtimeMode' | 'handshakeTimeoutMs' | 'shutdownTimeoutMs'>
+    Pick<
+      RuntimeSupervisorOptions,
+      | 'nodeBin'
+      | 'launcherPath'
+      | 'runtimeCwd'
+      | 'dataDir'
+      | 'runtimeMode'
+      | 'handshakeTimeoutMs'
+      | 'shutdownTimeoutMs'
+      | 'remoteReconnectDelayMs'
+      | 'attachFailureCooldownMs'
+    >
   > &
     Pick<RuntimeSupervisorOptions, 'extraEnv' | 'onLog' | 'keychain'>;
 
@@ -107,10 +169,18 @@ export class RuntimeSupervisor {
   private shuttingDown = false;
   private spawnCount = 0;
 
-  // Private connection secrets — never exposed to renderer.
-  private runtimeHost: string | null = null;
-  private runtimePort: number | null = null;
-  private runtimeToken: string | null = null;
+  /** `null` = bring up the embedded local runtime; otherwise attach to this remote node. */
+  private target: RemoteRuntimeEndpoint | null = null;
+  /** Connected endpoint incl. its plaintext token. Main-process only. */
+  private connected: RuntimeEndpoint | null = null;
+  /** Token of a local runtime that is spawning but has not completed its handshake yet. */
+  private pendingLocalToken: string | null = null;
+  private activeNode: RuntimeNodeView = localNodeView();
+  /** Bumped whenever the attachment is torn down or (re)established. */
+  private generation = 0;
+  private lastAttachError: DesktopBridgeError | null = null;
+  private attachFailedAt = 0;
+  private reconnectTimer: NodeJS.Timeout | null = null;
 
   private state: RuntimeLifecycleState = 'stopped';
   private protocolVersion: string | null = null;
@@ -135,6 +205,8 @@ export class RuntimeSupervisor {
       runtimeMode: options.runtimeMode ?? 'superagent',
       handshakeTimeoutMs: options.handshakeTimeoutMs ?? 30_000,
       shutdownTimeoutMs: options.shutdownTimeoutMs ?? 4_000,
+      remoteReconnectDelayMs: options.remoteReconnectDelayMs ?? 1_500,
+      attachFailureCooldownMs: options.attachFailureCooldownMs ?? 3_000,
       keychain: options.keychain,
       extraEnv: options.extraEnv,
       onLog: options.onLog,
@@ -149,6 +221,10 @@ export class RuntimeSupervisor {
     return this.spawnCount;
   }
 
+  getActiveNodeId(): string {
+    return this.activeNode.id;
+  }
+
   getStatus(): DesktopRuntimeStatusView {
     return {
       state: this.state,
@@ -159,6 +235,7 @@ export class RuntimeSupervisor {
       restartCount: this.restartCount,
       lastSeq: this.lastSeq,
       lastError: this.lastError ? this.redact(this.lastError) : null,
+      node: { ...this.activeNode },
     };
   }
 
@@ -180,37 +257,53 @@ export class RuntimeSupervisor {
     }
   }
 
+  private secrets(): string[] {
+    return [...endpointSecrets(this.connected), ...(this.pendingLocalToken ? [this.pendingLocalToken] : [])];
+  }
+
   private redact(text: string): string {
-    const secrets = this.runtimeToken ? [this.runtimeToken] : [];
-    return redactSecretText(text, secrets);
+    return redactSecretText(text, this.secrets());
   }
 
   private log(level: 'info' | 'warn' | 'error', message: string): void {
     this.options.onLog?.(level, this.redact(message));
   }
 
-  async ensureStarted(): Promise<DesktopRuntimeStatusView> {
-    if (this.state === 'ready' && this.child && this.child.exitCode === null) {
-      return this.getStatus();
-    }
-    if (this.startPromise) {
-      return this.startPromise;
-    }
-    if (this.stopPromise) {
-      await this.stopPromise;
-    }
+  // ---------------------------------------------------------------------------
+  // Attachment lifecycle
+  // ---------------------------------------------------------------------------
 
-    this.shuttingDown = false;
-    this.startPromise = this.spawnAndHandshake().finally(() => {
-      this.startPromise = null;
-    });
-    return this.startPromise;
+  async ensureStarted(): Promise<DesktopRuntimeStatusView> {
+    return this.start(false);
   }
 
   async restart(): Promise<DesktopRuntimeStatusView> {
     await this.stop();
     this.restartCount += 1;
-    return this.ensureStarted();
+    return this.start(true);
+  }
+
+  /**
+   * Switches the shell to another node. Tears the current attachment down first (local child is
+   * terminated, remote SSE is aborted), resets the per-node event cursor, publishes the new node in
+   * the status stream so renderers drop node-bound state, then brings the new attachment up.
+   * The selection stays on the new node even when it cannot be reached; the error is reported in
+   * the status and the caller may switch back.
+   */
+  async switchNode(view: RuntimeNodeView, endpoint: RemoteRuntimeEndpoint | null): Promise<DesktopRuntimeStatusView> {
+    await this.stop();
+    if (this.startPromise) await this.startPromise.catch(() => undefined);
+
+    this.target = endpoint;
+    this.activeNode = { ...view, active: true };
+    this.restartCount = 0;
+    this.resetEventCursor();
+    this.protocolVersion = null;
+    this.dshVersion = null;
+    this.runtimeMode = null;
+    this.emitStatus();
+
+    return this.start(true);
   }
 
   async stop(): Promise<void> {
@@ -219,6 +312,7 @@ export class RuntimeSupervisor {
     }
 
     this.shuttingDown = true;
+    this.cancelReconnect();
     this.stopEventStream();
 
     const activeChild = this.child;
@@ -233,36 +327,145 @@ export class RuntimeSupervisor {
     return this.stopPromise;
   }
 
+  private async start(force: boolean): Promise<DesktopRuntimeStatusView> {
+    if (this.isReady()) return this.getStatus();
+    if (this.pendingStart()) return this.pendingStart()!;
+    if (
+      !force &&
+      this.target &&
+      this.lastAttachError &&
+      Date.now() - this.attachFailedAt < this.options.attachFailureCooldownMs
+    ) {
+      // Fail fast with the reported reason instead of re-probing (and waiting) on every RPC.
+      throw this.lastAttachError;
+    }
+    if (this.stopPromise) {
+      await this.stopPromise;
+    }
+    // A superseded start may still be settling; wait for it so only one attachment is ever in flight.
+    const settling = this.pendingStart();
+    if (settling) {
+      await settling.catch(() => undefined);
+      if (this.isReady()) return this.getStatus();
+      const raced = this.pendingStart();
+      if (raced) return raced;
+    }
+
+    this.shuttingDown = false;
+    const attempt = this.target ? this.attachRemote(this.target) : this.spawnAndHandshake();
+    this.startPromise = attempt
+      .then(
+        (status) => {
+          this.lastAttachError = null;
+          return status;
+        },
+        (err: unknown) => {
+          this.lastAttachError =
+            err instanceof DesktopBridgeError ? err : new DesktopBridgeError('RUNTIME_UNAVAILABLE', String(err));
+          this.attachFailedAt = Date.now();
+          throw err;
+        }
+      )
+      .finally(() => {
+        this.startPromise = null;
+      });
+    return this.startPromise;
+  }
+
+  private isReady(): boolean {
+    if (this.state !== 'ready' || !this.connected) return false;
+    if (this.connected.kind === 'local') return Boolean(this.child && this.child.exitCode === null);
+    return this.target !== null && this.target.id === this.connected.id;
+  }
+
+  /** Accessor so control-flow narrowing across `await` points does not hide concurrent starters. */
+  private pendingStart(): Promise<DesktopRuntimeStatusView> | null {
+    return this.startPromise;
+  }
+
+  private async attachRemote(endpoint: RemoteRuntimeEndpoint): Promise<DesktopRuntimeStatusView> {
+    const generation = ++this.generation;
+    this.state = 'starting';
+    this.lastError = null;
+    this.emitStatus();
+
+    const probe = await probeRemoteNode({
+      id: endpoint.id,
+      name: endpoint.name,
+      baseUrl: endpoint.baseUrl,
+      token: endpoint.token,
+    });
+    if (generation !== this.generation) throw supersededError();
+
+    if (!probe.ok) {
+      const message = probe.error ?? 'Remote node probe failed';
+      this.clearConnectionState('error', message);
+      throw new DesktopBridgeError(probe.errorCode ?? 'NODE_UNREACHABLE', message);
+    }
+
+    this.connected = endpoint;
+    this.protocolVersion = probe.protocolVersion ?? null;
+    this.dshVersion = probe.dshVersion ?? null;
+    this.runtimeMode = probe.runtimeMode ?? null;
+    this.state = 'ready';
+    this.lastError = null;
+    this.emitStatus();
+
+    if (this.subscriptions.size > 0) {
+      this.ensureEventStream(this.lastSeq);
+    }
+    return this.getStatus();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Renderer-facing operations
+  // ---------------------------------------------------------------------------
+
   async getHealth(): Promise<RuntimeHealthView> {
     await this.ensureStarted();
-    const response = await this.authorizedFetch('/v1/health', { method: 'GET' });
+    const { endpoint, generation } = this.captureRequest();
+    let response: Response;
+    try {
+      response = await fetchRuntime(endpoint, '/v1/health', { method: 'GET' });
+    } catch (err) {
+      this.noteTransportFailure(generation, err);
+      throw err;
+    }
     const payload = (await response.json()) as RuntimeHealthView;
-    const secrets = this.runtimeToken ? [this.runtimeToken] : [];
-    return sanitizeForRenderer(payload, secrets);
+    this.assertAttachment(generation);
+    return sanitizeForRenderer(payload, endpointSecrets(endpoint));
   }
 
   async rpc<R = unknown>(method: string, params: Record<string, unknown> = {}): Promise<R> {
     await this.ensureStarted();
+    const { endpoint, generation } = this.captureRequest();
     const id = `desktop-${++this.rpcIdCounter}`;
-    const response = await this.authorizedFetch('/v1/rpc', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', id, method, params }),
-    });
+    let response: Response;
+    try {
+      response = await fetchRuntime(endpoint, '/v1/rpc', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id, method, params }),
+      });
+    } catch (err) {
+      this.noteTransportFailure(generation, err);
+      throw err;
+    }
 
     const parsed = (await response.json()) as {
       result?: R;
-      error?: { code: number; message: string };
+      error?: { code?: number; message: string };
     };
-    const secrets = this.runtimeToken ? [this.runtimeToken] : [];
+    this.assertAttachment(generation);
 
     if (parsed.error) {
       throw new DesktopBridgeError(
         'INTERNAL_ERROR',
-        this.redact(`RPC ${method} failed (${parsed.error.code}): ${parsed.error.message}`)
+        this.redact(`RPC ${method} failed (${parsed.error.code}): ${parsed.error.message}`),
+        typeof parsed.error.code === 'number' ? parsed.error.code : undefined
       );
     }
-    return sanitizeForRenderer(parsed.result as R, secrets);
+    return sanitizeForRenderer(parsed.result as R, endpointSecrets(endpoint));
   }
 
   async compatRequest<R = unknown>(
@@ -271,15 +474,22 @@ export class RuntimeSupervisor {
     body?: Record<string, unknown>
   ): Promise<R> {
     await this.ensureStarted();
+    const { endpoint, generation } = this.captureRequest();
     const init: RequestInit = { method };
     if (body !== undefined && method !== 'GET') {
       init.headers = { 'Content-Type': 'application/json' };
       init.body = JSON.stringify(body);
     }
-    const response = await this.authorizedFetch(pathname, init);
+    let response: Response;
+    try {
+      response = await fetchRuntime(endpoint, pathname, init);
+    } catch (err) {
+      this.noteTransportFailure(generation, err);
+      throw err;
+    }
     const payload = (await response.json()) as R;
-    const secrets = this.runtimeToken ? [this.runtimeToken] : [];
-    return sanitizeForRenderer(payload, secrets);
+    this.assertAttachment(generation);
+    return sanitizeForRenderer(payload, endpointSecrets(endpoint));
   }
 
   async subscribeEvents(
@@ -319,7 +529,72 @@ export class RuntimeSupervisor {
     return this.subscriptions.size;
   }
 
+  // ---------------------------------------------------------------------------
+  // Request isolation helpers
+  // ---------------------------------------------------------------------------
+
+  private captureRequest(): CapturedRequest {
+    if (!this.isReady() || !this.connected) {
+      throw new DesktopBridgeError('RUNTIME_UNAVAILABLE', 'Runtime is not connected');
+    }
+    return { endpoint: this.connected, generation: this.generation };
+  }
+
+  /** Rejects a result that was produced against an attachment that has since been replaced. */
+  private assertAttachment(generation: number): void {
+    if (generation !== this.generation || !this.connected) {
+      throw new DesktopBridgeError('RUNTIME_UNAVAILABLE', 'Runtime attachment changed while the request was in flight');
+    }
+  }
+
+  /**
+   * Reflects a failed request on the *current* remote attachment: an unreachable node moves to
+   * `reconnecting` and gets one automatic re-attach, an authentication failure moves to `error`
+   * and waits for the user. Failures from a stale attachment are ignored.
+   */
+  private noteTransportFailure(generation: number, err: unknown): void {
+    if (generation !== this.generation || !this.connected || this.connected.kind !== 'remote') return;
+    const code = err instanceof DesktopBridgeError ? err.code : 'INTERNAL_ERROR';
+    const message = err instanceof DesktopBridgeError ? err.message : String(err);
+    if (code === 'NODE_UNREACHABLE') {
+      this.clearConnectionState('reconnecting', message);
+      this.scheduleReconnect();
+    } else if (code === 'NODE_AUTH_FAILED') {
+      this.clearConnectionState('error', message);
+    }
+  }
+
+  private scheduleReconnect(): void {
+    if (this.reconnectTimer || !this.target || this.shuttingDown) return;
+    const generation = this.generation;
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      if (generation !== this.generation || !this.target || this.state === 'ready') return;
+      void this.start(false).catch(() => undefined);
+    }, this.options.remoteReconnectDelayMs);
+    this.reconnectTimer.unref?.();
+  }
+
+  private cancelReconnect(): void {
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+  }
+
+  private resetEventCursor(): void {
+    this.lastSeq = 0;
+    for (const sub of this.subscriptions.values()) {
+      sub.lastDeliveredSeq = 0;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Local runtime process
+  // ---------------------------------------------------------------------------
+
   private async spawnAndHandshake(): Promise<DesktopRuntimeStatusView> {
+    const generation = this.generation;
     if (!fs.existsSync(this.options.launcherPath)) {
       const msg = `Runtime launcher not found at ${this.options.launcherPath}`;
       this.clearConnectionState('error', msg);
@@ -329,11 +604,13 @@ export class RuntimeSupervisor {
     fs.mkdirSync(this.options.dataDir, { recursive: true });
 
     const port = await allocateLoopbackPort();
+    if (generation !== this.generation) throw supersededError();
+
     const token = crypto.randomBytes(32).toString('hex');
 
     this.state = 'starting';
     this.lastError = null;
-    this.runtimeToken = token;
+    this.pendingLocalToken = token;
     this.emitStatus();
 
     const env: NodeJS.ProcessEnv = {
@@ -360,9 +637,20 @@ export class RuntimeSupervisor {
     this.spawnCount += 1;
 
     const handshake = await this.awaitHandshake(child, token, port);
+    if (generation !== this.generation || this.child !== child) {
+      await this.terminateChild(child);
+      throw supersededError();
+    }
 
-    this.runtimeHost = handshake.host;
-    this.runtimePort = handshake.port;
+    this.connected = {
+      kind: 'local',
+      id: LOCAL_ENDPOINT_ID,
+      name: this.activeNode.name,
+      host: handshake.host,
+      port: handshake.port,
+      token,
+    };
+    this.pendingLocalToken = null;
     this.protocolVersion = handshake.protocolVersion;
     this.dshVersion = handshake.dshVersion;
     this.runtimeMode = handshake.runtimeMode;
@@ -373,8 +661,7 @@ export class RuntimeSupervisor {
     child.once('exit', (code, signal) => {
       if (this.child === child) {
         this.child = null;
-        this.stopEventStream();
-        if (this.shuttingDown) {
+        if (this.shuttingDown || this.target) {
           this.clearConnectionState('stopped', null);
         } else {
           const reason = `Runtime process exited unexpectedly (code=${code ?? 'null'}, signal=${signal ?? 'null'})`;
@@ -411,7 +698,10 @@ export class RuntimeSupervisor {
         rlErr?.close();
         if (err) {
           void this.terminateChild(child);
-          this.clearConnectionState('error', err.message);
+          // A teardown that was requested (stop / switch) is not a runtime failure.
+          if (!this.shuttingDown) {
+            this.clearConnectionState('error', err.message);
+          }
           reject(err);
         } else if (result) {
           resolve(result);
@@ -493,9 +783,18 @@ export class RuntimeSupervisor {
   }
 
   private async terminateChild(child: ChildProcess): Promise<void> {
+    const release = () => {
+      // Only the attachment that still owns `child` may reset the connection state; a superseded
+      // child must not wipe the state of its successor.
+      if (this.child === child) {
+        this.child = null;
+        this.pendingLocalToken = null;
+        this.clearConnectionState('stopped', null);
+      }
+    };
+
     if (child.exitCode !== null || child.signalCode !== null) {
-      if (this.child === child) this.child = null;
-      this.clearConnectionState('stopped', null);
+      release();
       return;
     }
 
@@ -505,8 +804,7 @@ export class RuntimeSupervisor {
         if (done) return;
         done = true;
         clearTimeout(forceTimer);
-        if (this.child === child) this.child = null;
-        this.clearConnectionState('stopped', null);
+        release();
         resolve();
       };
 
@@ -526,48 +824,18 @@ export class RuntimeSupervisor {
   }
 
   private clearConnectionState(nextState: RuntimeLifecycleState, errorMessage: string | null): void {
-    this.runtimeHost = null;
-    this.runtimePort = null;
-    this.runtimeToken = null;
+    this.connected = null;
+    this.pendingLocalToken = null;
+    this.stopEventStream();
+    this.generation += 1;
     this.state = nextState;
     this.lastError = errorMessage ? this.redact(errorMessage) : null;
     this.emitStatus();
   }
 
-  private async authorizedFetch(pathname: string, init: RequestInit): Promise<Response> {
-    if (!this.runtimeHost || !this.runtimePort || !this.runtimeToken) {
-      throw new DesktopBridgeError('RUNTIME_UNAVAILABLE', 'Local runtime is not connected');
-    }
-
-    const url = `http://${this.runtimeHost}:${this.runtimePort}${pathname}`;
-    const headers = new Headers(init.headers);
-    headers.set('Authorization', `Bearer ${this.runtimeToken}`);
-
-    let response: Response;
-    try {
-      response = await fetch(url, { ...init, headers });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      throw new DesktopBridgeError('RUNTIME_UNAVAILABLE', this.redact(`Runtime request failed: ${msg}`));
-    }
-
-    if (!response.ok) {
-      let detail = '';
-      try {
-        const errPayload = (await response.json()) as { error?: string; code?: number };
-        if (errPayload?.error) {
-          detail = `: ${errPayload.error}${errPayload.code ? ` (${errPayload.code})` : ''}`;
-        }
-      } catch {
-        // Ignore non-JSON error body.
-      }
-      throw new DesktopBridgeError(
-        'RUNTIME_UNAVAILABLE',
-        this.redact(`Runtime HTTP ${response.status} on ${pathname}${detail}`)
-      );
-    }
-    return response;
-  }
+  // ---------------------------------------------------------------------------
+  // Event stream
+  // ---------------------------------------------------------------------------
 
   private ensureEventStream(requestedFromSeq: number): void {
     if (this.sseLoopPromise) {
@@ -578,13 +846,13 @@ export class RuntimeSupervisor {
         return;
       }
     }
-    if (!this.runtimeHost || !this.runtimePort || !this.runtimeToken) return;
+    if (!this.connected) return;
 
     const controller = new AbortController();
     this.sseAbortController = controller;
     const startSeq = Math.max(0, Math.min(requestedFromSeq, this.lastSeq || requestedFromSeq));
 
-    this.sseLoopPromise = this.consumeSseStream(startSeq, controller.signal).finally(() => {
+    this.sseLoopPromise = this.consumeSseStream(this.generation, this.connected, startSeq, controller.signal).finally(() => {
       if (this.sseAbortController === controller) {
         this.sseAbortController = null;
         this.sseLoopPromise = null;
@@ -600,25 +868,24 @@ export class RuntimeSupervisor {
     this.sseLoopPromise = null;
   }
 
-  private async consumeSseStream(fromSeq: number, signal: AbortSignal): Promise<void> {
-    if (!this.runtimeHost || !this.runtimePort || !this.runtimeToken) return;
-
-    const url = `http://${this.runtimeHost}:${this.runtimePort}/v1/rpc/events?fromSeq=${fromSeq}`;
+  private async consumeSseStream(
+    generation: number,
+    endpoint: RuntimeEndpoint,
+    fromSeq: number,
+    signal: AbortSignal
+  ): Promise<void> {
     let response: Response;
     try {
-      response = await fetch(url, {
+      response = await fetchRuntime(endpoint, `/v1/rpc/events?fromSeq=${fromSeq}`, {
         method: 'GET',
-        headers: {
-          Authorization: `Bearer ${this.runtimeToken}`,
-          Accept: 'text/event-stream',
-        },
+        headers: { Accept: 'text/event-stream' },
         signal,
       });
-    } catch {
+    } catch (err) {
+      if (!signal.aborted) this.noteTransportFailure(generation, err);
       return;
     }
-
-    if (!response.ok || !response.body) return;
+    if (!response.body) return;
 
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
@@ -634,7 +901,7 @@ export class RuntimeSupervisor {
         while (boundary !== -1) {
           const rawFrame = buffer.slice(0, boundary);
           buffer = buffer.slice(boundary + 2);
-          this.handleSseFrame(rawFrame);
+          this.handleSseFrame(generation, rawFrame);
           boundary = buffer.indexOf('\n\n');
         }
       }
@@ -647,9 +914,20 @@ export class RuntimeSupervisor {
         // Ignore cancel errors.
       }
     }
+
+    if (!signal.aborted && generation === this.generation) {
+      const label = endpoint.kind === 'remote' ? 'Remote node' : 'Runtime';
+      this.noteTransportFailure(
+        generation,
+        new DesktopBridgeError(endpoint.kind === 'remote' ? 'NODE_UNREACHABLE' : 'RUNTIME_UNAVAILABLE', `${label} event stream closed`)
+      );
+    }
   }
 
-  private handleSseFrame(rawFrame: string): void {
+  private handleSseFrame(generation: number, rawFrame: string): void {
+    // Frames read from a stream that belongs to a replaced attachment are dropped, never re-labelled.
+    if (generation !== this.generation || !this.connected) return;
+
     const dataLines: string[] = [];
     for (const line of rawFrame.split(/\r?\n/)) {
       if (line.startsWith('data:')) {
@@ -673,8 +951,7 @@ export class RuntimeSupervisor {
       this.lastSeq = ev.seq;
     }
 
-    const secrets = this.runtimeToken ? [this.runtimeToken] : [];
-    const safeEvent = sanitizeForRenderer(ev, secrets);
+    const safeEvent = sanitizeForRenderer(ev, endpointSecrets(this.connected));
 
     for (const sub of this.subscriptions.values()) {
       if (safeEvent.seq <= sub.lastDeliveredSeq) {

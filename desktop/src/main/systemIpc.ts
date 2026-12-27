@@ -1,9 +1,18 @@
 import type { CredentialStatusView, DesktopCredentialStore } from './credentialStore.js';
+import { ALLOWED_CREDENTIAL_SLOTS, isNodeCredentialSlot } from './credentialStore.js';
+import { DesktopBridgeError } from '../shared/bridge.js';
 import { getMigrationStatusView } from './dataMigration.js';
 import type { IpcMainLike } from './ipcBridge.js';
 import type { AuthorizedFileDescriptor, NativeFileAccessService } from './nativeFiles.js';
 import { authorizeIpcSender, type SecurityOriginOptions } from './security.js';
 import type { SystemShellStatusView } from './systemShell.js';
+
+/** Generic credential IPC only touches model/provider slots; remote-node tokens use the node path. */
+function assertFixedCredentialSlot(rawSlot: unknown): void {
+  if (isNodeCredentialSlot(rawSlot) || typeof rawSlot !== 'string' || !(ALLOWED_CREDENTIAL_SLOTS as readonly string[]).includes(rawSlot)) {
+    throw new DesktopBridgeError('INVALID_PARAMS', 'Invalid or disallowed credential slot');
+  }
+}
 
 export const SYSTEM_IPC_CHANNELS = {
   CAPABILITIES: 'argo:system:capabilities',
@@ -137,6 +146,7 @@ export function registerSystemIpcHandlers(options: RegisterSystemIpcOptions): Sy
 
   ipcMain.handle(SYSTEM_IPC_CHANNELS.CREDENTIALS_STATUS, async (event, rawSlot: unknown): Promise<CredentialStatusView> => {
     authorizeIpcSender(event, trustedWebContentsIds, securityOptions);
+    assertFixedCredentialSlot(rawSlot);
     return credentialStore.getStatus(rawSlot);
   });
 
@@ -149,12 +159,14 @@ export function registerSystemIpcHandlers(options: RegisterSystemIpcOptions): Sy
     SYSTEM_IPC_CHANNELS.CREDENTIALS_SET,
     async (event, rawSlot: unknown, rawSecret: unknown): Promise<CredentialStatusView> => {
       authorizeIpcSender(event, trustedWebContentsIds, securityOptions);
+      assertFixedCredentialSlot(rawSlot);
       return credentialStore.setSecret(rawSlot, rawSecret);
     }
   );
 
   ipcMain.handle(SYSTEM_IPC_CHANNELS.CREDENTIALS_DELETE, async (event, rawSlot: unknown): Promise<CredentialStatusView> => {
     authorizeIpcSender(event, trustedWebContentsIds, securityOptions);
+    assertFixedCredentialSlot(rawSlot);
     return credentialStore.deleteSecret(rawSlot);
   });
 

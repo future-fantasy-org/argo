@@ -1,4 +1,5 @@
-import { organizationOf } from './organizations'
+import { desktop } from './DesktopNodePane'
+import { organizationOf, selectWorkspaceNode } from './organizations'
 import { Blank } from './ui'
 import { PageView, Today, WorkPage } from './Work'
 import { Library } from './Files'
@@ -236,8 +237,23 @@ function App() {
 
 const root = createRoot(document.getElementById('root')!)
 if (import.meta.hot) import.meta.hot.dispose(() => root.unmount())
-root.render(
-  <Provider>
-    <App />
-  </Provider>,
-)
+function mount(nodeId: string) {
+  selectWorkspaceNode(nodeId)
+  root.render(<Provider key={nodeId}><App /></Provider>)
+}
+
+if (desktop?.listNodes) {
+  let current: string | undefined
+  const showNode = (id: string) => {
+    if (current === id) return
+    current = id
+    mount(id)
+  }
+  const off = desktop.onHostStatus(status => showNode(status.node.id))
+  if (import.meta.hot) import.meta.hot.dispose(off)
+  void desktop.getHostStatus().then(status => {
+    if (!current) showNode(status.node.id)
+  }).catch(() => {
+    if (!current) showNode('disconnected')
+  })
+} else mount('local')

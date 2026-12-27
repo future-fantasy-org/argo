@@ -1,3 +1,4 @@
+import { DesktopNodePane } from './DesktopNodePane'
 import { useEffect, useState, type FormEvent } from 'react'
 import { KeyRound, ShieldCheck } from 'lucide-react'
 import {
@@ -171,13 +172,14 @@ export function FirstRunSetupModal({
             </h2>
             <div style={{ fontSize: 12.5, color: 'var(--muted, #6b7280)', marginTop: 2 }}>
               {t(
-                '本地 DSH 运行时已就绪。输入 API Key 并验证连接即可进入工作台。',
-                'Local DSH runtime is ready. Enter your API Key and verify connection to start.',
+                '请确认当前节点后配置模型。输入 API Key 并验证连接即可进入工作台。',
+                'Verify the selected node first. Enter your API Key and verify connection to start.',
               )}
             </div>
           </div>
         </div>
 
+        <DesktopNodePane t={t} setup />
         {migrationReauth && (
           <div
             data-testid="first-run-migration-note"
