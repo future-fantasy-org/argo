@@ -172,11 +172,26 @@ jobs:
         if: needs.prepare.outputs.desktop == 'electron'
       - name: Package and test Electron from its distribution archive
         if: needs.prepare.outputs.desktop == 'electron'
+        timeout-minutes: 12
         shell: bash
         env:
           TAG: ${{ needs.prepare.outputs.tag }}
         run: |
           node desktop/scripts/package.mjs "$TAG"
+          # The hosted runner's login keychain can prompt for a password on first use.
+          # Both launches must share a real, unlocked Keychain, without UI prompts.
+          keychain="$RUNNER_TEMP/argo-test.keychain-db"
+          previous="$(security default-keychain -d user | cut -d '"' -f 2)"
+          password="$(openssl rand -hex 32)"
+          security create-keychain -p "$password" "$keychain"
+          cleanup() {
+            security default-keychain -d user -s "$previous"
+            security delete-keychain "$keychain"
+          }
+          trap cleanup EXIT
+          security unlock-keychain -p "$password" "$keychain"
+          unset password
+          security default-keychain -d user -s "$keychain"
           node acceptance/desktop-package.mjs dist/desktop/*.dmg
           mkdir -p dist/apple
           mv dist/desktop/*.dmg dist/apple/
@@ -360,6 +375,7 @@ jobs:
         if: needs.prepare.outputs.desktop == 'electron'
       - name: Package and test Electron from its distribution archive
         if: needs.prepare.outputs.desktop == 'electron'
+        timeout-minutes: 12
         shell: bash
         env:
           TAG: ${{ needs.prepare.outputs.tag }}

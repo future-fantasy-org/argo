@@ -43,7 +43,11 @@ try {
   assert.match(baseUrl, /^http:\/\/127\.0\.0\.1:\d+$/)
   const executablePath = installArchive(archive, directory)
   const env = isolatedEnvironment(directory)
+  // Allow macOS to locate the disposable runner's unlocked Keychain.
+  // The profile and DSH state still use separate temporary directories.
+  if (process.platform === 'darwin' && process.env.GITHUB_ACTIONS && !mockKeychain) env.HOME = process.env.HOME
   for (const phase of ['clean', 'restart']) {
+    console.log(`Starting installed application (${phase})`)
     const start = performance.now()
     const app = await electron.launch({
       executablePath, env, cwd: directory, timeout: FIRST_WINDOW_MS,
@@ -68,13 +72,17 @@ try {
       assert.match(page.url(), /^argo-app:\/\/renderer\//)
       assert(await app.evaluate(({ app }) => app.isPackaged))
       assert(await page.evaluate(() => !window.process && !window.require && !window.ipcRenderer))
-      pid = bundledHost(app.process().pid, directory)
+      // Playwright's launch process can be cmd.exe on Windows.
+      const electronPid = await app.evaluate(() => process.pid)
+      pid = bundledHost(electronPid, directory)
+      console.log(`Verified embedded Node 24 host (${phase})`)
       if (phase === 'clean') {
         report.icon = await verifyInstalledIcon(executablePath)
         report.electronWorkingSetKiB = await app.evaluate(({ app }) =>
           app.getAppMetrics().reduce((total, proc) => total + proc.memory.workingSetSize, 0))
         report.system = await exerciseSystemIntegration(app, page, out)
-        assert.equal(bundledHost(app.process().pid, directory), pid)
+        assert.equal(bundledHost(electronPid, directory), pid)
+        console.log('System integration verified, starting delivery')
         marker = await deliver(page, baseUrl, out)
       } else {
         await verifyRestart(page, marker, out)

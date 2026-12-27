@@ -28,7 +28,9 @@ export function installArchive(archive, directory) {
   if (win) {
     assert.equal(process.arch, 'x64')
     assert.ok(archive.endsWith('-windows-x64.zip'))
-    execFileSync('tar.exe', ['-xf', archive, '-C', directory])
+    // Git Bash puts GNU tar first on PATH, and GNU tar reads "D:\dir\app.zip" as a remote host.
+    // Always extract with the Windows bsdtar so a drive letter is never treated as a host name.
+    execFileSync(join(process.env.SystemRoot, 'System32', 'tar.exe'), ['-xf', archive, '-C', directory])
     return join(directory, 'Argo.exe')
   }
 
@@ -89,12 +91,15 @@ export async function closeApplication(app, hostPid) {
   const main = app.process()
   if (main.exitCode === null && main.signalCode === null) {
     const exited = once(main, 'exit')
-    await Promise.race([app.close().catch(() => {}), delay(CLOSE_MS, undefined, { ref: false })])
+    // The DevTools connection can close slightly before the OS reports process exit.
+    void app.close().catch(() => {})
+    await Promise.race([exited, delay(CLOSE_MS, undefined, { ref: false })])
     if (main.exitCode === null && main.signalCode === null) {
       // Windows has no process groups: end the whole tree so the test itself orphans nothing.
       if (win) execFileSync('taskkill', ['/PID', String(main.pid), '/T', '/F'], { stdio: 'ignore' })
       else main.kill('SIGKILL')
       await exited
+      assert.fail('Application did not exit gracefully within 15 seconds')
     }
   }
   if (!hostPid) return
