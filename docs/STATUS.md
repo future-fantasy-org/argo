@@ -60,7 +60,7 @@ Argo 已完成 **统一运行时协议与内核模块化**、**macOS 与 Windows
 
 ## 5. 已知缺口与下一阶段重点
 
-桌面迁移 #36–#40 对应的 #41–#46 已合入，系统钥匙串桥接与候选包加固见 #49；#51 提供图标统一、安装包验收脚本与演练入口，证据读取方式见[桌面架构决策](architecture/electron-desktop.md#候选包验收证据怎么读)。[发布切换](architecture/electron-desktop.md#升级与回退)需在双端候选包证据齐全后单独评审，在此之前自动发布继续只产出原生 macOS 与 Windows 包。以下运行时与验收工作独立延续。
+桌面迁移见 #41–#46，系统钥匙串桥接与候选包加固见 #49。#51 统一了小帆船图标，macOS 与 Windows 候选包均已通过[干净安装验收](architecture/electron-desktop.md#双端干净安装记录)。自动发布继续使用原生桌面包，完成[升级与回退演练](architecture/electron-desktop.md#升级与回退)后单独评审切换。以下运行时与验收工作独立延续。
 
 1. **端内嵌入式运行时闭环（`argo-host-embedded`）**：
    - 验证 iOS 与 Android 端内宿主的流式代理与后台恢复，补齐静态 Web 的 Dedicated Worker 与 OPFS。

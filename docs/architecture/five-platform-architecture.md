@@ -220,7 +220,7 @@ argo/
    - 待完成：彻底拆解 `runtime/src/plugin/index.ts`、落地单库 SQLite（WAL）持久化。
 2. **Phase 2：桌面端独立包闭环与移动端真源对齐（进行中）**
    - 已完成：`macos/` 与 `windows/` 随包内嵌便携 Node 24 + DSH 运行时；`ios/`、`android/`、`web/` 完成 UI 对齐与真实 HTTP 网关交付闭环；`desktop/` Electron 宿主、`web/` 共享工作台、系统集成、系统凭据桥接与双端候选包打包脚本已合入（#42–#46、#49），Linux CI 校验见 #43，#51 提供图标统一、安装包验收脚本与演练入口。
-   - 待完成：按 [Electron 桌面决策](electron-desktop.md) 补齐双端候选包的执行机验收记录，演练升级回退并评审发布切换；在此之前自动发布只构建原生桌面包。继续完善移动端工具能力。
+   - 待完成：按 [Electron 桌面决策](electron-desktop.md) 演练升级回退并评审发布切换。双端候选包已通过[干净安装验收](electron-desktop.md#双端干净安装记录)，切换前自动发布只构建原生桌面包。继续完善移动端工具能力。
 3. **Phase 3：全五端脱离网关独立运行（待推进）**
    - 完善 Android 无界面 WebView 的后台任务与恢复验证。
    - 在 `web/` 补齐纯静态 `Dedicated Web Worker` + OPFS 模式，与自托管 Node 模式并存。
