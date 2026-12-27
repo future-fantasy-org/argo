@@ -29,7 +29,7 @@ struct TodayView: View {
                      promptZh: "汇总本周当前项目进展与合同风险，整理一份包含风险和后续行动的周报。",
                      promptEn: "Summarize this week's project project progress, risks, and next steps."),
         TemplateChip(id: "meeting", titleZh: "准备会议", titleEn: "Prep meeting", icon: "calendar", color: Color(hex: 0x7C5CFF),
-                     promptZh: "根据排期表和沟通纪要，准备周五项目评审例会的议程与待确认项。",
+                     promptZh: "根据当前工作区进度与纪要，准备本周项目评审例会的议程与待确认项。",
                      promptEn: "Prepare Friday's review meeting agenda and open items from the schedule and notes."),
         TemplateChip(id: "email", titleZh: "起草邮件", titleEn: "Draft email", icon: "envelope", color: Color(hex: 0x16A47C),
                      promptZh: "基于当前项目延期说明，起草一封给客户的正式沟通邮件草稿。",
@@ -285,7 +285,7 @@ struct TodayView: View {
                             }
                         }
                     } else {
-                        // Show pending M-07 first, then works, then personal sessions
+                        // Show pending works first, then active works, then personal sessions
                         ForEach(store.spaceWorks) { work in
                             let pendingTask = work.tasks.first { $0.stage != .approved }
                             workbenchRow(

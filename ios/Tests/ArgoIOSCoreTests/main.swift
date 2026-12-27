@@ -12,7 +12,7 @@ func expect(_ condition: Bool, _ message: String) {
 func runAll() {
     let clean = ArgoMobileStore()
     expect(clean.docs.isEmpty && clean.platforms.isEmpty && clean.automations.isEmpty && clean.activeSpaceId == "local", "First run is empty")
-    let store = ArgoMobileStore(seed: true)
+    let store = TestSeedData.makeSeededStore()
 
     // 1. Honest isolation notice & initial empty state for Goals / Ideas
     expect(store.isolationNotice.contains("本地空间"), "Must honestly state local demo isolation")

@@ -7,7 +7,7 @@ public enum DshExecutionMode: String, CaseIterable, Codable, Sendable {
     public func label(_ lang: AppLanguage) -> String {
         switch self {
         case .live: return lang.t("真实 DSH（内置单进程）", "Real DSH (embedded runtime)")
-        case .offline: return lang.t("离线演示模式（Mock）", "Offline preview (Mock)")
+        case .offline: return lang.t("离线模式（未连接运行时）", "Offline (runtime disconnected)")
         }
     }
 }
