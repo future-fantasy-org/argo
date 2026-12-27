@@ -40,6 +40,7 @@ import {
 } from '../protocol.js';
 import { ArgoProviderConfigStore, DEFAULT_DEEPSEEK_MODEL } from '../kernel/config.js';
 import { createRunFailureDescriber } from './runFailure.js';
+import { isSessionOwnedError, releaseSession, settleWithin } from './sessionTeardown.js';
 import { WorkerPoolManager } from '../kernel/pool.js';
 import { ArgoProtocolRouter } from '../kernel/router.js';
 import { createNodeKvAdapter, createNodeSecretAdapter } from '../kernel/nodeAdapters.js';
@@ -405,16 +406,17 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
     runFailure.rememberSecret(input.apiKey);
     const updated = await providerConfig.update(input);
     resolvedModelRoute = null;
+    // `dispose()` is async: it stops the loop, unregisters the agent and only then releases the
+    // session's write handle. Resuming the same session before that completes fails with
+    // SessionAlreadyOwnedError, so the next send waits for the teardown instead of racing it.
+    const teardowns: Promise<void>[] = [];
     for (const [argoId, entry] of Array.from(liveByArgoId.entries())) {
       if (activeRunByDshId.has(entry.dshSessionId)) continue;
       liveByArgoId.delete(argoId);
       liveByDshId.delete(entry.dshSessionId);
-      try {
-        (entry.handle as { dispose?: () => void }).dispose?.();
-      } catch {
-        // ignore best-effort handle disposal
-      }
+      teardowns.push(releaseSession(entry.handle));
     }
+    await settleWithin(teardowns, 5_000);
     argoRouter.emit('config_update', { provider: updated });
     try {
       ctx.events.emit('llm/models-updated', ARGO_BYOK_PROVIDER);
@@ -1174,6 +1176,15 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
           errCode === 'ENOENT' ||
           errCode === 'SESSION_NOT_FOUND' ||
           /session.*not found|no such file|cannot find.*session/i.test(errMsg);
+        if (isSessionOwnedError(resumeErr)) {
+          // Another live handle still owns the session (e.g. a teardown in flight). Ask the
+          // caller to retry instead of surfacing an internal error.
+          const busy = new Error(
+            `SESSION_BUSY: DSH session ${existingRecord.dshFingerprint} is still being released; retry shortly`
+          );
+          (busy as NodeJS.ErrnoException).code = 'SESSION_BUSY';
+          throw busy;
+        }
         if (!isMissingPersistedSession) {
           throw resumeErr;
         }
@@ -2320,17 +2331,27 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
           });
         }
         ticket.outcome = null;
-        ticket.errorDetail = undefined;
-        ticket.errorCode = undefined;
         ticket.attentionQuestion = undefined;
         superagent.upsertTicket(ticket);
 
-        // Human reply uses the reserved priority slot directly on the existing worker session
-        const run = await dispatchTicketWorker(
-          ticket,
-          `[人类在订阅线程中的最新回复]\n${trimmedMessage}\n\n请继续在当前工作区推进，如有更新产物请写入 output/ 目录并总结。`,
-          body.docs ?? []
-        );
+        // Human reply uses the reserved priority slot directly on the existing worker session.
+        // The previous error stays on the ticket until the dispatch has actually started, so a
+        // blocked ticket always says why.
+        let run: RunStartResponse;
+        try {
+          run = await dispatchTicketWorker(
+            ticket,
+            `[人类在订阅线程中的最新回复]\n${trimmedMessage}\n\n请继续在当前工作区推进，如有更新产物请写入 output/ 目录并总结。`,
+            body.docs ?? []
+          );
+        } catch (err) {
+          const failure = runFailure.describe(err);
+          ticket.stage = 'blocked';
+          ticket.errorDetail = failure.detail;
+          ticket.errorCode = failure.code;
+          superagent.upsertTicket(ticket);
+          throw err;
+        }
         sendJson(res, 200, {
           ticket: superagent.getTicket(ticket.id),
           run,

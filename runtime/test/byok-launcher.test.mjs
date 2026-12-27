@@ -380,7 +380,7 @@ async function apiJson(runtime, method, pathname, body) {
   return { status: res.status, body: json, raw: text };
 }
 
-async function waitForTicketStage(runtime, ticketId, predicate, timeoutMs = 25000) {
+async function waitForTicketStage(runtime, ticketId, predicate, timeoutMs = 25000, pollMs = 150) {
   const deadline = Date.now() + timeoutMs;
   let last = null;
   while (Date.now() < deadline) {
@@ -390,7 +390,7 @@ async function waitForTicketStage(runtime, ticketId, predicate, timeoutMs = 2500
       last = ticket;
       if (predicate(ticket)) return ticket;
     }
-    await new Promise((r) => setTimeout(r, 150));
+    await new Promise((r) => setTimeout(r, pollMs));
   }
   throw new Error(`Timed out waiting for ticket ${ticketId}; last state: ${JSON.stringify(last)}`);
 }
@@ -752,6 +752,178 @@ test('resumes real DSH-persisted failed session from legacy deepseek-official ro
       ),
       'Resumed real DSH session must switch model/selection to saved BYOK model deepseek-flash'
     );
+  } finally {
+    if (rt) await rt.stop();
+    await modelServer.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('reconfiguring the provider and retrying at once never races the DSH session teardown', { timeout: 90000 }, async () => {
+  // Saving a config disposes the idle live session so the next send resumes it with the new route.
+  // `dispose()` releases the session's write handle asynchronously; a resume issued before that
+  // used to fail with "session ... is already owned by an active write handle" (HTTP 500).
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'argo-byok-teardown-'));
+  const dataDir = path.join(tmpDir, 'data');
+  const dshHome = path.join(tmpDir, 'dsh-home');
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.mkdirSync(dshHome, { recursive: true });
+
+  const modelServer = await startLoopbackModelServer();
+  const goodConfig = {
+    baseUrl: `http://127.0.0.1:${modelServer.port}/anthropic`,
+    protocol: 'anthropic',
+    model: 'deepseek-chat',
+    apiKey: 'sk-test-anthropic-1111',
+  };
+  const badConfig = { ...goodConfig, apiKey: 'sk-wrong-anthropic-0000' };
+  let rt = null;
+
+  const settle = (t) => t.stage === 'awaiting_review' && (t.responseText || '').includes('ANTHROPIC_OK:deepseek-chat');
+
+  try {
+    rt = await launchRealRuntime({ dataDir, dshHome });
+    assert.equal((await apiJson(rt, 'PUT', '/v1/config', goodConfig)).status, 200);
+    const created = await apiJson(rt, 'POST', '/v1/superagent/tickets', {
+      spaceId: 'local',
+      ownerId: 'owner',
+      chatKind: 'main',
+      title: 'Teardown race',
+      prompt: 'warm up the session',
+    });
+    const ticketId = created.body.ticket.id;
+    await waitForTicketStage(rt, ticketId, settle);
+
+    // Healthy idle session: re-save the config (same values) and reply without any pause.
+    for (let i = 0; i < 6; i++) {
+      assert.equal((await apiJson(rt, 'PUT', '/v1/config', goodConfig)).status, 200);
+      const reply = await apiJson(rt, 'POST', `/v1/superagent/tickets/${encodeURIComponent(ticketId)}/reply`, {
+        message: `immediate retry ${i}`,
+      });
+      assert.equal(reply.status, 200, `Immediate reply after config save failed: ${reply.status} ${reply.raw}`);
+      const done = await waitForTicketStage(rt, ticketId, settle);
+      assert.equal(done.dshSessionId, created.body.ticket.dshSessionId ?? done.dshSessionId);
+      assert.equal(done.errorCode, undefined);
+    }
+
+    // Failed run: spot the failure as early as possible, fix the key, and retry at once.
+    for (let i = 0; i < 4; i++) {
+      assert.equal((await apiJson(rt, 'PUT', '/v1/config', badConfig)).status, 200);
+      assert.equal(
+        (
+          await apiJson(rt, 'POST', `/v1/superagent/tickets/${encodeURIComponent(ticketId)}/reply`, {
+            message: `failing turn ${i}`,
+          })
+        ).status,
+        200
+      );
+      const blocked = await waitForTicketStage(rt, ticketId, (t) => t.stage === 'blocked', 30000, 1);
+      assert.equal(blocked.errorCode, 'INVALID_CREDENTIAL');
+
+      assert.equal((await apiJson(rt, 'PUT', '/v1/config', goodConfig)).status, 200);
+      const retry = await apiJson(rt, 'POST', `/v1/superagent/tickets/${encodeURIComponent(ticketId)}/reply`, {
+        message: `retry right after the failure ${i}`,
+      });
+      assert.equal(retry.status, 200, `Retry right after a failed turn returned ${retry.status}: ${retry.raw}`);
+      const recovered = await waitForTicketStage(rt, ticketId, settle);
+      assert.equal(recovered.errorDetail, undefined);
+      assert.equal(recovered.errorCode, undefined);
+    }
+  } finally {
+    if (rt) await rt.stop();
+    await modelServer.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('a reply that cannot be dispatched leaves the ticket blocked with the reason', { timeout: 60000 }, async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'argo-byok-keep-error-'));
+  const dataDir = path.join(tmpDir, 'data');
+  const dshHome = path.join(tmpDir, 'dsh-home');
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.mkdirSync(dshHome, { recursive: true });
+
+  const modelServer = await startLoopbackModelServer();
+  let rt = null;
+
+  try {
+    rt = await launchRealRuntime({ dataDir, dshHome });
+    const goodConfig = {
+      baseUrl: `http://127.0.0.1:${modelServer.port}/anthropic`,
+      protocol: 'anthropic',
+      model: 'deepseek-chat',
+      apiKey: 'sk-test-anthropic-1111',
+    };
+    assert.equal((await apiJson(rt, 'PUT', '/v1/config', goodConfig)).status, 200);
+
+    const docs = [{ id: 'doc-1', name: 'spec.md', version: 1, body: 'authorized material' }];
+    const created = await apiJson(rt, 'POST', '/v1/superagent/tickets', {
+      spaceId: 'local',
+      ownerId: 'owner',
+      chatKind: 'side',
+      title: 'Keep error',
+      prompt: 'work with the attached spec',
+      docs,
+    });
+    const ticketId = created.body.ticket.id;
+    await waitForTicketStage(
+      rt,
+      ticketId,
+      (t) => t.stage === 'awaiting_review' && (t.responseText || '').includes('ANTHROPIC_OK:deepseek-chat')
+    );
+
+    // Fail a turn, then send a reply that the runtime must refuse (narrowing authorized docs):
+    // every other reply on this ticket carries the same docs it was created with.
+    assert.equal((await apiJson(rt, 'PUT', '/v1/config', { ...goodConfig, apiKey: 'sk-wrong-anthropic-0000' })).status, 200);
+    assert.equal(
+      (
+        await apiJson(rt, 'POST', `/v1/superagent/tickets/${encodeURIComponent(ticketId)}/reply`, {
+          message: 'failing turn',
+          docs,
+        })
+      ).status,
+      200
+    );
+    const blocked = await waitForTicketStage(rt, ticketId, (t) => t.stage === 'blocked');
+    assert.equal(blocked.errorCode, 'INVALID_CREDENTIAL');
+
+    assert.equal((await apiJson(rt, 'PUT', '/v1/config', goodConfig)).status, 200);
+    const refused = await apiJson(rt, 'POST', `/v1/superagent/tickets/${encodeURIComponent(ticketId)}/reply`, {
+      message: 'retry without the authorized spec',
+      docs: [],
+    });
+    assert.equal(refused.status, 409, `Expected 409 for narrowed docs, got ${refused.status}: ${refused.raw}`);
+    assert.equal(refused.body.code, 'CONTEXT_ISOLATION_REQUIRED');
+
+    // The refused reply must not leave a blocked ticket without a reason: the ticket now
+    // carries the refusal itself (not a blank error, and not a stale one).
+    const after = await waitForTicketStage(rt, ticketId, (t) => t.stage === 'blocked');
+    assert.equal(after.stage, 'blocked');
+    assert.equal(typeof after.errorCode, 'string', 'A refused dispatch must project an errorCode');
+    assert.ok(
+      (after.errorDetail || '').includes('CONTEXT_ISOLATION_REQUIRED'),
+      `A refused dispatch must record the refusal, got: ${after.errorDetail}`
+    );
+    assert.ok(
+      !(after.errorDetail || '').includes('sk-wrong-anthropic-0000') && !(after.errorDetail || '').includes('sk-test-anthropic-1111'),
+      'No credential may appear in errorDetail'
+    );
+
+    // The same text can then be retried once the docs are supplied again.
+    const retried = await apiJson(rt, 'POST', `/v1/superagent/tickets/${encodeURIComponent(ticketId)}/reply`, {
+      message: 'retry without the authorized spec',
+      docs,
+    });
+    assert.equal(retried.status, 200, `Retry with docs failed: ${retried.status} ${retried.raw}`);
+    const recovered = await waitForTicketStage(
+      rt,
+      ticketId,
+      (t) => t.stage === 'awaiting_review' && (t.responseText || '').includes('ANTHROPIC_OK:deepseek-chat')
+    );
+    assert.equal(recovered.errorCode, undefined);
+    // The refused text never reached the model, so its identical retry must not duplicate the bubble.
+    const userMessages = recovered.messages.filter((m) => m.role === 'user');
+    assert.equal(userMessages.filter((m) => m.text === 'retry without the authorized spec').length, 1);
   } finally {
     if (rt) await rt.stop();
     await modelServer.close();
