@@ -138,6 +138,8 @@ public sealed class SuperAgentTicket
     [JsonPropertyName("messages")] public List<TicketMessage> Messages { get; set; } = [];
     [JsonPropertyName("artifacts")] public List<WorkspaceArtifact> Artifacts { get; set; } = [];
     [JsonPropertyName("errorDetail")] public string? ErrorDetail { get; set; }
+    // Runtime-projected ARGO_RUN_ERROR_CODES; authoritative over ErrorDetail text.
+    [JsonPropertyName("errorCode")] public string? ErrorCode { get; set; }
     [JsonPropertyName("createdAt")] public string CreatedAt { get; set; } = "";
     [JsonPropertyName("updatedAt")] public string UpdatedAt { get; set; } = "";
 
@@ -343,10 +345,53 @@ public sealed class DshRuntimeClient : IArgoRuntimeTransport
         }
     }
 
+    private static async Task EnsureSuccessOrThrowAsync(HttpResponseMessage resp, CancellationToken ct)
+    {
+        if (resp.IsSuccessStatusCode) return;
+        string? errorCode = null;
+        string? serverMessage = null;
+        try
+        {
+            var raw = await resp.Content.ReadAsStringAsync(ct);
+            if (!string.IsNullOrWhiteSpace(raw))
+            {
+                using var doc = JsonDocument.Parse(raw);
+                if (doc.RootElement.ValueKind == JsonValueKind.Object)
+                {
+                    if (doc.RootElement.TryGetProperty("code", out var c) && c.ValueKind == JsonValueKind.String)
+                        errorCode = c.GetString();
+                    if (doc.RootElement.TryGetProperty("error", out var e))
+                    {
+                        if (e.ValueKind == JsonValueKind.String)
+                            serverMessage = e.GetString();
+                        else if (e.ValueKind == JsonValueKind.Object)
+                        {
+                            if (e.TryGetProperty("code", out var ec) && ec.ValueKind == JsonValueKind.String)
+                                errorCode ??= ec.GetString();
+                            if (e.TryGetProperty("message", out var em) && em.ValueKind == JsonValueKind.String)
+                                serverMessage = em.GetString();
+                        }
+                    }
+                    if (string.IsNullOrWhiteSpace(serverMessage)
+                        && doc.RootElement.TryGetProperty("message", out var m)
+                        && m.ValueKind == JsonValueKind.String)
+                    {
+                        serverMessage = m.GetString();
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // Non-JSON error response; fall back to status code classification
+        }
+        throw new DshHttpException(resp.StatusCode, errorCode, serverMessage);
+    }
+
     public async Task<ArgoProviderConfigView> GetProviderConfigAsync(CancellationToken ct = default)
     {
         var resp = await _http.GetAsync($"{BaseUrl}/v1/config", ct);
-        resp.EnsureSuccessStatusCode();
+        await EnsureSuccessOrThrowAsync(resp, ct);
         var json = await resp.Content.ReadAsStringAsync(ct);
         return JsonSerializer.Deserialize<ArgoProviderConfigView>(json, JsonOpts)!;
     }
@@ -359,7 +404,7 @@ public sealed class DshRuntimeClient : IArgoRuntimeTransport
         if (!string.IsNullOrWhiteSpace(protocol)) payload["protocol"] = protocol;
         using var content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
         var resp = await _http.PutAsync($"{BaseUrl}/v1/config", content, ct);
-        resp.EnsureSuccessStatusCode();
+        await EnsureSuccessOrThrowAsync(resp, ct);
         var json = await resp.Content.ReadAsStringAsync(ct);
         return JsonSerializer.Deserialize<ArgoProviderConfigView>(json, JsonOpts)!;
     }
@@ -379,7 +424,7 @@ public sealed class DshRuntimeClient : IArgoRuntimeTransport
     {
         var qs = string.IsNullOrWhiteSpace(spaceId) ? "" : $"?spaceId={Uri.EscapeDataString(spaceId)}";
         var resp = await _http.GetAsync($"{BaseUrl}/v1/pool/overview{qs}", ct);
-        resp.EnsureSuccessStatusCode();
+        await EnsureSuccessOrThrowAsync(resp, ct);
         var json = await resp.Content.ReadAsStringAsync(ct);
         return JsonSerializer.Deserialize<ArgoPoolSnapshot>(json, JsonOpts)!;
     }
@@ -387,7 +432,7 @@ public sealed class DshRuntimeClient : IArgoRuntimeTransport
     public async Task<SuperAgentOverviewResponse> GetOverviewAsync(string spaceId, CancellationToken ct = default)
     {
         var resp = await _http.GetAsync($"{BaseUrl}/v1/superagent/overview?spaceId={Uri.EscapeDataString(spaceId)}", ct);
-        resp.EnsureSuccessStatusCode();
+        await EnsureSuccessOrThrowAsync(resp, ct);
         var json = await resp.Content.ReadAsStringAsync(ct);
         return JsonSerializer.Deserialize<SuperAgentOverviewResponse>(json, JsonOpts)!;
     }
@@ -397,7 +442,7 @@ public sealed class DshRuntimeClient : IArgoRuntimeTransport
         var body = JsonSerializer.Serialize(new { acceptMode, maxConcurrency });
         using var content = new StringContent(body, Encoding.UTF8, "application/json");
         var resp = await _http.PostAsync($"{BaseUrl}/v1/superagent/policy", content, ct);
-        resp.EnsureSuccessStatusCode();
+        await EnsureSuccessOrThrowAsync(resp, ct);
         var json = await resp.Content.ReadAsStringAsync(ct);
         return JsonSerializer.Deserialize<SuperAgentPolicy>(json, JsonOpts)!;
     }
@@ -422,7 +467,7 @@ public sealed class DshRuntimeClient : IArgoRuntimeTransport
         });
         using var content = new StringContent(body, Encoding.UTF8, "application/json");
         var resp = await _http.PostAsync($"{BaseUrl}/v1/superagent/tickets", content, ct);
-        resp.EnsureSuccessStatusCode();
+        await EnsureSuccessOrThrowAsync(resp, ct);
         var json = await resp.Content.ReadAsStringAsync(ct);
         return JsonSerializer.Deserialize<CreateTicketResponse>(json, JsonOpts)!;
     }
@@ -442,7 +487,7 @@ public sealed class DshRuntimeClient : IArgoRuntimeTransport
         });
         using var content = new StringContent(body, Encoding.UTF8, "application/json");
         var resp = await _http.PostAsync($"{BaseUrl}/v1/superagent/tickets/{Uri.EscapeDataString(ticketId)}/reply", content, ct);
-        resp.EnsureSuccessStatusCode();
+        await EnsureSuccessOrThrowAsync(resp, ct);
         var json = await resp.Content.ReadAsStringAsync(ct);
         return JsonSerializer.Deserialize<ReplyTicketResponse>(json, JsonOpts)!;
     }
@@ -450,13 +495,13 @@ public sealed class DshRuntimeClient : IArgoRuntimeTransport
     public async Task DeleteTicketAsync(string ticketId, CancellationToken ct = default)
     {
         var resp = await _http.DeleteAsync($"{BaseUrl}/v1/superagent/tickets/{Uri.EscapeDataString(ticketId)}", ct);
-        resp.EnsureSuccessStatusCode();
+        await EnsureSuccessOrThrowAsync(resp, ct);
     }
 
     public async Task<SuperAgentTicket> ApproveTicketAsync(string ticketId, CancellationToken ct = default)
     {
         var resp = await _http.PostAsync($"{BaseUrl}/v1/superagent/tickets/{Uri.EscapeDataString(ticketId)}/approve", null, ct);
-        resp.EnsureSuccessStatusCode();
+        await EnsureSuccessOrThrowAsync(resp, ct);
         var json = await resp.Content.ReadAsStringAsync(ct);
         return JsonSerializer.Deserialize<SuperAgentTicket>(json, JsonOpts)!;
     }
@@ -464,7 +509,7 @@ public sealed class DshRuntimeClient : IArgoRuntimeTransport
     public async Task<SuperAgentTicket> StopTicketAsync(string ticketId, CancellationToken ct = default)
     {
         var resp = await _http.PostAsync($"{BaseUrl}/v1/superagent/tickets/{Uri.EscapeDataString(ticketId)}/stop", null, ct);
-        resp.EnsureSuccessStatusCode();
+        await EnsureSuccessOrThrowAsync(resp, ct);
         var json = await resp.Content.ReadAsStringAsync(ct);
         return JsonSerializer.Deserialize<SuperAgentTicket>(json, JsonOpts)!;
     }
@@ -473,7 +518,7 @@ public sealed class DshRuntimeClient : IArgoRuntimeTransport
     {
         var url = $"{BaseUrl}/v1/sessions/{Uri.EscapeDataString(argoSessionId)}/files/content?path={Uri.EscapeDataString(relPath)}";
         var resp = await _http.GetAsync(url, ct);
-        resp.EnsureSuccessStatusCode();
+        await EnsureSuccessOrThrowAsync(resp, ct);
         var json = await resp.Content.ReadAsStringAsync(ct);
         return JsonSerializer.Deserialize<ArtifactContentResponse>(json, JsonOpts)!;
     }
@@ -484,13 +529,13 @@ public sealed class DshRuntimeClient : IArgoRuntimeTransport
         var body = JsonSerializer.Serialize(new { content });
         using var httpContent = new StringContent(body, Encoding.UTF8, "application/json");
         var resp = await _http.PutAsync(url, httpContent, ct);
-        resp.EnsureSuccessStatusCode();
+        await EnsureSuccessOrThrowAsync(resp, ct);
     }
 
     public async Task<AgentProfileState> GetAgentProfileAsync(CancellationToken ct = default)
     {
         var resp = await _http.GetAsync($"{BaseUrl}/v1/agent/profile", ct);
-        resp.EnsureSuccessStatusCode();
+        await EnsureSuccessOrThrowAsync(resp, ct);
         var json = await resp.Content.ReadAsStringAsync(ct);
         return JsonSerializer.Deserialize<AgentProfileState>(json, JsonOpts)!;
     }
@@ -499,21 +544,21 @@ public sealed class DshRuntimeClient : IArgoRuntimeTransport
     {
         using var httpContent = new StringContent(JsonSerializer.Serialize(new { content }), Encoding.UTF8, "application/json");
         var resp = await _http.PutAsync($"{BaseUrl}/v1/agent/soul", httpContent, ct);
-        resp.EnsureSuccessStatusCode();
+        await EnsureSuccessOrThrowAsync(resp, ct);
     }
 
     public async Task SaveMemoryAsync(string content, CancellationToken ct = default)
     {
         using var httpContent = new StringContent(JsonSerializer.Serialize(new { content }), Encoding.UTF8, "application/json");
         var resp = await _http.PutAsync($"{BaseUrl}/v1/agent/memory", httpContent, ct);
-        resp.EnsureSuccessStatusCode();
+        await EnsureSuccessOrThrowAsync(resp, ct);
     }
 
     public async Task<AgentGoalItem> CreateGoalAsync(string title, string description, string category, CancellationToken ct = default)
     {
         using var httpContent = new StringContent(JsonSerializer.Serialize(new { title, description, category }), Encoding.UTF8, "application/json");
         var resp = await _http.PostAsync($"{BaseUrl}/v1/agent/goals", httpContent, ct);
-        resp.EnsureSuccessStatusCode();
+        await EnsureSuccessOrThrowAsync(resp, ct);
         var json = await resp.Content.ReadAsStringAsync(ct);
         return JsonSerializer.Deserialize<AgentGoalItem>(json, JsonOpts)!;
     }
@@ -522,7 +567,7 @@ public sealed class DshRuntimeClient : IArgoRuntimeTransport
     {
         using var httpContent = new StringContent(JsonSerializer.Serialize(new { instructions }), Encoding.UTF8, "application/json");
         var resp = await _http.PutAsync($"{BaseUrl}/v1/agent/feed-instructions", httpContent, ct);
-        resp.EnsureSuccessStatusCode();
+        await EnsureSuccessOrThrowAsync(resp, ct);
     }
 
     public async Task<GenerateFeedResponse> GenerateFeedAndIdeasAsync(string spaceId, string actorId, AppLanguage lang, CancellationToken ct = default)
@@ -530,7 +575,7 @@ public sealed class DshRuntimeClient : IArgoRuntimeTransport
         var payload = new { spaceId, actorId, language = lang == AppLanguage.En ? "en" : "zh" };
         using var httpContent = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
         var resp = await _http.PostAsync($"{BaseUrl}/v1/agent/feed/generate", httpContent, ct);
-        resp.EnsureSuccessStatusCode();
+        await EnsureSuccessOrThrowAsync(resp, ct);
         var json = await resp.Content.ReadAsStringAsync(ct);
         return JsonSerializer.Deserialize<GenerateFeedResponse>(json, JsonOpts)!;
     }
@@ -538,7 +583,7 @@ public sealed class DshRuntimeClient : IArgoRuntimeTransport
     public async Task<AgentFeedItem> ToggleFeedLikeAsync(string id, CancellationToken ct = default)
     {
         var resp = await _http.PostAsync($"{BaseUrl}/v1/agent/feed/{Uri.EscapeDataString(id)}/like", null, ct);
-        resp.EnsureSuccessStatusCode();
+        await EnsureSuccessOrThrowAsync(resp, ct);
         var json = await resp.Content.ReadAsStringAsync(ct);
         return JsonSerializer.Deserialize<AgentFeedItem>(json, JsonOpts)!;
     }
@@ -547,7 +592,7 @@ public sealed class DshRuntimeClient : IArgoRuntimeTransport
     {
         using var httpContent = new StringContent(JsonSerializer.Serialize(new { feedback }), Encoding.UTF8, "application/json");
         var resp = await _http.PostAsync($"{BaseUrl}/v1/agent/feed/{Uri.EscapeDataString(id)}/feedback", httpContent, ct);
-        resp.EnsureSuccessStatusCode();
+        await EnsureSuccessOrThrowAsync(resp, ct);
         var json = await resp.Content.ReadAsStringAsync(ct);
         return JsonSerializer.Deserialize<AgentFeedItem>(json, JsonOpts)!;
     }
@@ -558,7 +603,7 @@ public sealed class DshRuntimeClient : IArgoRuntimeTransport
     {
         using var req = new HttpRequestMessage(HttpMethod.Get, $"{BaseUrl}/v1/runs/{Uri.EscapeDataString(runId)}/events");
         using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
-        resp.EnsureSuccessStatusCode();
+        await EnsureSuccessOrThrowAsync(resp, ct);
 
         await using var stream = await resp.Content.ReadAsStreamAsync(ct);
         using var reader = new StreamReader(stream, Encoding.UTF8);
