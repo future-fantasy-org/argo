@@ -81,6 +81,16 @@ final class DesktopUI: XCTestCase {
         let data = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         app.launchEnvironment["ARGO_RUNTIME_DATA_DIR"] = data.path
         app.launchEnvironment["ARGO_SKIP_DEV_GATEWAY"] = "1"
+        // The app passes its environment to the bundled runtime. With ARGO_LIVE_UI=1 the live
+        // delivery runs against the loopback model double (acceptance/test-anthropic-model.mjs);
+        // without those variables the test stops at the composer.
+        let env = ProcessInfo.processInfo.environment
+        if let baseUrl = env["ARGO_LLM_BASE_URL"], let apiKey = env["ARGO_LLM_API_KEY"] {
+            app.launchEnvironment["ARGO_LLM_BASE_URL"] = baseUrl
+            app.launchEnvironment["ARGO_LLM_API_KEY"] = apiKey
+            app.launchEnvironment["ARGO_LLM_PROTOCOL"] = "anthropic"
+            app.launchEnvironment["ARGO_LLM_MODEL"] = env["ARGO_LLM_MODEL"] ?? "deepseek-chat"
+        }
         app.launch()
         defer { app.terminate() }
 
@@ -118,7 +128,8 @@ final class DesktopUI: XCTestCase {
         XCTAssertTrue(input.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["chat.send"].isEnabled)
 
-        let prompt = "Compute 639 + 278. Write just the answer to output/check9b.md"
+        // Same acceptance prompt as the Windows UIA run: the loopback model double only answers it.
+        let prompt = "Compute 913 + 246 and save only the number to output/check9win.md"
         typePromptReliably(prompt, into: input, app: app)
         XCTAssertTrue(app.buttons["chat.send"].isEnabled)
         attachScreenshot("03-composer", app: app)
@@ -132,12 +143,12 @@ final class DesktopUI: XCTestCase {
         XCTAssertTrue(approval.waitForExistence(timeout: 100), "Expected ticket.approve button once deliverable is awaiting review")
 
         let files = FileManager.default.enumerator(at: data, includingPropertiesForKeys: nil)!
-        let output = try XCTUnwrap(files.compactMap { $0 as? URL }.first { $0.lastPathComponent == "check9b.md" })
-        XCTAssertEqual(try String(contentsOf: output, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines), "917")
+        let output = try XCTUnwrap(files.compactMap { $0 as? URL }.first { $0.lastPathComponent == "check9win.md" })
+        XCTAssertEqual(try String(contentsOf: output, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines), "1159")
 
-        // 4. Before sign-off, manually open the deliverable preview, verify exact canvas AX controls & standalone 917 body, then close and verify closed
-        let fileCard = app.buttons.matching(NSPredicate(format: "label CONTAINS 'check9b.md'")).firstMatch
-        XCTAssertTrue(fileCard.waitForExistence(timeout: 15), "Expected check9b.md deliverable card")
+        // 4. Before sign-off, manually open the deliverable preview, verify exact canvas AX controls & standalone 1159 body, then close and verify closed
+        let fileCard = app.buttons.matching(NSPredicate(format: "label CONTAINS 'check9win.md'")).firstMatch
+        XCTAssertTrue(fileCard.waitForExistence(timeout: 15), "Expected check9win.md deliverable card")
         fileCard.click()
 
         let previewTab = app.buttons["canvas.tab.preview"]
@@ -146,15 +157,15 @@ final class DesktopUI: XCTestCase {
         let canvasBody = app.scrollViews["canvas.body"]
         XCTAssertTrue(
             previewTab.waitForExistence(timeout: 15) && editTab.exists && closePreview.exists,
-            "Expected document preview canvas toolbar (canvas.tab.preview / canvas.tab.edit / canvas.close) after clicking check9b.md"
+            "Expected document preview canvas toolbar (canvas.tab.preview / canvas.tab.edit / canvas.close) after clicking check9win.md"
         )
         XCTAssertTrue(canvasBody.waitForExistence(timeout: 10), "Expected canvas.body scroll view inside file preview")
         let standaloneAnswer = canvasBody.staticTexts.matching(
-            NSPredicate(format: "value == '917' OR label == '917'")
+            NSPredicate(format: "value == '1159' OR label == '1159'")
         ).firstMatch
         XCTAssertTrue(
             standaloneAnswer.waitForExistence(timeout: 10),
-            "Expected standalone staticText '917' inside canvas.body (must not match chat bubble paragraph)"
+            "Expected standalone staticText '1159' inside canvas.body (must not match chat bubble paragraph)"
         )
         attachScreenshot("04-file-preview", app: app)
 
@@ -180,7 +191,7 @@ final class DesktopUI: XCTestCase {
                let arr = try? JSONSerialization.jsonObject(with: raw) as? [[String: Any]] {
                 if arr.contains(where: { ticket in
                     let isSide = (ticket["chatKind"] as? String) == "side"
-                        || (ticket["prompt"] as? String)?.contains("check9b.md") == true
+                        || (ticket["prompt"] as? String)?.contains("check9win.md") == true
                     return isSide
                         && (ticket["stage"] as? String) == "ended"
                         && (ticket["outcome"] as? String) == "completed"

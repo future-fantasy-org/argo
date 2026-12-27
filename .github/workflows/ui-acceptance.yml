@@ -124,11 +124,28 @@ jobs:
         run: |
           HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
           (cd acceptance/apple && xcodegen generate)
-      - name: Run macOS DesktopUI XCUITest
+      - name: Run macOS DesktopUI XCUITest (bundled DSH + loopback model double)
         run: |
           mkdir -p output/macos .verify-artifacts/ui
           ln -sfn "$PWD/macos/build/Argo.app" .verify-artifacts/ui/Argo.app
-          TEST_RUNNER_ARGO_APP_PATH="$PWD/macos/build/Argo.app" xcodebuild test \
+          # Only the external model is a loopback double; the bundled DSH runs its own write tool.
+          node acceptance/test-anthropic-model.mjs > /tmp/argo-test-model.log 2>&1 &
+          TEST_MODEL_PID=$!
+          trap "kill $TEST_MODEL_PID 2>/dev/null || true" EXIT
+          for i in $(seq 1 30); do grep -q '"test-model-ready"' /tmp/argo-test-model.log && break; sleep 1; done
+          MODEL_URL="$(node -e '
+            const lines = require("fs").readFileSync("/tmp/argo-test-model.log", "utf8").split("\n").filter((l) => l.trim().startsWith("{"));
+            const ready = lines.map((l) => { try { return JSON.parse(l); } catch { return null; } }).find((o) => o && o.type === "test-model-ready");
+            if (!ready) { console.error("loopback test model did not start"); process.exit(1); }
+            console.log(ready.baseUrl);
+          ')"
+          echo "loopback test model at $MODEL_URL"
+          TEST_RUNNER_ARGO_APP_PATH="$PWD/macos/build/Argo.app" \
+          TEST_RUNNER_ARGO_LIVE_UI=1 \
+          TEST_RUNNER_ARGO_LLM_BASE_URL="$MODEL_URL/anthropic" \
+          TEST_RUNNER_ARGO_LLM_API_KEY="sk-argo-local-desktop-ui-only" \
+          TEST_RUNNER_ARGO_LLM_MODEL="deepseek-chat" \
+          xcodebuild test \
             -project acceptance/apple/ArgoAcceptance.xcodeproj \
             -scheme DesktopUI \
             -destination 'platform=macOS' \

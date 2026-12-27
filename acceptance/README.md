@@ -78,14 +78,21 @@ TEST_RUNNER_ARGO_RUNTIME_PORT=14310 xcodebuild test \
 
 ## macOS
 
-在可交互的已登录桌面运行 [DesktopUI](apple/DesktopUI.swift)。真实执行用例会检查 `check9b.md` 的磁盘正文、画布内独立的 917、预览和编辑按钮、关闭后可点击的签收按钮，以及 `ended/completed` 的最终记录。只做启动和交互检查时去掉 `TEST_RUNNER_ARGO_LIVE_UI=1`。
+在可交互的已登录桌面运行 [DesktopUI](apple/DesktopUI.swift)。真实执行用例会检查 `check9win.md` 的磁盘正文为 1159、画布内独立的 1159、预览和编辑按钮、关闭后可点击的签收按钮，以及 `ended/completed` 的最终记录。只做启动和交互检查时去掉 `TEST_RUNNER_ARGO_LIVE_UI=1`。
+
+真实执行有两种模型来源。设置 `TEST_RUNNER_ARGO_LLM_BASE_URL`、`TEST_RUNNER_ARGO_LLM_API_KEY` 和 `TEST_RUNNER_ARGO_LLM_MODEL` 时，应用把这几个变量交给随包运行时，使用[本机模型替身](test-anthropic-model.mjs)，工作流采用这种方式，只需要回环地址；不设置时沿用这台电脑上已登录的模型账号，会消耗真实用量。替身只应答固定的 913 + 246 验收提示，其余提示会被拒绝。
+
+应用默认窗口是 1280×820，显示器更小时右侧抽屉会被裁切（见 #34）。CI 先用 `displayplacer` 切到不小于 1280×900 的显示模式再运行。
 
 ```bash
+node acceptance/test-anthropic-model.mjs &        # 读取输出里的 baseUrl
 mkdir -p output/macos
 bash macos/scripts/bundle-app.sh --with-runtime
 codesign --force --deep --sign - macos/build/Argo.app
 (cd acceptance/apple && xcodegen generate)
 TEST_RUNNER_ARGO_APP_PATH="$PWD/macos/build/Argo.app" TEST_RUNNER_ARGO_LIVE_UI=1 \
+  TEST_RUNNER_ARGO_LLM_BASE_URL="http://127.0.0.1:<port>/anthropic" \
+  TEST_RUNNER_ARGO_LLM_API_KEY="sk-argo-local-desktop-ui-only" TEST_RUNNER_ARGO_LLM_MODEL=deepseek-chat \
   xcodebuild test -project acceptance/apple/ArgoAcceptance.xcodeproj \
   -scheme DesktopUI -destination 'platform=macOS' \
   -resultBundlePath output/macos/DesktopUI.xcresult
