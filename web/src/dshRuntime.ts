@@ -283,11 +283,12 @@ export async function replySuperagentTicket(
   ticketId: string,
   actorId: string,
   message: string,
+  docs?: Array<{ id: string; name: string; version: number; body: string }>,
 ): Promise<{ ticket: SuperAgentTicket; run: RunStart }> {
   const res = await fetch(`${getDshBaseUrl()}/v1/superagent/tickets/${encodeURIComponent(ticketId)}/reply`, {
     method: 'POST',
     headers: authHeaders(true),
-    body: JSON.stringify({ actorId, message }),
+    body: JSON.stringify({ actorId, message, ...(docs && docs.length > 0 ? { docs } : {}) }),
   })
   if (!res.ok) throw new Error(`HTTP ${res.status}`)
   return await res.json()

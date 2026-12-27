@@ -79,12 +79,5 @@ export function wakeAt(d: Data) {
 }
 export function ensureSpaces(d: Data) {
   const s = d.studio
-  s.active ??= 'qingyu'
-  if (!s.extraSpaces) {
-    s.extraSpaces = true
-    s.spaces.push(
-      { id: 'studio', name: '产品与设计', admin: 'lin', members: ['lin', 'zhou', 'su'] },
-      { id: 'growth', name: '增长研究', admin: 'chen', members: ['chen', 'li'] },
-    )
-  }
+  s.active ??= s.spaces[0]?.id ?? 'local'
 }

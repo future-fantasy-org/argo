@@ -61,8 +61,8 @@ export function Platforms() {
           <h2>{t('Argo 可以调用的平台', 'Platforms available to Argo')}</h2>
           <p>
             {t(
-              '连接仅供本机演示。可替换示例内容，下一次执行会读取你的新快照。',
-              'Local demo connections. Replace the sample with your own snapshot for the next run.',
+              '连接仅读取你在本机导入的快照。更新快照后，下一次执行会读取新内容。',
+              'Connections read snapshots imported locally. Update a snapshot to use it in the next run.',
             )}
           </p>
         </div>
@@ -267,7 +267,7 @@ export function Connector({ id }: { id: Platform }) {
             <small className="muted block">{info.area}</small>
           </span>
         </span>
-        <span className="subtle-tag">{t('本地演示', 'Local demo')}</span>
+        <span className="subtle-tag">{t('本地快照', 'Local snapshot')}</span>
       </div>
       <dl className="confirm-table">
         <dt>{t('读取范围', 'Read scope')}</dt>
@@ -421,8 +421,8 @@ export function Tools() {
       <div className="notice">
         <ShieldCheck size={17} />
         {t(
-          '本地读取无需逐次申请。写回仅作用于示例副本，审批仅对指定内容的这一次操作有效。',
-          'Local reads need no extra approval. Every demo write requires a one-time decision for the exact content.',
+          '本地读取无需逐次申请。写回仅作用于本地快照，审批仅对指定内容的这一次操作有效。',
+          'Local reads need no extra approval. Every local write requires a one-time decision for the exact content.',
         )}
       </div>
       <div className="stack-list">

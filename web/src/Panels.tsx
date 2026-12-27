@@ -568,8 +568,8 @@ function InfoPanel() {
           <p className="hint demo-note">
             <LockKeyhole size={13} />
             {t(
-              '本地演示 · 仅使用示例回复，未连接企业服务。',
-              'Local demo · Sample replies only. Enterprise services are offline.',
+              '本地空间 · 数据仅保存在本机浏览器中。',
+              'Local workspace · Data stays in this browser.',
             )}
           </p>
         )}

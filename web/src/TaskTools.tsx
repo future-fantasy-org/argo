@@ -557,7 +557,7 @@ export function InspectRun({ d }: { d: Dialog }) {
           {space.name} · {person(a.by).name}
         </dd>
         <dt>DSH ID</dt>
-        <dd>{t('尚未核实 · 本地演示', 'Unverified · local demo')}</dd>
+        <dd>{t('尚未核实 · 本地空间', 'Unverified · local workspace')}</dd>
         <dt>{t('交付次数', 'Deliveries')}</dt>
         <dd>{a.versions.length}</dd>
       </dl>

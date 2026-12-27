@@ -1,7 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { initial, translator } from '../src/model.ts'
-import { ensureSpaces, switchArea } from '../src/workspaces.ts'
+import { translator, people, channels } from '../src/model.ts'
+import { newLocalOrganization, organizations } from '../src/organizations.ts'
+import { switchArea } from '../src/workspaces.ts'
+import { createSeededTestData as initial, ensureTestSpaces as ensureSpaces } from './fixtures.ts'
 import { answer, submitTemplate, withdrawTemplate } from '../src/policy.ts'
 import { scheduleIssues, trigger } from '../src/studio.ts'
 import { published, canUseMethod } from '../src/publishing.ts'
@@ -37,7 +39,7 @@ test('template reviews are workspace- and version-bound, with no self approvals 
   assert(published(d, m, 'zhou'))
   switchArea(d, 'studio')
   assert(!canUseMethod(d, m, 'zhou'))
-  switchArea(d, 'qingyu')
+  switchArea(d, 'test-space')
   assert(published(d, m, 'zhou'))
   d.studio.templates[0].prompt = 'Changed'
   assert(!published(d, m, 'zhou'))
@@ -87,4 +89,19 @@ test('local preview cleanup skips held versions and other profiles and organizat
   assert.equal(scanPreviews('a', 'zhou').free, 0)
   assert.equal(scanPreviews('b', 'lin').free, 1)
   resetPreviews('b')
+})
+
+test('production clean workspace starts with local owner only and zero fabricated demo data', () => {
+  const clean = newLocalOrganization()
+  assert.equal(organizations.length, 1)
+  assert.equal(organizations[0].id, 'local')
+  assert.equal(clean.works.length, 0)
+  assert.equal(clean.docs.length, 0)
+  assert.equal(clean.messages.length, 0)
+  assert.equal(clean.studio.runs.length, 0)
+  assert.equal(clean.studio.schedules.length, 0)
+  assert.deepEqual(clean.studio.admins, ['owner'])
+  assert.equal(clean.studio.spaces.length, 1)
+  assert.equal(clean.studio.spaces[0].id, 'local')
+  assert.deepEqual(clean.studio.spaces[0].members, ['owner'])
 })

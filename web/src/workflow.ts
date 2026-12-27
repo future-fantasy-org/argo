@@ -8,7 +8,6 @@ import {
   padded,
   person,
   ready,
-  secondText,
   taskPair,
   uid,
 } from './model.ts'
@@ -45,7 +44,7 @@ export const emptyDraft = (
     {
       title: '',
       by: who,
-      reviewer: db ? (activePeople(db).find((p) => p.id !== who)?.id ?? who) : who === 'lin' ? 'zhou' : 'lin',
+      reviewer: db ? (activePeople(db).find((p) => p.id !== who)?.id ?? who) : who,
     },
   ],
 })
@@ -192,29 +191,10 @@ export function start(db: Data, id: string, who: string, v: number, note: string
   event(db, who, '确认执行任务', 'Started task', task.id, now)
   return true
 }
-// Locally deterministic text for the preview. No model endpoint or external transmission.
+// Locally deterministic text for offline task previews. No external transmission.
 export function previewText(w: Work, task: Task) {
   const zh = task.language === 'zh'
-  if (task.id === 'T-2' && w.sample) {
-    if (task.versions.length === 1 && !task.extra) return secondText
-    return (
-      secondText +
-      '\n\n' +
-      (task.extra?.trim() || latest(task)?.note?.trim() || '如有其他安排，请告知我们，以便及时协调。')
-    )
-  }
   const text = w.requirement.trim()
-  if (w.sample && task.id === 'T-1')
-    return task.versions[0].text + '\n\n' + (task.extra?.trim() || '复核记录：书面确认前，原定日期仍然有效。')
-  if (zh && /延期|合同/.test(text) && task.files.includes('contract') && task.files.includes('plan')) {
-    return (
-      (/核对|条款/.test(task.title)
-        ? '合同第 4.2 条要求双方书面确认。排期表 v5 中，新日期为拟定时间。'
-        : '') +
-      secondText +
-      (task.extra ? '\n\n' + task.extra : '')
-    )
-  }
   const feedback = task.extra?.trim() || latest(task)?.note
   return (
     (zh ? '本次工作' : 'Brief') +

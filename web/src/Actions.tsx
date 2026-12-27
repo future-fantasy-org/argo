@@ -154,7 +154,7 @@ export function Revision({ pair, v }: { pair: Pair; v: number }) {
         </span>
         {task.session && !task.newSession && (
           <span>
-            {t('沿用演示会话', 'Use demo session')} <b>{task.session}</b>
+            {t('沿用会话', 'Reuse session')} <b>{task.session}</b>
           </span>
         )}
       </div>
@@ -193,8 +193,8 @@ export function Revision({ pair, v }: { pair: Pair; v: number }) {
         <span>
           {valid
             ? t(
-                '本地演示会生成一份示例稿，回到原任务和助手私信。不会对外发送。',
-                'This local demo adds a sample draft to the same task and assistant chat. Nothing is sent externally.',
+                '提交后会生成新一版稿件，回到原任务和助手私信。不会对外发送。',
+                'Submitting creates a new draft in the same task and assistant chat. Nothing is sent externally.',
               )
             : t('当前任务已变化，请关闭后重新核对。', 'The task changed. Close and reopen to review.')}
         </span>

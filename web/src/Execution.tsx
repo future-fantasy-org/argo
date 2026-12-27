@@ -1186,7 +1186,7 @@ export function Execution() {
             <div className="intention">{r.prompt}</div>
             <div className="agent-line">
               <img src="./argo.svg" width="24" alt="" />
-              Argo <span className="subtle-tag">{t('本地演示', 'Local demo')}</span>
+              Argo <span className="subtle-tag">{t('本地工作空间', 'Local workspace')}</span>
             </div>
             <RunIntro r={r} />
             <Trace r={r} />
@@ -1295,7 +1295,7 @@ export function Panorama() {
             className={superagentView ? 'btn primary' : 'btn'}
             onClick={() => setSuperagentView((v) => !v)}
           >
-            {superagentView ? t('返回示例全景', 'Demo panorama') : t('Super-Agent (DSH)', 'Super-Agent (DSH)')}
+            {superagentView ? t('返回任务全景', 'Task panorama') : t('Super-Agent (DSH)', 'Super-Agent (DSH)')}
           </button>
           <button className="btn primary" onClick={() => go('home')}>
             <Plus size={16} />

@@ -770,8 +770,8 @@ export function Composer({
                   '“' + work.title + '” · ' + done(work) + '/' + activeTasks(work).length + ' approved.',
                 )
               : t(
-                  '你好，我是 Argo 助手。这里是本地演示，你可以发来一项工作，例如「帮我整理一份项目周报」，我会先准备分配草稿。',
-                  'Hi, I’m Argo Assistant. In this local demo, try “Draft a weekly report” to prepare an assignment.',
+                  '你好，我是 Argo 助手。你可以发来一项工作，例如「帮我整理一份项目周报」，我会先准备分配草稿。',
+                  'Hi, I’m Argo Assistant. Try “Draft a weekly report” to prepare an assignment.',
                 )
           data.messages.push(
             makeMessage(room, 'argo', answer, now + 1, {

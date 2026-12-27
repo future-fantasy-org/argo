@@ -20,7 +20,7 @@ import type { Platform, Request } from './studio.ts'
 
 export const currentMember = (d: Data, id: string) =>
   activePeople(d).some((p) => p.id === id) &&
-  !d.studio.spaces.find((s) => s.id === (d.studio.active || 'qingyu'))?.locked
+  !d.studio.spaces.find((s) => s.id === (d.studio.active || 'local'))?.locked
 export const allowedPerson = (d: Data, id: string) => !!person(id) && !d.studio.disabled.includes(id)
 export const currentSources = (d: Data, files: string[]) =>
   Object.fromEntries(files.map((id) => [id, d.docs.find((f) => f.id === id)?.v ?? 0]))
@@ -61,7 +61,7 @@ export function updateSource(
     file.removed ||
     base !== file.v ||
     body === file.body ||
-    who !== (file.owner ?? 'lin')
+    who !== (file.owner ?? 'owner')
   )
     return false
   const versions = (file.versions ??= [])
@@ -239,11 +239,11 @@ export function responsibilityOwner(d: Data, target: string) {
   const channel = customChannel(d, target)
   if (channel) return channel.owner
   const file = d.docs.find((f) => f.id === target && !f.removed)
-  if (file) return file.owner ?? 'lin'
+  if (file) return file.owner ?? 'owner'
   return d.works.find((w) => w.id === target && !w.archived)?.owner
 }
 export function canTransfer(d: Data, who: string, target: string, from: string) {
-  const space = d.studio.spaces.find((x) => x.id === (d.studio.active || 'qingyu'))
+  const space = d.studio.spaces.find((x) => x.id === (d.studio.active || 'local'))
   return (
     !!space &&
     currentMember(d, who) &&
@@ -259,7 +259,7 @@ export function pendingResponsibilities(d: Data, id: string) {
         !w.completed &&
         (w.owner === id || w.tasks.some((a) => a.stage !== 'canceled' && (a.by === id || a.reviewer === id))),
     ) ||
-    d.docs.some((f) => !f.removed && (f.owner ?? 'lin') === id) ||
+    d.docs.some((f) => !f.removed && (f.owner ?? 'owner') === id) ||
     d.studio.channels?.some((c) => c.space === d.studio.active && c.owner === id)
   )
 }
@@ -322,7 +322,7 @@ export function ask(
     kind === 'source' &&
     (!file ||
       !fileAt(file, sourceVersion) ||
-      (file.owner ?? 'lin') !== to ||
+      (file.owner ?? 'owner') !== to ||
       !currentMember(d, who) ||
       !currentMember(d, to))
   )
@@ -406,7 +406,7 @@ export function answer(
     }
     if (r.kind === 'source') {
       const file = d.docs.find((f) => f.id === r.target)
-      if (!file || file.removed || (file.owner ?? 'lin') !== who) return false
+      if (!file || file.removed || (file.owner ?? 'owner') !== who) return false
       if (!r.sourceVersion || !fileAt(file, r.sourceVersion)) return false
       if (!canReadDoc(d, file, r.owner, r.sourceVersion)) {
         const rights = (file.versionAccess ??= {})
@@ -709,7 +709,7 @@ export function submitTemplate(
     id,
     target: m.id,
     kind: 'template',
-    space: d.studio.active ?? 'qingyu',
+    space: d.studio.active ?? 'local',
     owner: by,
     to,
     method: structuredClone(m),
@@ -729,7 +729,7 @@ export function withdrawTemplate(d: Data, id: string, who: string, now = Date.no
       x.kind === 'template' &&
       x.id === id &&
       x.state === 'accepted' &&
-      x.space === (d.studio.active ?? 'qingyu'),
+      x.space === (d.studio.active ?? 'local'),
   )
   if (!r || !currentMember(d, who) || ![r.owner, r.to].includes(who)) return false
   r.state = 'withdrawn'

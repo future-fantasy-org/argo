@@ -1,15 +1,17 @@
 import type { Data } from './model.ts'
 import type { Method, Request, Schedule } from './studio.ts'
 
-const current = (d: Data) => d.studio.spaces.find((s) => s.id === (d.studio.active || 'qingyu'))
+const current = (d: Data) => d.studio.spaces.find((s) => s.id === (d.studio.active || 'local'))
 function member(d: Data, id: string) {
   const s = current(d)
   return !!s && !s.locked && s.members.includes(id) && !d.studio.disabled.includes(id)
 }
-// The demo designates the space lead, or the independent reviewer for that lead.
+// Designates the space admin, or another active workspace member for that admin.
 export function methodReviewer(d: Data, by: string) {
-  const admin = current(d)?.admin
-  return [admin, 'zhou', 'lin'].find((x) => x && x !== by && member(d, x))
+  const s = current(d)
+  const admin = s?.admin
+  if (admin && admin !== by && member(d, admin)) return admin
+  return s?.members.find((x) => x !== by && member(d, x))
 }
 export function latestSubmission(d: Data, m: Method) {
   return d.studio.requests.find(

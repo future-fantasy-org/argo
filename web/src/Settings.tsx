@@ -21,7 +21,7 @@ import {
   WifiOff,
 } from 'lucide-react'
 import { useApp } from './app'
-import { people, person } from './model'
+import { person } from './model'
 import { event, used } from './studio'
 import type { Pref } from './studio'
 import { Avatar, Blank, Modal, Toggle, User } from './ui'
@@ -46,29 +46,15 @@ export function Theme() {
   return null
 }
 export function LockScreen() {
-  const { lang, t, who, changeLang, lock, db, update, switchTo, go, org } = useApp()
-  const [user, set] = useState(who)
-  const [check, setCheck] = useState(false)
-  const [address, type] = useState<string>(org.domain)
-  const [error, setError] = useState('')
-  const disabled = db.studio.disabled.includes(user)
-  const revoked = db.studio.devices.includes(user)
+  const { lang, t, who, changeLang, lock, db, update, go, org } = useApp()
+  const disabled = db.studio.disabled.includes(who)
+  const revoked = db.studio.devices.includes(who)
   const submit = () => {
-    if (!check) {
-      if (address.trim().toLowerCase() !== org.domain) {
-        setError(t('仅可使用演示地址 ' + org.domain + '。', 'Use the demo address ' + org.domain + '.'))
-        return
-      }
-      setCheck(true)
-      setError('')
-      return
-    }
     update((data) => {
-      data.studio.devices = data.studio.devices.filter((a) => a !== user)
-      event(data, user, '确认演示身份', 'Demo profile confirmed', user)
+      data.studio.devices = data.studio.devices.filter((a) => a !== who)
+      event(data, who, '解锁工作台', 'Workspace unlocked', who)
     })
     lock(false)
-    switchTo(user)
     go('home')
   }
   return (
@@ -82,46 +68,21 @@ export function LockScreen() {
           <img src="./argo.svg" alt="" />
           <strong>Argo</strong>
         </div>
-        <h1>{check ? t('确认企业身份', 'Confirm profile') : t('企业登录', 'Organization sign-in')}</h1>
-        <small>{t('本地身份演示 · 请勿输入真实凭据', 'Local demo only · no credentials required')}</small>
-        {check ? (
-          <>
-            <div className="line-between">
-              <User id={user} size={36} />
-              <b>{org.name}</b>
-            </div>
-            <button className="link" onClick={() => setCheck(false)}>
-              {t('更换账号', 'Change account')}
-            </button>
-          </>
-        ) : (
-          <>
-            <label className="form-group">
-              {t('演示企业地址', 'Demo domain')}
-              <input value={address} onChange={(e) => type(e.target.value)} />
-            </label>
-            <label className="form-group">
-              {t('演示账号', 'Profile')}
-              <select value={user} onChange={(e) => set(e.target.value)}>
-                {people.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} · {t(p.role, p.title)}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </>
-        )}
-        {(disabled || revoked || error) && (
+        <h1>{t('工作台已锁定', 'Workspace locked')}</h1>
+        <small>{t('本机工作空间 · 重新进入以继续操作', 'Local workspace · unlock to continue')}</small>
+        <div className="line-between">
+          <User id={who} size={36} />
+          <b>{org.name}</b>
+        </div>
+        {(disabled || revoked) && (
           <p className="error">
-            {error ||
-              (disabled
-                ? t('此账号已停用。请切换账号。', 'Profile disabled. Choose another.')
-                : t('此设备登录已撤销，请重新确认身份。', 'Session revoked. Verify the demo profile again.'))}
+            {disabled
+              ? t('当前账号已停用。', 'This account is disabled.')
+              : t('此设备登录已撤销，请重新确认进入。', 'Session revoked. Unlock to continue.')}
           </p>
         )}
-        <button className="btn primary" disabled={disabled || !address.trim()} onClick={submit}>
-          {check ? t('确认登录', 'Confirm') : t('用企业账号登录', 'Continue with organization')}
+        <button className="btn primary" disabled={disabled} onClick={submit}>
+          {t('解锁工作台', 'Unlock workspace')}
           <ArrowRight size={16} />
         </button>
       </div>
@@ -245,15 +206,13 @@ export function Preferences({ start }: { start?: string }) {
           {page?.[0] === 'runtime' && <RuntimeSettingsPane t={t} spaceId={space.id} />}
           {page?.[0] === 'general' && (
             <>
-              <button className="team-row" onClick={() => show({ type: 'roles' })}>
+              <div className="team-row">
                 <Avatar id={who} size={38} />
                 <span className="work-label">
                   <b>{person(who).name}</b>
                   <small>{space.name}</small>
                 </span>
-                <span className="gap-fill" />
-                <ChevronRight size={15} />
-              </button>
+              </div>
               <div className="form-group">
                 <span className="flex">
                   <Languages size={17} />
@@ -459,8 +418,8 @@ export function Preferences({ start }: { start?: string }) {
               <h2>Argo Web · {diagnostics.version}</h2>
               <p>
                 {t(
-                  '使用此浏览器的本地演示版。重新加载会保留已保存的工作，定时计划仅在网页打开时触发。',
-                  'Local demo. Reloading preserves saved work. Schedules run only while open.',
+                  '使用此浏览器的本地工作空间。重新加载会保留已保存的工作，定时计划仅在网页打开时触发。',
+                  'Local browser workspace. Reloading preserves saved work. Schedules run only while open.',
                 )}
               </p>
               <button className="menu-line" onClick={() => show({ type: 'onboard' })}>

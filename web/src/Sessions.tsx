@@ -75,9 +75,9 @@ export function PersonalInput({ d }: { d: Dialog }) {
       })
       const answer = details.length
         ? t('从所选资料中找到这些段落', 'Passages from your sources') + '\n\n' + details.join('\n\n')
-        : /延期|青屿|排期|delivery/i.test(input)
+        : /延期|交付|delivery/i.test(input)
           ? t(
-              '核对延期时，请确认原定日期、拟调整日期和双方确认方式。添加合同和排期表，可以逐项查阅原文。',
+              '核对延期时，请确认原定日期、拟调整日期和双方确认方式。添加相关资料文件后，可以逐项查阅原文。',
               'Verify original and proposed dates and the confirmation procedure. Add the contract and schedule for source excerpts.',
             )
           : t(

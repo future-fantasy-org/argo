@@ -157,7 +157,7 @@ function route() {
   const params = new URLSearchParams(query)
   return {
     spaceId: params.get('space'),
-    organization: params.get('org') || (params.get('space') === 'qingyu' ? 'yuanfan' : null),
+    organization: params.get('org'),
     page: Object.hasOwn(navTitles(translator('zh')), p) ? (p as Page) : ('home' as Page),
     key,
   }
@@ -188,7 +188,7 @@ function useController(org: Organization, switchOrganization: (o: Organization, 
   const t = translator(lang)
   const [who, setIdentity] = useState(() => {
     if (org.id === 'local') return 'owner'
-    return person(safeGet('sessionStorage', actorKey) || 'lin')?.id || 'lin'
+    return person(safeGet('sessionStorage', actorKey) || 'owner')?.id || 'owner'
   })
   const [page, setPage] = useState<Page>(() =>
     window.location.hash ? route().page : db.studio.prefs[who]?.home === 'today' ? 'today' : 'home',
@@ -214,8 +214,8 @@ function useController(org: Organization, switchOrganization: (o: Organization, 
     if (page !== 'messages' || window.innerWidth < 1190) return
     const first = pending(db, who)[0]
     if (first?.task && first.type === 'revise') return { type: 'task', id: first.task.id }
-    if (first || who !== 'lin') return { type: 'inbox' }
-    return { type: 'task', id: 'T-2' }
+    if (first) return { type: 'inbox' }
+    return undefined
   })
   const [searchReturn, rememberSearch] = useState<Dialog>()
   const [dialogs, setDialogs] = useState<Dialog[]>([])
@@ -480,10 +480,10 @@ function useController(org: Organization, switchOrganization: (o: Organization, 
     })
     save('sessionStorage', spaceKey, org.space)
     lock(false)
-    save('sessionStorage', actorKey, 'lin')
-    setIdentity('lin')
+    save('sessionStorage', actorKey, 'owner')
+    setIdentity('owner')
     go('home')
-    say(t('示例已重置', 'Sample restored'))
+    say(t('本地工作空间已清空', 'Workspace cleared'))
   }
   const openTask = (id: string, origin?: string) => {
     close()
