@@ -1073,8 +1073,8 @@ export function SuperAgentPanel() {
                 </div>
                 <div style={{ fontSize: 13, lineHeight: 1.6, color: 'var(--muted)' }}>
                   {t(
-                    '直接发消息即可驱动真实 DSH Super-Agent；点击顶部星舟可随时查看活动轨迹、审批记录、编辑 SOUL / MEMORY 或查看企业建议。',
-                    'Send a message to run real DSH Super-Agent. Click the Starboat above to open Activity, Approvals, SOUL / MEMORY, and Ideas.',
+                    '直接发消息即可驱动真实 DSH Super-Agent；点击顶部星舟可随时查看活动轨迹、企业建议、审批记录或编辑 SOUL / MEMORY。',
+                    'Send a message to run real DSH Super-Agent. Click the top Starboat button to open Activity, Ideas, Approvals, and SOUL / MEMORY.',
                   )}
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 8, marginTop: 6 }}>
