@@ -20,10 +20,13 @@ import {
   type ArgoRpcResponse,
   type ArgoStreamEvent,
   type HostAdapter,
+  type HostFetch,
   type HostFsAdapter,
   type HostKvAdapter,
   type HostSecretAdapter,
+  type McpServerDescriptor,
   type MobileDeliveryView,
+  type PluginDescriptor,
   type PoolDispatchParams,
   type PoolWorkerNode,
   type WorkspaceFileEntry,
@@ -117,6 +120,7 @@ export function createEmbeddedArgoRuntime(
   adapter: HostAdapter,
   options: EmbeddedRuntimeOptions = {}
 ): EmbeddedArgoRuntime {
+  const kernelFetch: HostFetch = (url, init) => adapter.fetch(url, init, { caller: 'kernel' });
   const maxToolLoops = Math.max(1, options.maxToolLoops ?? MAX_TOOL_LOOPS);
   const configStore = new ArgoProviderConfigStore({
     kv: adapter.kv,
@@ -316,7 +320,7 @@ export function createEmbeddedArgoRuntime(
           tools,
           modelOverride: worker.modelLabel,
           signal: abort.signal,
-          fetchImpl: adapter.fetch,
+          fetchImpl: kernelFetch,
           onTextDelta: (delta) => {
             router.emit(
               'text_delta',
@@ -540,8 +544,46 @@ export function createEmbeddedArgoRuntime(
       'worker_pool',
       'byok.config',
       'fs.workspace',
+      'runtime.upgrade',
+      'plugin.skill',
+      'plugin.js',
+      'mcp.http',
     ])
   );
+
+  const pluginsDir = (adapter.pluginsDir ?? `${adapter.dataDir.replace(/\/+$/u, '')}/plugins`).replace(/\/+$/u, '');
+  const KV_PLUGINS = 'argo.plugins.registry';
+  const KV_MCP = 'argo.mcp.registry';
+
+  async function loadPlugins(): Promise<PluginDescriptor[]> {
+    const raw = await adapter.kv.get(KV_PLUGINS);
+    if (!raw) return [];
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? (parsed as PluginDescriptor[]) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  async function savePlugins(list: PluginDescriptor[]): Promise<void> {
+    await adapter.kv.set(KV_PLUGINS, JSON.stringify(list));
+  }
+
+  async function loadMcpServers(): Promise<McpServerDescriptor[]> {
+    const raw = await adapter.kv.get(KV_MCP);
+    if (!raw) return [];
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? (parsed as McpServerDescriptor[]) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  async function saveMcpServers(list: McpServerDescriptor[]): Promise<void> {
+    await adapter.kv.set(KV_MCP, JSON.stringify(list));
+  }
 
   router = new ArgoProtocolRouter({
     handshake: async () => {
@@ -565,6 +607,8 @@ export function createEmbeddedArgoRuntime(
         ok: true,
         protocolVersion: ARGO_PROTOCOL_VERSION,
         hostProfile: adapter.profile,
+        runtimeVersion: adapter.runtimeVersion ?? '0.2.2',
+        bundleSource: adapter.bundleSource ?? 'bundled',
         dshVersion: options.dshVersion ?? '0.3.0-rc.4',
         providerConfigured: provider.configured,
         defaultModel: provider.model,
@@ -577,9 +621,35 @@ export function createEmbeddedArgoRuntime(
         },
       };
     },
+    runtimeVersion: async () => ({
+      runtimeVersion: adapter.runtimeVersion ?? '0.2.2',
+      dshVersion: options.dshVersion ?? '0.3.0-rc.4',
+      protocolVersion: ARGO_PROTOCOL_VERSION,
+      hostProfile: adapter.profile,
+      bundleSource: adapter.bundleSource ?? 'bundled',
+      activeSha256: adapter.activeSha256,
+      capabilities,
+    }),
+    runtimeUpgradeCheck: async (params) => ({
+      supported: capabilities.includes('runtime.upgrade'),
+      currentVersion: adapter.runtimeVersion ?? '0.2.2',
+      bundleSource: adapter.bundleSource ?? 'bundled',
+      targetVersion: typeof params.targetVersion === 'string' ? params.targetVersion : undefined,
+      managedByNativeResolver: true,
+    }),
+    runtimeUpgradeApply: async () => ({
+      ok: false,
+      managedByNativeResolver: true,
+      message: 'Stage and activate verified bundles via native RuntimeBundleResolver',
+    }),
+    runtimeUpgradeRollback: async () => ({
+      ok: false,
+      managedByNativeResolver: true,
+      message: 'Trigger rollback via native RuntimeBundleResolver',
+    }),
     configGet: () => configStore.getView(),
     configSet: (input) => configStore.update(input),
-    configTest: (override) => configStore.testConnection(adapter.fetch, override),
+    configTest: (override) => configStore.testConnection(kernelFetch, override),
 
     poolOverview: async (spaceId) => pool.snapshot(spaceId),
     poolList: async (spaceId) => pool.list(spaceId),
@@ -677,6 +747,122 @@ export function createEmbeddedArgoRuntime(
       writeWorkspaceFile(argoSessionId, path, content, { expectedEtag, sourceTruncated }),
 
     identityAuditList: async (limit = 50) => auditEntries.slice(0, limit),
+
+    pluginList: () => loadPlugins(),
+    pluginInstall: async (params) => {
+      const id = typeof params.id === 'string' ? params.id.trim() : '';
+      if (!id || !/^[a-zA-Z0-9._-]+$/u.test(id)) {
+        throw new ArgoRpcDomainError(ARGO_RPC_ERROR_CODES.INVALID_PARAMS, 'Invalid plugin id');
+      }
+      const kind =
+        params.kind === 'skill' || params.kind === 'js-tool' || params.kind === 'wasm-tool'
+          ? params.kind
+          : 'skill';
+      const version = typeof params.version === 'string' && params.version.trim() ? params.version.trim() : '1.0.0';
+      const name = typeof params.name === 'string' && params.name.trim() ? params.name.trim() : id;
+      const entry = typeof params.entry === 'string' && params.entry.trim() ? params.entry.trim() : 'SKILL.md';
+      const content = typeof params.content === 'string' ? params.content : undefined;
+      const permissions =
+        params.permissions && typeof params.permissions === 'object'
+          ? (params.permissions as PluginDescriptor['permissions'])
+          : { workspace: 'read' as const, networkDomains: [], requiresApprovalFor: [] };
+
+      if (content !== undefined) {
+        const pluginFolder = `${pluginsDir}/${id}`;
+        await adapter.fs.mkdir(pluginFolder);
+        await adapter.fs.writeText(joinPath(pluginFolder, entry), content);
+      }
+      const descriptor: PluginDescriptor = {
+        id,
+        version,
+        kind,
+        name,
+        description: typeof params.description === 'string' ? params.description : undefined,
+        entry,
+        sha256: typeof params.sha256 === 'string' ? params.sha256 : undefined,
+        enabled: true,
+        permissions,
+        installedAt: new Date().toISOString(),
+      };
+      const existing = (await loadPlugins()).filter((p) => p.id !== id);
+      existing.push(descriptor);
+      await savePlugins(existing);
+      pushAudit('plugin.install', `Installed ${kind} plugin ${id}@${version}`);
+      return descriptor;
+    },
+    pluginSetEnabled: async ({ id, enabled }) => {
+      const list = await loadPlugins();
+      const target = list.find((p) => p.id === id);
+      if (!target) {
+        throw new ArgoRpcDomainError(ARGO_RPC_ERROR_CODES.NOT_FOUND, `Plugin not found: ${id}`);
+      }
+      target.enabled = enabled;
+      await savePlugins(list);
+      pushAudit(enabled ? 'plugin.enable' : 'plugin.disable', `${id} -> ${enabled}`);
+      return target;
+    },
+    pluginRemove: async ({ id }) => {
+      const list = await loadPlugins();
+      const filtered = list.filter((p) => p.id !== id);
+      if (filtered.length === list.length) {
+        throw new ArgoRpcDomainError(ARGO_RPC_ERROR_CODES.NOT_FOUND, `Plugin not found: ${id}`);
+      }
+      await savePlugins(filtered);
+      pushAudit('plugin.remove', `Removed plugin ${id}`);
+      return { ok: true, id };
+    },
+
+    mcpList: () => loadMcpServers(),
+    mcpConnect: async (params) => {
+      const id = typeof params.id === 'string' ? params.id.trim() : '';
+      const url = typeof params.url === 'string' ? params.url.trim() : '';
+      const transport = params.transport === 'sse' || params.transport === 'stdio' ? params.transport : 'http';
+      if (!id || !/^[a-zA-Z0-9._-]+$/u.test(id)) {
+        throw new ArgoRpcDomainError(ARGO_RPC_ERROR_CODES.INVALID_PARAMS, 'Invalid MCP server id');
+      }
+      if (transport === 'stdio' && !capabilities.includes('mcp.stdio')) {
+        throw new ArgoRpcDomainError(
+          ARGO_RPC_ERROR_CODES.INVALID_PARAMS,
+          'Local stdio MCP servers are not supported on embedded host; use HTTP/SSE MCP'
+        );
+      }
+      if ((transport === 'http' || transport === 'sse') && !/^https?:\/\//iu.test(url)) {
+        throw new ArgoRpcDomainError(ARGO_RPC_ERROR_CODES.INVALID_PARAMS, 'HTTP/SSE MCP requires http(s) url');
+      }
+      const server: McpServerDescriptor = {
+        id,
+        name: typeof params.name === 'string' && params.name.trim() ? params.name.trim() : id,
+        transport,
+        url: url || undefined,
+        command: typeof params.command === 'string' ? params.command : undefined,
+        enabled: true,
+        connected: true,
+        toolNames: Array.isArray(params.toolNames)
+          ? params.toolNames.filter((x): x is string => typeof x === 'string')
+          : [],
+        updatedAt: new Date().toISOString(),
+      };
+      const existing = (await loadMcpServers()).filter((s) => s.id !== id);
+      existing.push(server);
+      await saveMcpServers(existing);
+      pushAudit('mcp.connect', `Connected MCP server ${id} (${transport})`);
+      return server;
+    },
+    mcpDisconnect: async ({ id }) => {
+      const list = await loadMcpServers();
+      const filtered = list.filter((s) => s.id !== id);
+      if (filtered.length === list.length) {
+        throw new ArgoRpcDomainError(ARGO_RPC_ERROR_CODES.NOT_FOUND, `MCP server not found: ${id}`);
+      }
+      await saveMcpServers(filtered);
+      pushAudit('mcp.disconnect', `Disconnected MCP server ${id}`);
+      return { ok: true, id };
+    },
+    mcpTools: async ({ id }) => {
+      const list = await loadMcpServers();
+      const scoped = id ? list.filter((s) => s.id === id) : list.filter((s) => s.enabled && s.connected);
+      return scoped.flatMap((s) => s.toolNames.map((name) => ({ serverId: s.id, name })));
+    },
   });
 
   return {
@@ -758,7 +944,7 @@ export function createMemoryHostAdapter(overrides: {
     kv,
     secrets,
     fs,
-    fetch: overrides.fetch ?? ((...args) => globalThis.fetch(...args)),
+    fetch: overrides.fetch ?? ((url, init) => globalThis.fetch(url, init)),
     env: overrides.env ?? {},
   };
 }

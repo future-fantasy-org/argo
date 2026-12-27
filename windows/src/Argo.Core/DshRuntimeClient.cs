@@ -285,8 +285,27 @@ public sealed record AgentProfileState(
 
 public sealed record DshStreamEvent(string Type, JsonElement Payload);
 
-public sealed class DshRuntimeClient
+public sealed class DshRuntimeClient : IArgoRuntimeTransport
 {
+    public RuntimeExecutionMode Mode => RuntimeExecutionMode.Embedded;
+
+    public async Task<RuntimeVersionInfo> GetVersionInfoAsync(CancellationToken ct = default)
+    {
+        var h = await HealthAsync(ct);
+        return new RuntimeVersionInfo(
+            "0.2.2",
+            h?.DshVersion ?? "0.3.0-rc.4",
+            "1.0",
+            "node",
+            "bundled");
+    }
+
+    public Task<IReadOnlyList<RuntimePluginRecord>> ListPluginsAsync(CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<RuntimePluginRecord>>(Array.Empty<RuntimePluginRecord>());
+
+    public Task<IReadOnlyList<RuntimeMcpServerRecord>> ListMcpServersAsync(CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<RuntimeMcpServerRecord>>(Array.Empty<RuntimeMcpServerRecord>());
+
     private static readonly JsonSerializerOptions JsonOpts = new()
     {
         PropertyNameCaseInsensitive = true
@@ -710,10 +729,22 @@ public sealed class DshRuntimeSupervisor : IDisposable
     private static (string NodeExe, string LauncherJs, string RuntimeDir)? ResolveRuntimePaths()
     {
         var baseDir = AppContext.BaseDirectory;
-        var candidates = new List<string>
+        var candidates = new List<string>();
+        try
         {
-            Path.Combine(baseDir, "runtime")
-        };
+            var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (!string.IsNullOrWhiteSpace(localAppData))
+            {
+                var managedRoot = Path.Combine(localAppData, "Argo", "runtime");
+                var resolver = new RuntimeBundleResolver(managedRoot, Path.Combine(baseDir, "runtime"));
+                var resolved = resolver.Resolve();
+                if (resolved.Source != RuntimeBundleSource.Bundled)
+                    candidates.Add(resolved.RuntimeDirectory);
+            }
+        }
+        catch { }
+
+        candidates.Add(Path.Combine(baseDir, "runtime"));
         var dir = new DirectoryInfo(baseDir);
         for (var i = 0; i < 6 && dir is not null; i++)
         {

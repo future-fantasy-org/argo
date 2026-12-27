@@ -5,8 +5,33 @@ public struct RuntimeHealth: Decodable, Sendable {
     public let protocolVersion: String?
     public let hostProfile: String?
     public let runtimeMode: String?
+    public let runtimeVersion: String?
+    public let bundleSource: String?
     public let providerConfigured: Bool?
     public let defaultModel: String?
+    public let capabilities: [String]?
+
+    public init(
+        ok: Bool,
+        protocolVersion: String? = "1.0",
+        hostProfile: String? = nil,
+        runtimeMode: String? = nil,
+        runtimeVersion: String? = nil,
+        bundleSource: String? = nil,
+        providerConfigured: Bool? = nil,
+        defaultModel: String? = nil,
+        capabilities: [String]? = nil
+    ) {
+        self.ok = ok
+        self.protocolVersion = protocolVersion
+        self.hostProfile = hostProfile
+        self.runtimeMode = runtimeMode
+        self.runtimeVersion = runtimeVersion
+        self.bundleSource = bundleSource
+        self.providerConfigured = providerConfigured
+        self.defaultModel = defaultModel
+        self.capabilities = capabilities
+    }
 }
 
 public struct ArgoProviderConfigView: Decodable, Sendable {
@@ -50,7 +75,8 @@ public struct ArgoPoolSnapshot: Decodable, Sendable {
     public let starboat: ArgoStarboatAggregate
 }
 
-public struct ArgoRuntimeClient: Sendable {
+public struct ArgoRuntimeClient: ArgoRuntimeTransport, Sendable {
+    public var mode: RuntimeExecutionMode { .gateway }
     public let baseURL: URL
     public let authToken: String
 
@@ -120,6 +146,18 @@ public struct ArgoRuntimeClient: Sendable {
             throw URLError(.badServerResponse)
         }
         return try JSONDecoder().decode(ArgoPoolSnapshot.self, from: data)
+    }
+
+    public func versionInfo() async throws -> RuntimeVersionInfo {
+        let health = await probeHealth()
+        return RuntimeVersionInfo(
+            runtimeVersion: health?.runtimeVersion ?? "gateway",
+            dshVersion: "0.3.0-rc.4",
+            protocolVersion: health?.protocolVersion ?? "1.0",
+            hostProfile: health?.hostProfile ?? "node",
+            bundleSource: health?.bundleSource ?? "gateway",
+            capabilities: health?.capabilities ?? []
+        )
     }
 
     public func fetchScopedGoals(orgId: String, spaceId: String) async throws -> [EnterpriseGoal] {

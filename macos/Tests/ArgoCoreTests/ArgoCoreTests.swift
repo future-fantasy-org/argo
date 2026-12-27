@@ -39,6 +39,7 @@ struct ArgoCoreTestRunner {
             ("Reopening prerequisite T-1 marks T-2 as needsRecheck and gates approval", testReopenPrerequisite),
             ("Creating work item blocks self-review and isolates spaces", testCreateWorkAndSpaceIsolation),
             ("Personal Q&A cites authorized docs and never creates work items", testPersonalQA),
+            ("RuntimeBundleResolver verifies SHA-256, activates upgrades, rolls back, and isolates caller tags", testRuntimeBundleResolverAndCallerTag),
             ("Humanized step labels hide raw bash/read by default and preserve opt-in technical details", testHumanizedStepsAndLegacyFallback),
             ("Workbench to WorkItem preserves request, versioned docs, artifacts, and source back-link", testWorkbenchToWorkItemProvenance),
             ("Unauthorized or deleted source docs produce explicit feedback without leaking content", testSourceDocPermissionsAndMissing),
@@ -386,5 +387,38 @@ struct ArgoCoreTestRunner {
         }
         let data = try JSONSerialization.data(withJSONObject: dict)
         return try JSONDecoder().decode(SuperAgentTicket.self, from: data)
+    }
+
+    @MainActor
+    static func testRuntimeBundleResolverAndCallerTag() throws {
+        let tmpRoot = FileManager.default.temporaryDirectory.appendingPathComponent("argo-macos-resolver-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: tmpRoot) }
+        let bundledDir = tmpRoot.appendingPathComponent("bundled/runtime", isDirectory: true)
+        let bundledDist = bundledDir.appendingPathComponent("dist", isDirectory: true)
+        try FileManager.default.createDirectory(at: bundledDist, withIntermediateDirectories: true)
+        try Data("console.log('bundled');".utf8).write(to: bundledDist.appendingPathComponent("launcher.js"))
+
+        let resolver = RuntimeBundleResolver(
+            runtimeRootURL: tmpRoot.appendingPathComponent("managed", isDirectory: true),
+            bundledRuntimeDirectoryURL: bundledDir
+        )
+        let initial = try resolver.resolve()
+        try assertEqual(initial.source, .bundled, "Initial resolve should use bundled runtime")
+
+        let v2Data = Data("console.log('v2');".utf8)
+        let v2Manifest = RuntimeBundleManifest(
+            runtimeVersion: "0.3.0",
+            dshVersion: "0.3.1",
+            sha256: RuntimeBundleResolver.sha256Hex(of: v2Data)
+        )
+        let active = try resolver.stageAndActivate(entryData: v2Data, manifest: v2Manifest)
+        try assertEqual(active.source, .active, "Activated runtime should report active source")
+        try assertEqual(try resolver.resolve().runtimeVersion, "0.3.0", "Resolve should prefer active runtime")
+
+        let rolled = try resolver.rollback()
+        try assertEqual(rolled.source, .bundled, "Rollback without previous should return bundled")
+
+        try assertTrue(RuntimeCallerTag(rawValue: "kernel").isKernel, "kernel caller recognized")
+        try assertTrue(!RuntimeCallerTag(rawValue: "plugin:jira").isKernel, "plugin caller isolated from kernel")
     }
 }

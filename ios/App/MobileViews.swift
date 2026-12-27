@@ -1310,12 +1310,28 @@ private struct SettingsSheetView: View {
                         ForEach(store.people) { p in Text(p.name).tag(p.id) }
                     }
                 }
-                Section(store.language.t("DSH 运行时连接", "DSH Runtime")) {
+                Section(store.language.t("DSH 运行时", "DSH Runtime")) {
+                    Picker(store.language.t("运行模式", "Runtime Mode"), selection: $store.runtimeMode) {
+                        ForEach(RuntimeExecutionMode.allCases, id: \.self) { m in
+                            Text(m.label(store.language)).tag(m)
+                        }
+                    }
+                    .onChange(of: store.runtimeMode) { _, _ in
+                        Task { await store.probeRuntime() }
+                    }
+                    if !store.runtimeVersionLabel.isEmpty {
+                        LabeledContent(store.language.t("引擎版本", "Engine"), value: "\(store.runtimeVersionLabel) (\(store.runtimeBundleSource))")
+                    }
                     TextField("http://127.0.0.1:4310", text: $store.runtimeEndpoint)
                         .accessibilityIdentifier("runtime.address")
-                    Button(store.language.t("检测连接", "Probe Health")) { Task { await store.probeRuntime() } }
+                    Button(store.language.t("检测连接", "Probe Health")) { Task { await store.probeGateway() } }
                     if !store.poolSummary.isEmpty {
                         LabeledContent(store.language.t("Worker 节点池", "Worker Pool"), value: store.poolSummary)
+                    }
+                    if !store.runtimeCapabilities.isEmpty {
+                        Text(store.runtimeCapabilities.joined(separator: " · "))
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
                     }
                 }
                 Section(store.language.t("模型接入（仅需 Base URL + API Key）", "Model BYOK (Base URL + API Key)")) {

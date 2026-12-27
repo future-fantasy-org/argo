@@ -64,7 +64,8 @@ internal fun ticketStartPayload(run: AgentRunItem, docs: List<EnterpriseDoc>, la
         )
     }
 
-internal object HttpMobileDeliveryTransport : MobileDeliveryTransport {
+internal object HttpMobileDeliveryTransport : ArgoRuntimeTransport {
+    override val mode: RuntimeExecutionMode = RuntimeExecutionMode.GATEWAY
     override suspend fun start(
         endpoint: String,
         run: AgentRunItem,

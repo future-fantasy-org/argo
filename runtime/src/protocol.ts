@@ -24,6 +24,11 @@ export type ArgoCapability =
   | 'web.fetch'
   | 'subagent'
   | 'mcp'
+  | 'mcp.http'
+  | 'mcp.stdio'
+  | 'plugin.skill'
+  | 'plugin.js'
+  | 'runtime.upgrade'
   | 'background.keepalive'
   | 'worker_pool'
   | 'byok.config';
@@ -371,12 +376,79 @@ export interface TicketParams {
 }
 
 // ---------------------------------------------------------------------------
-// Protocol Method Map (6 stable domains)
+// Upgradeable Runtime & Plugin / MCP Extension Contracts (3 Reserved Seams)
+// ---------------------------------------------------------------------------
+
+export type RuntimeBundleSource = 'active' | 'previous' | 'bundled';
+
+export interface RuntimeBundleManifest {
+  runtimeVersion: string;
+  dshVersion: string;
+  minProtocolVersion: string;
+  maxProtocolVersion: string;
+  hostProfile: HostProfile;
+  entry: string;
+  sha256: string;
+  signature?: string;
+  publishedAt?: string;
+}
+
+export interface RuntimeVersionInfo {
+  runtimeVersion: string;
+  dshVersion: string;
+  protocolVersion: typeof ARGO_PROTOCOL_VERSION;
+  hostProfile: HostProfile;
+  bundleSource: RuntimeBundleSource;
+  activeSha256?: string;
+  capabilities: ArgoCapability[];
+}
+
+export type PluginKind = 'skill' | 'js-tool' | 'wasm-tool';
+
+export interface PluginPermissions {
+  workspace?: 'none' | 'read' | 'write';
+  networkDomains?: string[];
+  requiresApprovalFor?: string[];
+}
+
+export interface PluginDescriptor {
+  id: string;
+  version: string;
+  kind: PluginKind;
+  name: string;
+  description?: string;
+  entry: string;
+  sha256?: string;
+  enabled: boolean;
+  permissions: PluginPermissions;
+  installedAt: string;
+}
+
+export type McpTransportKind = 'http' | 'sse' | 'stdio';
+
+export interface McpServerDescriptor {
+  id: string;
+  name: string;
+  transport: McpTransportKind;
+  url?: string;
+  command?: string;
+  enabled: boolean;
+  connected: boolean;
+  toolNames: string[];
+  updatedAt: string;
+}
+
+// ---------------------------------------------------------------------------
+// Protocol Method Map (9 stable domains: 6 core + 3 reserved extension seams)
 // ---------------------------------------------------------------------------
 
 export type ArgoRpcMethod =
   | 'runtime.handshake'
   | 'runtime.health'
+  | 'runtime.version'
+  | 'runtime.upgrade.check'
+  | 'runtime.upgrade.apply'
+  | 'runtime.upgrade.rollback'
   | 'runtime.config.get'
   | 'runtime.config.set'
   | 'runtime.config.test'
@@ -400,7 +472,16 @@ export type ArgoRpcMethod =
   | 'workspace.write'
   | 'approval.resolve'
   | 'identity.profile'
-  | 'identity.audit.list';
+  | 'identity.audit.list'
+  | 'plugin.list'
+  | 'plugin.install'
+  | 'plugin.enable'
+  | 'plugin.disable'
+  | 'plugin.remove'
+  | 'mcp.list'
+  | 'mcp.connect'
+  | 'mcp.disconnect'
+  | 'mcp.tools';
 
 // ---------------------------------------------------------------------------
 // Host Adapter Seam (shared by host-node and host-embedded)
@@ -426,12 +507,24 @@ export interface HostFsAdapter {
   listDir(absPath: string): Promise<Array<{ name: string; isDir: boolean; sizeBytes: number; updatedAt: string }>>;
 }
 
-export type HostFetch = (url: string, init?: RequestInit) => Promise<Response>;
+export type HostFetchCaller = 'kernel' | `plugin:${string}`;
+
+export interface HostFetchContext {
+  caller: HostFetchCaller;
+}
+
+export type HostFetch = (url: string, init?: RequestInit, context?: HostFetchContext) => Promise<Response>;
 
 export interface HostAdapter {
   profile: HostProfile;
   capabilities: ArgoCapability[];
   dataDir: string;
+  /** Isolated root directory for installed plugins/skills (never shares kernel secrets). */
+  pluginsDir?: string;
+  /** Runtime version metadata injected by native RuntimeBundleResolver. */
+  runtimeVersion?: string;
+  bundleSource?: RuntimeBundleSource;
+  activeSha256?: string;
   kv: HostKvAdapter;
   secrets: HostSecretAdapter;
   fs: HostFsAdapter;

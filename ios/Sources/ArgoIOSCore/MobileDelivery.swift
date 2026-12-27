@@ -1,13 +1,5 @@
 import Foundation
 
-struct MobileDelivery: Decodable {
-    let id, stage, responseText, artifactTitle, artifactExt, artifactBody: String
-    let outcome: String?
-    let pending, signedOff: Bool
-    let allowedActions, stepSummary: [String]
-    let boatState: String
-}
-
 extension ArgoRuntimeClient {
     private func request<T: Decodable>(_ type: T.Type, _ suffix: String, body: Data? = nil) async throws -> T {
         let req = makeRequest(path: "v1/superagent/tickets" + suffix, method: body == nil ? "GET" : "POST", body: body)
@@ -16,7 +8,7 @@ extension ArgoRuntimeClient {
         return try JSONDecoder().decode(type, from: data)
     }
 
-    func start(_ run: AgentRunItem, docs: [EnterpriseDoc], language: AppLanguage) async throws -> String {
+    public func startDelivery(run: AgentRunItem, docs: [EnterpriseDoc], language: AppLanguage) async throws -> String {
         struct Ticket: Decodable { let id: String }
         struct Created: Decodable { let ticket: Ticket }
         let payload: [String: Any] = [
@@ -30,36 +22,43 @@ extension ArgoRuntimeClient {
         return result.ticket.id
     }
 
-    func delivery(_ id: String, approve: Bool = false) async throws -> MobileDelivery {
-        if approve {
-            struct Receipt: Decodable { let id: String }
-            _ = try await request(Receipt.self, "/\(id)/approve", body: Data("{}".utf8))
-        }
-        let view = try await request(MobileDelivery.self, "/\(id)?view=mobile")
-        guard view.id == id, !approve || view.signedOff else { throw URLError(.badServerResponse) }
+    public func fetchDelivery(ticketId: String, language: AppLanguage) async throws -> MobileDelivery {
+        let view = try await request(MobileDelivery.self, "/\(ticketId)?view=mobile")
+        guard view.id == ticketId else { throw URLError(.badServerResponse) }
+        return view
+    }
+
+    public func approveDelivery(ticketId: String, language: AppLanguage) async throws -> MobileDelivery {
+        struct Receipt: Decodable { let id: String }
+        _ = try await request(Receipt.self, "/\(ticketId)/approve", body: Data("{}".utf8))
+        let view = try await request(MobileDelivery.self, "/\(ticketId)?view=mobile")
+        guard view.id == ticketId, view.signedOff else { throw URLError(.badServerResponse) }
         return view
     }
 }
 
 extension ArgoMobileStore {
     func follow(_ run: AgentRunItem, docs: [EnterpriseDoc], approve: Bool = false) {
-        let endpoint = runtimeEndpoint
-        let client = ArgoRuntimeClient(baseURLString: endpoint)
+        let transport = activeTransport
+        let routeKey = transport.mode == .embedded ? "embedded://local" : runtimeEndpoint
+        let lang = language
         Task {
             do {
                 let id: String
                 if approve {
-                    guard let ticket = run.ticketID, run.runtimeURL == endpoint else { throw URLError(.badURL) }
+                    guard let ticket = run.ticketID, run.runtimeURL == routeKey else { throw URLError(.badURL) }
                     id = ticket
                 } else {
-                    id = try await client.start(run, docs: docs, language: language)
+                    id = try await transport.startDelivery(run: run, docs: docs, language: lang)
                 }
                 for _ in 0..<180 {
-                    let view = try await client.delivery(id, approve: approve)
+                    let view = approve
+                        ? try await transport.approveDelivery(ticketId: id, language: lang)
+                        : try await transport.fetchDelivery(ticketId: id, language: lang)
                     guard let index = runs.firstIndex(where: { $0.id == run.id }) else { return }
                     var updated = run
                     updated.ticketID = id
-                    updated.runtimeURL = endpoint
+                    updated.runtimeURL = routeKey
                     updated.stage = view.stage
                     updated.outcome = view.outcome
                     updated.responseText = view.responseText
@@ -79,12 +78,15 @@ extension ArgoMobileStore {
                 throw URLError(.timedOut)
             } catch {
                 guard let index = runs.firstIndex(where: { $0.id == run.id }) else { return }
+                let detail = error.localizedDescription
                 if approve {
-                    runs[index].responseText = run.responseText + "\n签收未确认，请检查运行时连接。"
+                    runs[index].responseText = run.responseText + "\n签收未确认：\(detail)"
                 } else {
                     runs[index].stage = "blocked"
                     runs[index].boatState = "NeedsAttention"
-                    runs[index].responseText = "未收到 DSH 执行结果，请检查运行时地址和版本。"
+                    runs[index].responseText = transport.mode == .embedded
+                        ? "端内运行时未完成执行：\(detail)（请在设置中确认已填写 Base URL 与 API Key）"
+                        : "未收到 DSH 执行结果，请检查运行时地址和版本。"
                 }
             }
         }
