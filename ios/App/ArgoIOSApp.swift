@@ -4,7 +4,7 @@ import ArgoIOSCore
 @main
 struct ArgoIOSApp: App {
     @State private var store: ArgoMobileStore = {
-        let s = ArgoMobileStore(seed: false)
+        let s = ArgoMobileStore()
         s.embeddedTransport = EmbeddedRuntimeHost.shared
         return s
     }()
