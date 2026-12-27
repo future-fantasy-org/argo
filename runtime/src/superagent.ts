@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import type { TicketOutcome, TicketStage } from './protocol.js';
+import type { ArgoRunErrorCode, TicketOutcome, TicketStage } from './protocol.js';
 import type { TodoPlanItem, WorkspaceArtifact } from './types.js';
 
 export type { TicketOutcome, TicketStage };
@@ -80,6 +80,8 @@ export interface SuperAgentTicket {
   artifacts: WorkspaceArtifact[];
   attentionQuestion?: string;
   errorDetail?: string;
+  /** Stable failure classification of `errorDetail` (see `ARGO_RUN_ERROR_CODES`). */
+  errorCode?: ArgoRunErrorCode;
   contextUsed?: number;
   contextSize?: number;
   createdAt: string;

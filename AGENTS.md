@@ -29,7 +29,7 @@ Standalone cross-platform **Super Agent** powered by **DeepSeek Harness (DSH)** 
 - DSH execution semantics, worker pool, BYOK config, session resume codes, and sandbox boundaries: `docs/architecture/dsh-runtime-and-boundaries.md`
 - Product scope, workbench delivery flow, and Voyage drawer specs: `docs/product/README.md`
 - Current per-platform implementation status and acceptance scenarios: `docs/verification/platform-matrix.md`, `docs/verification/acceptance-scenarios.md`, `acceptance/README.md`
-- Before changing UI, follow [the five-client UI and interaction guide](docs/verification/ui-parity.md). Compare the live macOS workbench for desktop behavior and the iOS app for narrow-screen interaction. Exercise relevant UI01–UI07 cases and document evidence.
+- Before changing UI, follow [the five-client UI and interaction guide](docs/verification/ui-parity.md). Compare the live macOS workbench for desktop behavior and the iOS app for narrow-screen interaction. Exercise relevant UI01–UI10 cases and document evidence.
 - Human contributor & DCO guide: `CONTRIBUTING.md`
 
 ## Mandatory GitHub-Native Development Flow

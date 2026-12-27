@@ -1,12 +1,13 @@
 /**
  * Bridge between the Argo BYOK provider config and the host harness credential lookup.
  *
- * DSH executes turns with its own `llm-deepseek-api-key` provider (route `deepseek-official`), which resolves
+ * Routes that DSH executes through its own `llm-deepseek-api-key` provider (`deepseek-official`) resolve
  * `DEEPSEEK_API_KEY` per request through `deepseekAuth` — from the harness credentials service first, then the
- * launching environment — and never from `ArgoProviderConfigStore`. Without this bridge a key saved through
- * `PUT /v1/config` only reaches Argo's `/v1/config/test` probe: the settings page reports the provider as
- * configured while every turn on a machine without a pre-existing `~/.dsh` credential fails with
- * `MISSING_CREDENTIAL`.
+ * launching environment — and never from `ArgoProviderConfigStore`. Argo runs the sessions it dispatches on the
+ * `argo-byok` adapter once a config is saved (`plugin/byokProvider.ts`); this route is only selected when nothing
+ * is saved and the launcher names it (`ARGO_DSH_PROVIDER=deepseek-official`). Without this bridge a key Argo
+ * holds never reaches that route: the settings page can report the provider as configured while every turn on a
+ * machine without a pre-existing `~/.dsh` credential fails with `MISSING_CREDENTIAL`.
  */
 import { credentialRef } from '@deepseek-ai/dsh-credentials';
 import type { CredentialProvider, CredentialRef } from '@deepseek-ai/dsh-credentials';

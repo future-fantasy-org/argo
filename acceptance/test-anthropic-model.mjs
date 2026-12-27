@@ -278,7 +278,7 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  if (req.method === 'GET' && (urlPath === '/models' || urlPath === '/v1/models')) {
+  if (req.method === 'GET' && (urlPath === '/models' || urlPath === '/v1/models' || urlPath === '/anthropic/v1/models')) {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(
       JSON.stringify({
@@ -296,7 +296,7 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  if (req.method === 'POST' && (urlPath === '/v1/messages' || urlPath === '/messages')) {
+  if (req.method === 'POST' && (urlPath === '/v1/messages' || urlPath === '/messages' || urlPath === '/anthropic/v1/messages')) {
     try {
       const body = await readJsonBody(req);
       handleMessages(req, res, body);

@@ -1394,11 +1394,83 @@ public final class DshRuntimeSupervisor {
     }
 
     public func stop() {
-        if let proc = process, proc.isRunning {
-            proc.terminate()
+        if let proc = process {
+            let rootPid = proc.processIdentifier
+            if rootPid > 0 {
+                let descendants = Self.descendantPIDs(of: rootPid)
+                for pid in descendants.reversed() {
+                    _ = Darwin.kill(pid, SIGTERM)
+                }
+                if proc.isRunning {
+                    proc.terminate()
+                }
+
+                // Give the launcher and DSH child processes a brief window to flush state cleanly
+                let deadline = Date().addingTimeInterval(1.5)
+                while Date() < deadline {
+                    let alive = Self.alivePIDs([rootPid] + descendants)
+                    if alive.isEmpty { break }
+                    Thread.sleep(forTimeInterval: 0.05)
+                }
+
+                // Force-kill only any stubborn survivors spawned under this app's runtime subtree
+                let survivors = Self.alivePIDs(Self.descendantPIDs(of: rootPid) + descendants + [rootPid])
+                for pid in survivors.reversed() {
+                    _ = Darwin.kill(pid, SIGKILL)
+                }
+            } else if proc.isRunning {
+                proc.terminate()
+            }
         }
         process = nil
         client = nil
+    }
+
+    private static func descendantPIDs(of rootPid: pid_t) -> [pid_t] {
+        let ps = Process()
+        ps.executableURL = URL(fileURLWithPath: "/bin/ps")
+        ps.arguments = ["-axo", "pid=,ppid="]
+        let pipe = Pipe()
+        ps.standardOutput = pipe
+        ps.standardError = FileHandle.nullDevice
+        guard (try? ps.run()) != nil else { return [] }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        ps.waitUntilExit()
+        guard let output = String(data: data, encoding: .utf8) else { return [] }
+
+        var childrenByParent: [pid_t: [pid_t]] = [:]
+        for line in output.split(separator: "\n") {
+            let parts = line.split(whereSeparator: \.isWhitespace)
+            guard parts.count >= 2,
+                  let pid = pid_t(parts[0]),
+                  let ppid = pid_t(parts[1]) else { continue }
+            childrenByParent[ppid, default: []].append(pid)
+        }
+
+        var result: [pid_t] = []
+        var queue: [pid_t] = [rootPid]
+        var visited: Set<pid_t> = [rootPid]
+        while !queue.isEmpty {
+            let current = queue.removeFirst()
+            for child in childrenByParent[current] ?? [] where !visited.contains(child) {
+                visited.insert(child)
+                result.append(child)
+                queue.append(child)
+            }
+        }
+        return result
+    }
+
+    private static func alivePIDs(_ pids: [pid_t]) -> [pid_t] {
+        var seen = Set<pid_t>()
+        var alive: [pid_t] = []
+        for pid in pids where pid > 0 && !seen.contains(pid) {
+            seen.insert(pid)
+            if Darwin.kill(pid, 0) == 0 || errno == EPERM {
+                alive.append(pid)
+            }
+        }
+        return alive
     }
 
     private func waitForHandshake(pipe: Pipe, process: Process, fallbackToken: String) async throws -> DshEndpoint {

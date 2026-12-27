@@ -262,4 +262,149 @@ public sealed class ArgoStoreTests
         Assert.True(wideWithInspector.EffectiveShowChatList);
         Assert.Equal(224, wideWithInspector.ChatListWidth);
     }
+
+    [Fact]
+    public void RuntimeErrorClassifier_DistinguishesServer500FromMissingCredentialsAndNetwork()
+    {
+        var server500 = RuntimeErrorClassifier.ClassifyException(
+            new DshHttpException(System.Net.HttpStatusCode.InternalServerError, null, "internal failure"));
+        Assert.Equal(RuntimeErrorKind.ServerError, server500.Kind);
+        Assert.False(server500.SuggestOpenSettings);
+        Assert.DoesNotContain("internal failure", server500.Summary(AppLanguage.Zh));
+
+        var missingKey = RuntimeErrorClassifier.ClassifyErrorDetail(
+            "llm-deepseek: no API key for provider route \"deepseek-official\"");
+        Assert.Equal(RuntimeErrorKind.MissingCredentials, missingKey.Kind);
+        Assert.True(missingKey.SuggestOpenSettings);
+
+        var invalidAuth = RuntimeErrorClassifier.ClassifyException(
+            new DshHttpException(System.Net.HttpStatusCode.Unauthorized, "INVALID_CREDENTIAL", "bad key"));
+        Assert.Equal(RuntimeErrorKind.InvalidCredentials, invalidAuth.Kind);
+        Assert.True(invalidAuth.SuggestOpenSettings);
+
+        var timeout = RuntimeErrorClassifier.ClassifyException(new TaskCanceledException("timeout"));
+        Assert.Equal(RuntimeErrorKind.NetworkUnavailable, timeout.Kind);
+        Assert.False(timeout.SuggestOpenSettings);
+
+        var blocked = RuntimeErrorClassifier.ClassifyErrorDetail("sandbox tool failed unexpectedly");
+        Assert.Equal(RuntimeErrorKind.ExecutionBlocked, blocked.Kind);
+        Assert.False(blocked.SuggestOpenSettings);
+    }
+
+    [Fact]
+    public void WorkbenchFailureStore_IsolatesRetryPromptAndErrorsAcrossFailedSessions()
+    {
+        var failures = new WorkbenchFailureStore();
+
+        var ticketA = new SuperAgentTicket
+        {
+            Id = "TK-A",
+            Prompt = "hello from A",
+            Stage = "blocked",
+            ErrorDetail = "llm-deepseek: no API key for provider route \"deepseek-official\"",
+            Messages = [new TicketMessage("m1", "user", "owner", "hello from A", "2026-06-01T00:00:00Z")]
+        };
+        var ticketB = new SuperAgentTicket
+        {
+            Id = "TK-B",
+            Prompt = "hi from B",
+            Stage = "blocked",
+            ErrorDetail = "HTTP 500 internal server error",
+            Messages = [new TicketMessage("m2", "user", "owner", "hi from B", "2026-06-01T00:01:00Z")]
+        };
+
+        // Record a transient submit error on B ("hi from B")
+        failures.RecordFailure(
+            ticketB.Id,
+            creatingNewSideChat: false,
+            RuntimeErrorClassifier.ClassifyException(new DshHttpException(System.Net.HttpStatusCode.InternalServerError, null, "boom")),
+            "hi from B");
+
+        // Switching back to A must keep A's own retry prompt ("hello from A") and A's own error classification
+        var failureA = failures.ResolveDisplayFailure(ticketA, creatingNewSideChat: false);
+        Assert.NotNull(failureA);
+        Assert.Equal("hello from A", failureA!.RetryPrompt);
+        Assert.Equal(RuntimeErrorKind.MissingCredentials, failureA.Error.Kind);
+
+        // Switching to B shows B's own ServerError and B's own retry prompt ("hi from B")
+        var failureB = failures.ResolveDisplayFailure(ticketB, creatingNewSideChat: false);
+        Assert.NotNull(failureB);
+        Assert.Equal("hi from B", failureB!.RetryPrompt);
+        Assert.Equal(RuntimeErrorKind.ServerError, failureB.Error.Kind);
+
+        // Switching to a brand-new Side chat shows NO leaked error from A or B
+        Assert.Null(failures.ResolveDisplayFailure(activeTicket: null, creatingNewSideChat: true));
+    }
+
+    [Fact]
+    public void RuntimeErrorClassifier_PrefersProjectedErrorCodeOverLocalizedUpstreamText()
+    {
+        // Real upstream bodies observed against GLM: text is localized and unmatchable client-side.
+        var rejectedKey = RuntimeErrorClassifier.ClassifyErrorDetail("令牌已过期或验证不正确", "INVALID_CREDENTIAL");
+        Assert.Equal(RuntimeErrorKind.InvalidCredentials, rejectedKey.Kind);
+        Assert.True(rejectedKey.SuggestOpenSettings);
+        Assert.Contains("(INVALID_CREDENTIAL)", rejectedKey.Summary(AppLanguage.En));
+
+        var unknownModel = RuntimeErrorClassifier.ClassifyErrorDetail(
+            "[1211][模型不存在，请检查模型代码。]", "MODEL_OR_CONFIG");
+        Assert.Equal(RuntimeErrorKind.ModelOrConfig, unknownModel.Kind);
+        Assert.True(unknownModel.SuggestOpenSettings);
+
+        var rateLimited = RuntimeErrorClassifier.ClassifyErrorDetail("HTTP 429", "QUOTA_OR_RATE_LIMIT");
+        Assert.Equal(RuntimeErrorKind.QuotaOrRateLimit, rateLimited.Kind);
+
+        var offline = RuntimeErrorClassifier.ClassifyErrorDetail("OpenAI-compatible transport failed", "NETWORK_UNAVAILABLE");
+        Assert.Equal(RuntimeErrorKind.NetworkUnavailable, offline.Kind);
+        Assert.False(offline.SuggestOpenSettings);
+
+        var server = RuntimeErrorClassifier.ClassifyErrorDetail("OpenAI-compatible endpoint returned HTTP 500", "SERVER_ERROR");
+        Assert.Equal(RuntimeErrorKind.ServerError, server.Kind);
+        Assert.False(server.SuggestOpenSettings);
+
+        // Unknown (future) codes fall back to text heuristics instead of hiding the failure.
+        var futureCode = RuntimeErrorClassifier.ClassifyErrorDetail(
+            "no API key for provider route \"argo-byok\"", "SOME_FUTURE_CODE");
+        Assert.Equal(RuntimeErrorKind.MissingCredentials, futureCode.Kind);
+
+        // HTTP-level classification also knows rate limiting.
+        var http429 = RuntimeErrorClassifier.ClassifyException(
+            new DshHttpException(System.Net.HttpStatusCode.TooManyRequests, null, null));
+        Assert.Equal(RuntimeErrorKind.QuotaOrRateLimit, http429.Kind);
+    }
+
+    [Fact]
+    public void RuntimeErrorClassifier_FromRunEventPayloadReturnsNullWithoutFailureFacts()
+    {
+        using var failed = System.Text.Json.JsonDocument.Parse(
+            "{\"errorCode\":\"INVALID_CREDENTIAL\",\"error\":\"令牌已过期或验证不正确\",\"text\":\"\"}");
+        var classified = RuntimeErrorClassifier.FromRunEventPayload(failed.RootElement);
+        Assert.NotNull(classified);
+        Assert.Equal(RuntimeErrorKind.InvalidCredentials, classified!.Kind);
+
+        using var factless = System.Text.Json.JsonDocument.Parse("{\"text\":\"\",\"artifacts\":[]}");
+        Assert.Null(RuntimeErrorClassifier.FromRunEventPayload(factless.RootElement));
+
+        using var notObject = System.Text.Json.JsonDocument.Parse("\"failed\"");
+        Assert.Null(RuntimeErrorClassifier.FromRunEventPayload(notObject.RootElement));
+
+        using var textOnly = System.Text.Json.JsonDocument.Parse("{\"message\":\"sandbox tool failed\"}");
+        var fallback = RuntimeErrorClassifier.FromRunEventPayload(textOnly.RootElement);
+        Assert.NotNull(fallback);
+        Assert.Equal(RuntimeErrorKind.ExecutionBlocked, fallback!.Kind);
+    }
+
+    [Fact]
+    public void SuperAgentTicket_DeserializesProjectedErrorCodeForBlockedTickets()
+    {
+        var ticket = System.Text.Json.JsonSerializer.Deserialize<SuperAgentTicket>(
+            "{\"id\":\"TK-1\",\"stage\":\"blocked\",\"errorDetail\":\"令牌已过期或验证不正确\",\"errorCode\":\"INVALID_CREDENTIAL\"}");
+        Assert.NotNull(ticket);
+        Assert.Equal("INVALID_CREDENTIAL", ticket!.ErrorCode);
+
+        // Without a recorded failure the ticket's own typed code drives the banner.
+        var shown = new WorkbenchFailureStore().ResolveDisplayFailure(ticket, creatingNewSideChat: false);
+        Assert.NotNull(shown);
+        Assert.Equal(RuntimeErrorKind.InvalidCredentials, shown!.Error.Kind);
+        Assert.True(shown.Error.SuggestOpenSettings);
+    }
 }

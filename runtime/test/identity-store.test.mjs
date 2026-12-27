@@ -254,3 +254,111 @@ test('AgentIdentityStore migration strips untouched legacy seeds but preserves u
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('AgentIdentityStore migration never deletes user-edited titles, custom delivery goals, same-title different-ID records, or linked records, and is idempotent across restarts', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'argo-identity-preserve-'));
+  try {
+    fs.writeFileSync(
+      path.join(dir, 'agent-profile.json'),
+      JSON.stringify({
+        name: 'Argo',
+        email: '',
+        inboxEnabled: false,
+        feedInstructions: '',
+        soulUpdatedAt: '2026-01-01T00:00:00Z',
+        memoryUpdatedAt: '2026-01-01T00:00:00Z',
+        activities: [],
+        inboxMessages: [],
+        approvals: [],
+        scheduledTasks: [
+          // Edited title on sch-1 (same scheduleLabel/cadence/enabled/legacy_unscoped) -> MUST keep!
+          {
+            id: 'sch-1',
+            title: '用户自定义每日巡检',
+            scheduleLabel: 'Tomorrow 11:00 AM',
+            cadence: 'Daily',
+            enabled: true,
+            isolationScope: 'legacy_unscoped',
+          },
+          // Same title as legacy seed but different ID -> MUST keep!
+          {
+            id: 'sch-user-custom',
+            title: '青屿跨平台进展周报',
+            scheduleLabel: 'Tomorrow 11:00 AM',
+            cadence: 'Daily',
+            enabled: true,
+            isolationScope: 'legacy_unscoped',
+          },
+        ],
+        goals: [
+          // Custom goal matching goal-*-delivery + category 项目交付 -> MUST keep!
+          {
+            id: 'goal-customer-delivery',
+            title: '我的真实交付目标',
+            description: '用户自己创建的目标',
+            category: '项目交付',
+            status: 'active',
+            linkedDocs: [],
+            isolationScope: 'legacy_unscoped',
+            updatedAt: '2026-01-01T00:00:00Z',
+          },
+          // Same title & description as legacy seed but different ID -> MUST keep!
+          {
+            id: 'goal-user-copy',
+            title: '青屿项目 6 月里程碑顺利交付',
+            description: '对齐飞书、Notion、GitHub 与 Jira 的进度口径，完成两轮安全核验并向客户提交书面延期确认稿。',
+            category: '项目交付',
+            status: 'active',
+            linkedDocs: [],
+            isolationScope: 'legacy_unscoped',
+            updatedAt: '2026-01-01T00:00:00Z',
+          },
+          // Legacy ID with attached linkedDocs -> MUST keep!
+          {
+            id: 'goal-qingyu-delivery',
+            title: '青屿项目 6 月里程碑顺利交付',
+            description: '对齐飞书、Notion、GitHub 与 Jira 的进度口径，完成两轮安全核验并向客户提交书面延期确认稿。',
+            category: '项目交付',
+            status: 'active',
+            linkedDocs: [{ name: 'real.pdf', path: 'docs/real.pdf', status: 'ACTIVE' }],
+            isolationScope: 'legacy_unscoped',
+            updatedAt: '2026-01-01T00:00:00Z',
+          },
+          // Legacy ID with edited description -> MUST keep!
+          {
+            id: 'goal-weekly-cadence',
+            title: '建立跨平台每周自动汇总机制',
+            description: '用户修改过的说明',
+            category: '团队协作',
+            status: 'active',
+            linkedDocs: [],
+            isolationScope: 'legacy_unscoped',
+            updatedAt: '2026-01-01T00:00:00Z',
+          },
+        ],
+      }),
+      'utf8',
+    );
+
+    const store1 = new AgentIdentityStore(dir);
+    const prof1 = store1.getProfile();
+    assert.deepEqual(
+      prof1.scheduledTasks.map((t) => t.id),
+      ['sch-1', 'sch-user-custom'],
+      'Edited sch-1 title and custom-ID task must both be preserved',
+    );
+    assert.deepEqual(
+      prof1.goals.map((g) => g.id),
+      ['goal-customer-delivery', 'goal-user-copy', 'goal-qingyu-delivery', 'goal-weekly-cadence'],
+      'All user-created, edited, different-ID, and linked-doc goals must be preserved',
+    );
+
+    // Restart idempotency check
+    const store2 = new AgentIdentityStore(dir);
+    const prof2 = store2.getProfile();
+    assert.deepEqual(prof2.scheduledTasks.map((t) => t.id), prof1.scheduledTasks.map((t) => t.id));
+    assert.deepEqual(prof2.goals.map((g) => g.id), prof1.goals.map((g) => g.id));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

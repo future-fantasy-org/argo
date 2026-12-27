@@ -73,6 +73,43 @@ jobs:
           echo "id=$SIM_ID" >> "$GITHUB_OUTPUT"
           echo "Pre-booting iOS Simulator $SIM_ID in background..."
           xcrun simctl boot "$SIM_ID" >/dev/null 2>&1 || true
+      - name: Give the macOS UI test a display that fits the designed 1280x820 window
+        run: |
+          # The runner's virtual display is 1024x768. macOS then shrinks the 1280x820 app window,
+          # which clips the right-hand Nautical Chart drawer and puts its close button off-window.
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install displayplacer >/dev/null
+          displayplacer list | tee /tmp/displayplacer-before.txt
+          # `displayplacer list` is plain text; every option for one screen must be passed as ONE argument.
+          DISPLAY_ID="$(sed -n 's/^Persistent screen id: *//p' /tmp/displayplacer-before.txt | head -1)"
+          CANDIDATES="$(node -e '
+            const text = require("fs").readFileSync(0, "utf8");
+            const modes = [...text.matchAll(/^\s*mode (\d+): res:(\d+)x(\d+) hz:\d+ color_depth:\d+( scaling:on)?/gm)]
+              .map((m) => ({ n: +m[1], w: +m[2], h: +m[3], hidpi: Boolean(m[4]) }))
+              .filter((m) => !m.hidpi && m.w >= 1280 && m.h >= 900);
+            const preferred = ["1600x1200", "1920x1080", "1680x1050", "1600x900", "1440x900", "1344x1008", "1280x1024", "1280x960"];
+            const rank = (m) => { const i = preferred.indexOf(`${m.w}x${m.h}`); return i === -1 ? preferred.length : i; };
+            modes.sort((a, b) => rank(a) - rank(b) || a.w * a.h - b.w * b.h);
+            if (!modes.length) { console.error("no display mode >= 1280x900 available"); process.exit(1); }
+            for (const m of modes) console.log(`${m.n} ${m.w}x${m.h}`);
+          ' < /tmp/displayplacer-before.txt)"
+          echo "display ${DISPLAY_ID}: candidates (mode size): $(echo "$CANDIDATES" | tr '\n' ',')"
+          APPLIED=""
+          while read -r MODE SIZE; do
+            # Some listed modes are rejected by the virtual display; try the next one and verify.
+            displayplacer "id:${DISPLAY_ID} mode:${MODE} origin:(0,0) degree:0" || true
+            sleep 3
+            displayplacer list > /tmp/displayplacer-after.txt
+            if node -e '
+              const text = require("fs").readFileSync("/tmp/displayplacer-after.txt", "utf8");
+              const r = (text.match(/^Resolution: *(\d+)x(\d+)/m) || []).slice(1).map(Number);
+              console.log(`after mode '"$MODE"' ('"$SIZE"'): display is ${r[0]}x${r[1]}`);
+              process.exit(r[0] >= 1280 && r[1] >= 900 ? 0 : 1);
+            '; then APPLIED="$SIZE"; break; fi
+          done <<< "$CANDIDATES"
+          if [ -z "$APPLIED" ]; then
+            echo "displayplacer could not apply any mode >= 1280x900"; cat /tmp/displayplacer-after.txt; exit 1
+          fi
+          echo "macOS UI tests run on a ${APPLIED} display"
       - name: Build production DSH runtime
         working-directory: runtime
         run: |
@@ -87,11 +124,28 @@ jobs:
         run: |
           HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
           (cd acceptance/apple && xcodegen generate)
-      - name: Run macOS DesktopUI XCUITest
+      - name: Run macOS DesktopUI XCUITest (bundled DSH + loopback model double)
         run: |
           mkdir -p output/macos .verify-artifacts/ui
           ln -sfn "$PWD/macos/build/Argo.app" .verify-artifacts/ui/Argo.app
-          TEST_RUNNER_ARGO_APP_PATH="$PWD/macos/build/Argo.app" xcodebuild test \
+          # Only the external model is a loopback double; the bundled DSH runs its own write tool.
+          node acceptance/test-anthropic-model.mjs > /tmp/argo-test-model.log 2>&1 &
+          TEST_MODEL_PID=$!
+          trap "kill $TEST_MODEL_PID 2>/dev/null || true" EXIT
+          for i in $(seq 1 30); do grep -q '"test-model-ready"' /tmp/argo-test-model.log && break; sleep 1; done
+          MODEL_URL="$(node -e '
+            const lines = require("fs").readFileSync("/tmp/argo-test-model.log", "utf8").split("\n").filter((l) => l.trim().startsWith("{"));
+            const ready = lines.map((l) => { try { return JSON.parse(l); } catch { return null; } }).find((o) => o && o.type === "test-model-ready");
+            if (!ready) { console.error("loopback test model did not start"); process.exit(1); }
+            console.log(ready.baseUrl);
+          ')"
+          echo "loopback test model at $MODEL_URL"
+          TEST_RUNNER_ARGO_APP_PATH="$PWD/macos/build/Argo.app" \
+          TEST_RUNNER_ARGO_LIVE_UI=1 \
+          TEST_RUNNER_ARGO_LLM_BASE_URL="$MODEL_URL/anthropic" \
+          TEST_RUNNER_ARGO_LLM_API_KEY="sk-argo-local-desktop-ui-only" \
+          TEST_RUNNER_ARGO_LLM_MODEL="deepseek-chat" \
+          xcodebuild test \
             -project acceptance/apple/ArgoAcceptance.xcodeproj \
             -scheme DesktopUI \
             -destination 'platform=macOS' \
@@ -226,10 +280,22 @@ jobs:
               throw "Missing required Windows acceptance screenshot: $p"
             }
           }
+      - name: Run Windows UIA acceptance (Zero-Env recovery - missing-key banner, Settings, retry)
+        shell: pwsh
+        run: |
+          pwsh -File acceptance/windows.ps1 -Exe dist/argo-windows-x64/Argo.Windows.exe -OutDir output/windows-byok-ui -ByokUi
+          foreach ($shot in @("home.png", "byok-failure-banner.png", "byok-settings-saved.png", "delivery.png", "after-close-canvas.png", "approved.png")) {
+            $p = Join-Path "output/windows-byok-ui" $shot
+            if (!(Test-Path $p) -or (Get-Item $p).Length -le 0) {
+              throw "Missing required Windows BYOK-UI acceptance screenshot: $p"
+            }
+          }
       - name: Upload Windows UI screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: ui-acceptance-windows
-          path: output/windows
+          path: |
+            output/windows
+            output/windows-byok-ui
           if-no-files-found: warn

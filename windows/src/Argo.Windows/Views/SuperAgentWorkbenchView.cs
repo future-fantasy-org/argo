@@ -39,14 +39,13 @@ public sealed class SuperAgentWorkbenchControl : UserControl
     private readonly Action? _onOpenSettings;
     private readonly DshRuntimeSupervisor _supervisor = DshRuntimeSupervisor.Shared;
     private readonly WorkbenchDraftStore _drafts = new();
+    private readonly WorkbenchFailureStore _failures = new();
 
     private SuperAgentOverviewResponse? _overview;
     private AgentProfileState? _profile;
     private DshHealthResponse? _health;
     private bool _connecting = true;
     private string? _connectionError;
-    private string? _submitError;
-    private string? _lastSubmittedPrompt;
 
     private string? _selectedTicketId;
     private bool _creatingNewSideChat;
@@ -575,21 +574,11 @@ public sealed class SuperAgentWorkbenchControl : UserControl
                 streamContainer.Children.Add(BuildAssistantBlock(lang, active.ResponseText, active, attachArtifacts: true));
             }
 
-            // Honest error banner with direct Retry + Model Settings actions (e.g. missing API Key)
-            var hasFailure = active.Stage == "blocked"
-                || !string.IsNullOrWhiteSpace(active.ErrorDetail)
-                || !string.IsNullOrWhiteSpace(_submitError);
-            if (hasFailure)
+            // Single per-session classified error banner (no duplicate bubbles, no cross-session bleeding)
+            var failure = _failures.ResolveDisplayFailure(active, creatingNewSideChat: false);
+            if (failure is not null)
             {
-                var errMsg = !string.IsNullOrWhiteSpace(_submitError)
-                    ? _submitError!
-                    : !string.IsNullOrWhiteSpace(active.ErrorDetail)
-                        ? active.ErrorDetail!
-                        : lang.T("执行受阻：未配置模型 API Key / Base URL 或运行时执行失败，请在设置中完成模型配置后重试。", "Execution blocked: model API key / Base URL missing or runtime failed. Configure model settings and retry.");
-                var retryPrompt = !string.IsNullOrWhiteSpace(_lastSubmittedPrompt)
-                    ? _lastSubmittedPrompt!
-                    : active.Messages.LastOrDefault(m => m.Role == "user")?.Text ?? active.Prompt;
-                streamContainer.Children.Add(BuildFailureBanner(lang, errMsg, retryPrompt));
+                streamContainer.Children.Add(BuildFailureBanner(lang, failure.Error, failure.RetryPrompt ?? ""));
             }
 
             // Stacked dashed action pills (matching macOS)
@@ -639,9 +628,10 @@ public sealed class SuperAgentWorkbenchControl : UserControl
         {
             // macOS-identical Empty Chat Prompt + Clickable Suggestions
             streamContainer.Children.Add(BuildEmptyChatPrompt(lang));
-            if (!string.IsNullOrWhiteSpace(_submitError))
+            var emptyFailure = _failures.ResolveDisplayFailure(activeTicket: null, creatingNewSideChat: _creatingNewSideChat);
+            if (emptyFailure is not null)
             {
-                streamContainer.Children.Add(BuildFailureBanner(lang, _submitError!, _lastSubmittedPrompt ?? ""));
+                streamContainer.Children.Add(BuildFailureBanner(lang, emptyFailure.Error, emptyFailure.RetryPrompt ?? ""));
             }
         }
 
@@ -730,8 +720,8 @@ public sealed class SuperAgentWorkbenchControl : UserControl
         box.Children.Add(new TextBlock
         {
             Text = lang.T(
-                "直接发消息即可驱动真实 DSH Super-Agent；点击顶部星舟可随时查看活动轨迹、审批记录、编辑 SOUL / MEMORY 或查看企业建议。",
-                "Send a message to run real DSH Super-Agent. Click the Starboat above to open Activity, Approvals, SOUL / MEMORY, and Ideas."),
+                "直接发消息即可驱动真实 DSH Super-Agent；点击顶部星舟可随时查看活动轨迹、企业建议、审批记录或编辑 SOUL / MEMORY。",
+                "Send a message to run real DSH Super-Agent. Click the top Starboat button to open Activity, Ideas, Approvals, and SOUL / MEMORY."),
             FontSize = 13,
             LineHeight = 20,
             Foreground = ArgoPalette.Muted,
@@ -931,19 +921,19 @@ public sealed class SuperAgentWorkbenchControl : UserControl
         };
     }
 
-    private Border BuildFailureBanner(AppLanguage lang, string message, string retryPrompt)
+    private Border BuildFailureBanner(AppLanguage lang, ClassifiedRuntimeError error, string retryPrompt)
     {
         var stack = new StackPanel { Spacing = 8 };
         stack.Children.Add(new TextBlock
         {
-            Text = lang.T("交付执行失败", "Execution failed"),
+            Text = error.Title(lang),
             FontSize = 13,
             FontWeight = FontWeights.SemiBold,
             Foreground = ArgoPalette.Bad
         });
         stack.Children.Add(new TextBlock
         {
-            Text = message,
+            Text = error.Summary(lang),
             FontSize = 12.5,
             LineHeight = 19,
             Foreground = ArgoPalette.Ink,
@@ -958,7 +948,7 @@ public sealed class SuperAgentWorkbenchControl : UserControl
             retryBtn.Click += (_, _) => _ = SubmitPromptAsync(retryPrompt);
             actions.Children.Add(retryBtn);
         }
-        if (_onOpenSettings is not null)
+        if (error.SuggestOpenSettings && _onOpenSettings is not null)
         {
             var cfgBtn = ArgoUI.CreateSecondaryButton(lang.T("配置模型与 API Key", "Model & API Key"));
             AutomationProperties.SetAutomationId(cfgBtn, "chat.openSettings");
@@ -1385,33 +1375,35 @@ public sealed class SuperAgentWorkbenchControl : UserControl
     {
         var text = rawText.Trim();
         if (string.IsNullOrEmpty(text)) return;
+
+        var active = ActiveTicket;
+        var originTicketId = active?.Id;
+        var originCreatingSide = _creatingNewSideChat;
+
         if (_supervisor.Client is null)
         {
-            _submitError = _store.Language.T("本机 DSH 运行时未连接，请先点击重新连接或检查模型配置。", "Local DSH runtime is disconnected. Reconnect or check settings.");
-            _lastSubmittedPrompt = text;
+            _failures.RecordFailure(originTicketId, originCreatingSide, RuntimeErrorClassifier.RuntimeDisconnected(), text);
             Render();
             return;
         }
 
-        _submitError = null;
-        _lastSubmittedPrompt = text;
-        var active = ActiveTicket;
-        var attachedIds = _drafts.GetAttachments(active?.Id, _creatingNewSideChat);
+        _failures.ClearFailure(originTicketId, originCreatingSide);
+        var attachedIds = _drafts.GetAttachments(originTicketId, originCreatingSide);
         var docs = _store.SpaceDocs
             .Where(d => attachedIds.Contains(d.Id) && d.CanRead(_store.CurrentUserId))
             .Select(d => new DshDocPayload(d.Id, d.Name, d.Version, d.Body))
             .ToList();
 
-        _drafts.ClearDraft(active?.Id, _creatingNewSideChat);
+        _drafts.ClearDraft(originTicketId, originCreatingSide);
         Render();
 
         try
         {
-            if (!_creatingNewSideChat && active is not null)
+            if (!originCreatingSide && active is not null)
             {
                 var res = await _supervisor.Client.ReplyTicketAsync(active.Id, _store.CurrentUserId, text, docs);
                 await ConnectAndRefreshAsync();
-                _ = StreamRunAsync(res.Run.RunId);
+                _ = StreamRunAsync(active.Id, res.Run.RunId, text);
             }
             else
             {
@@ -1419,24 +1411,24 @@ public sealed class SuperAgentWorkbenchControl : UserControl
                 var res = await _supervisor.Client.CreateTicketAsync(_store.ActiveSpaceId, _store.CurrentUserId, text, docs, _store.Language);
                 if (res.Accepted && res.Ticket is not null)
                 {
+                    _failures.ClearFailure(res.Ticket.Id, creatingNewSideChat: false);
                     _selectedTicketId = res.Ticket.Id;
                     _selectedArtifactPath = null;
                     await ConnectAndRefreshAsync();
-                    if (res.Run is not null) _ = StreamRunAsync(res.Run.RunId);
+                    if (res.Run is not null) _ = StreamRunAsync(res.Ticket.Id, res.Run.RunId, text);
                 }
                 else
                 {
-                    _submitError = res.EvalDecision?.Reason
-                        ?? _store.Language.T("任务未被运行时受理，请检查模型 API Key 与策略配置后重试。", "Task was not accepted by runtime. Check model API key and retry.");
+                    var classified = RuntimeErrorClassifier.ClassifyErrorDetail(res.EvalDecision?.Reason);
+                    _failures.RecordFailure(originTicketId, originCreatingSide, classified, text);
                     DispatcherQueue.TryEnqueue(Render);
                 }
             }
         }
         catch (Exception ex)
         {
-            _submitError = _store.Language.T(
-                $"发送或执行失败（若尚未配置模型 API Key，请先在设置中填写后重试）：{ex.Message}",
-                $"Request or execution failed (if model API Key is not configured, set it in Settings and retry): {ex.Message}");
+            var classified = RuntimeErrorClassifier.ClassifyException(ex);
+            _failures.RecordFailure(originTicketId, originCreatingSide, classified, text);
             DispatcherQueue.TryEnqueue(Render);
         }
     }
@@ -1557,7 +1549,7 @@ public sealed class SuperAgentWorkbenchControl : UserControl
         await ConnectAndRefreshAsync();
     }
 
-    private async Task StreamRunAsync(string runId)
+    private async Task StreamRunAsync(string ticketId, string runId, string submittedPrompt)
     {
         if (_supervisor.Client is null) return;
         try
@@ -1566,23 +1558,32 @@ public sealed class SuperAgentWorkbenchControl : UserControl
             {
                 if (ev.Type is "failed" or "error")
                 {
-                    if (ev.Payload.ValueKind == System.Text.Json.JsonValueKind.Object
-                        && ev.Payload.TryGetProperty("message", out var msgProp)
-                        && !string.IsNullOrWhiteSpace(msgProp.GetString()))
+                    // The runtime classifies once (`errorCode`). An event without failure facts must not
+                    // record a generic banner that shadows the ticket's own projected error below.
+                    var streamFailure = RuntimeErrorClassifier.FromRunEventPayload(ev.Payload);
+                    if (streamFailure is not null)
                     {
-                        _submitError = msgProp.GetString();
+                        _failures.RecordFailure(ticketId, creatingNewSideChat: false, streamFailure, submittedPrompt);
                     }
                     await ConnectAndRefreshAsync();
                 }
                 else if (ev.Type is "completed" or "stopped" or "tool" or "artifacts_update" or "todo_update")
                 {
+                    if (ev.Type == "completed")
+                    {
+                        _failures.ClearFailure(ticketId, creatingNewSideChat: false);
+                    }
                     await ConnectAndRefreshAsync();
                 }
             }
         }
         catch (Exception ex)
         {
-            _submitError ??= ex.Message;
+            _failures.RecordFailure(
+                ticketId,
+                creatingNewSideChat: false,
+                RuntimeErrorClassifier.ClassifyException(ex),
+                submittedPrompt);
         }
         await ConnectAndRefreshAsync();
     }
