@@ -32,7 +32,7 @@ Full design documentation: [`docs/architecture/five-platform-architecture.md`](.
 - **Dual Standalone Local Host Profiles**:
   - **Node Host (`@futurefantasy/argo-host-node`)**: Embedded portable Node 24 sidecar for **macOS**, **Windows**, and single-container **self-hosted Web**—providing isolated workspace FS, native Bash/PowerShell/Python, web fetch, subagents, and MCP.
   - **Embedded Host (`@futurefantasy/argo-host-embedded`)**: Headless system WebView / Dedicated Web Worker utilizing platform-provided JS & WebAssembly JIT (no custom JIT binary bundling) with in-process WASM virtual tools for **iOS**, **Android**, and **zero-backend static Web**.
-- **Five deployment targets, three UIs.** macOS and Windows will use [Electron](./docs/architecture/electron-desktop.md) with the React workbench in `web/`. iOS keeps SwiftUI and Android keeps Compose. The current native desktop apps remain the release and rollback paths during migration.
+- **Five deployment targets, three UIs.** macOS and Windows share [Electron](./docs/architecture/electron-desktop.md) with the React workbench in `web/` (a release candidate that is not released yet). iOS keeps SwiftUI and Android keeps Compose. The current native desktop apps remain the release and rollback paths until the candidates pass acceptance.
 - **Unified `futurefantasy` Naming**: NPM scope `@futurefantasy/argo-*`, Apple bundle IDs `com.futurefantasy.argo.{macos,ios}`, Android package `com.futurefantasy.argo`, and Windows namespace `FutureFantasy.Argo`.
 
 ### Repository Structure
@@ -44,6 +44,7 @@ Full design documentation: [`docs/architecture/five-platform-architecture.md`](.
 | [`ios/`](./ios/) | Native iOS client (`SwiftUI`, iOS 17+) — mobile reference | Gateway delivery verified, embedded host integrated |
 | [`android/`](./android/) | Native Android client (`Kotlin` + `Jetpack Compose`, API 26+) | Gateway delivery verified, embedded host integrated |
 | [`windows/`](./windows/) | Native Windows client (`C#` + `WinUI 3`, .NET 8) | Embedded Node 24 + DSH; UIA verified |
+| [`desktop/`](./desktop/) | `@futurefantasy/argo-desktop` — Electron main process, preload bridge, OS integration, and candidate packaging | Candidate only; not released (automatic releases stay native) |
 | [`web/`](./web/) | `@futurefantasy/argo-web` (`React` 19 + `TypeScript` + `Vite`) | Desktop/mobile gateway verified; Worker pending |
 | [`acceptance/`](./acceptance/) | 5-platform UI acceptance scripts, keyless fixture gateway, and verification results | Active E2E suite |
 | [`assets/`](./assets/) | Shared brand assets | Starboat SVG mark |
@@ -137,7 +138,7 @@ Licensed under the [Apache License, Version 2.0](./LICENSE). See [`NOTICE`](./NO
 - **双宿主独立部署形态**：
   - **Node 宿主（`@futurefantasy/argo-host-node`）**：面向 **macOS**、**Windows** 与**单容器自托管 Web**，内置便携 Node 24 Sidecar，提供隔离工作区、原生 Bash/PowerShell/Python、联网检索/抓取、子代理与 MCP 能力。
   - **嵌入式宿主（`@futurefantasy/argo-host-embedded`）**：面向 **iOS**、**Android** 与**纯静态零后端 Web**，复用系统自带无头 WebView / Dedicated Web Worker 的官方 JS + WebAssembly JIT 能力，配合进程内 WASM 虚拟工具箱（零 `fork/exec`、零重型引擎二进制体积）。
-- **五端独立部署，三套 UI**。macOS 与 Windows 确定迁移到 [Electron](./docs/architecture/electron-desktop.md)，与浏览器共用 `web/` 的 React 工作台。iOS 保留 SwiftUI，Android 保留 Compose。迁移期间仍发布现有原生桌面应用，并保留回退路径。
+- **五端独立部署，三套 UI**。macOS 与 Windows 共用 [Electron](./docs/architecture/electron-desktop.md) 和浏览器所用的 `web/` React 工作台（候选包，尚未发布）。iOS 保留 SwiftUI，Android 保留 Compose。候选包通过验收前，仍发布现有原生桌面应用并保留回退路径。
 - **统一 `futurefantasy` 命名规范**：NPM 包 `@futurefantasy/argo-*`、Apple Bundle ID `com.futurefantasy.argo.{macos,ios}`、Android 包名 `com.futurefantasy.argo`、Windows 命名空间 `FutureFantasy.Argo`。
 
 ### 仓库结构
@@ -149,6 +150,7 @@ Licensed under the [Apache License, Version 2.0](./LICENSE). See [`NOTICE`](./NO
 | [`ios/`](./ios/) | 原生 iOS 客户端（`SwiftUI`，iOS 17+）— 移动基准端 | 网关闭环已通，端内宿主已接入 |
 | [`android/`](./android/) | 原生 Android 客户端（`Kotlin` + `Jetpack Compose`，API 26+） | 网关闭环已通，端内宿主已接入 |
 | [`windows/`](./windows/) | 原生 Windows 客户端（`C#` + `WinUI 3`，.NET 8） | 已内嵌便携 Node 24 + DSH，UIA 已验证 |
+| [`desktop/`](./desktop/) | `@futurefantasy/argo-desktop` — Electron 主进程、preload 桥、系统集成与候选包打包 | 仅候选，未发布（自动发布仍为原生） |
 | [`web/`](./web/) | `@futurefantasy/argo-web`（`React` 19 + `TypeScript` + `Vite`） | 宽/窄屏网关闭环已通；纯前端 Worker 待接入 |
 | [`acceptance/`](./acceptance/) | 五端 UI 自动化验收脚本、无密钥测试夹具与实测记录 | 活跃验收套件 |
 | [`assets/`](./assets/) | 共享品牌资源 | 星舟 SVG 标识 |

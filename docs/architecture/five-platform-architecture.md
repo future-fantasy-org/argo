@@ -152,7 +152,7 @@ L0   argo-host-node（桌面、自托管 Web） / argo-host-embedded（移动、
 
 ### 6.1 实现归属与验收基准
 
-- **桌面工作台**在 `web/` 维护。迁移时对照现有 `macos/` 的布局、主副对话、文件画布、星舟与航海图。切换后以共享 React 工作台和验收用例为准。
+- **桌面工作台**在 `web/` 维护，布局、主副对话、文件画布、星舟与航海图对照现有 `macos/` 实现，并配套验收用例。发布切换前仍以原生 macOS 为对照基准，切换后以共享 React 工作台和验收用例为准。
 - **`ios/`（移动端真源）**：定义移动窄屏布局（对话首页 + 左侧会话与工作区抽屉 + 顶部星舟航海图弹层 + 全屏文件阅读编辑），`android/` 与 `web/` 移动布局严格对齐。
 - **桌面系统功能**在 `desktop/` 适配，分别在 macOS 和 Windows 安装包验证。旧原生工程保留必要修复与回退能力。
 
@@ -219,8 +219,8 @@ argo/
    - 已落地 `runtime/src/protocol.ts`、`kernel/config.ts`（BYOK）、`kernel/pool.ts`（Worker 并发池）、`kernel/router.ts`（JSON-RPC 路由 + `seq` 重放 + ETag 防截断写保护）及 `host-embedded/` 核心。
    - 待完成：彻底拆解 `runtime/src/plugin/index.ts`、落地单库 SQLite（WAL）持久化。
 2. **Phase 2：桌面端独立包闭环与移动端真源对齐（进行中）**
-   - 已完成：`macos/` 与 `windows/` 随包内嵌便携 Node 24 + DSH 运行时；`ios/`、`android/`、`web/` 完成 UI 对齐与真实 HTTP 网关交付闭环；`desktop/` Electron 宿主、`web/` 共享工作台、系统集成、系统凭据桥接与双端候选包打包脚本已合入（#42–#46、#49），Linux CI 校验见 #43。
-   - 待完成：候选包在 macOS 与 Windows 执行机上的安装验收与图标统一（#48，进行中）；按 [Electron 桌面决策](electron-desktop.md) 演练升级回退并评审发布切换，在此之前发布流程只构建原生桌面包。继续完善移动端工具能力。
+   - 已完成：`macos/` 与 `windows/` 随包内嵌便携 Node 24 + DSH 运行时；`ios/`、`android/`、`web/` 完成 UI 对齐与真实 HTTP 网关交付闭环；`desktop/` Electron 宿主、`web/` 共享工作台、系统集成、系统凭据桥接与双端候选包打包脚本已合入（#42–#46、#49），Linux CI 校验见 #43，#51 提供图标统一、安装包验收脚本与演练入口。
+   - 待完成：按 [Electron 桌面决策](electron-desktop.md) 补齐双端候选包的执行机验收记录，演练升级回退并评审发布切换；在此之前自动发布只构建原生桌面包。继续完善移动端工具能力。
 3. **Phase 3：全五端脱离网关独立运行（待推进）**
    - 完善 Android 无界面 WebView 的后台任务与恢复验证。
    - 在 `web/` 补齐纯静态 `Dedicated Web Worker` + OPFS 模式，与自托管 Node 模式并存。
