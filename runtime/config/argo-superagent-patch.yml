@@ -1,5 +1,6 @@
 # Argo Super Agent Patch for DeepSeek Harness (Muse-style Full Capability)
-# - Disables ACP stdio app, HMR, and external telemetry
+# - Disables ACP stdio app and external telemetry
+# - Keeps HMR on (configuration watches only) so Plugin Manager applies installs and toggles live
 # - Enables workspace-write, bash/python execution, web search/fetch, todo/goal planning, and subagents
 # - Enforces workspace containment and streams rich step/artifact events via @argo/dsh-bridge-plugin
 
@@ -7,8 +8,10 @@
   disabled: true
 - id: acp-app-startup
   disabled: true
+# The acp bundle switches HMR off; Argo's persistent profile needs it for live plugin recomposition.
+# `root` stays `[]` (the base default): only profile configuration is watched, never source modules.
 - id: hmr
-  disabled: true
+  disabled: false
 - id: session-telemetry-otel
   disabled: true
 

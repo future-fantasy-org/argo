@@ -14,6 +14,7 @@ import type { Session, SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-session-persistence';
 import type {} from '@deepseek-ai/dsh-tools';
 import type {} from '@deepseek-ai/dsh-user-approval';
+import { getDshRuntimeVersion } from '@deepseek-ai/dsh-app-boot';
 import { humanizeApproval, humanizeToolCall } from '../humanizer.js';
 import {
   AgentIdentityStore,
@@ -45,8 +46,11 @@ import { isSessionOwnedError, releaseSession, settleWithin } from './sessionTear
 import { WorkerPoolManager } from '../kernel/pool.js';
 import { ArgoProtocolRouter } from '../kernel/router.js';
 import { desktopSecrets } from '../host-node/desktopSecrets.js';
+import { describePackageManager } from '../host-node/packageManager.js';
 import { createNodeKvAdapter, createNodeSecretAdapter } from '../kernel/nodeAdapters.js';
 import { ARGO_BYOK_PROVIDER, registerArgoByokProvider } from './byokProvider.js';
+import { PluginAuditLog } from './pluginAudit.js';
+import { createPluginManagerBridge } from './pluginManagerBridge.js';
 import {
   bridgeProviderApiKey,
   syncProviderApiKeyAtBoot,
@@ -339,7 +343,23 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
     });
   const queuedTicketDocs = new Map<string, { docs: AuthorizedDocInput[]; language: 'zh' | 'en' }>();
 
-  const nodeCapabilities: ArgoCapability[] =
+  // Real DSH plugin management exists only when the launcher booted a persistent profile (`profileContext`); the
+  // manager itself is a sibling Loader entry, so the bridge resolves it per call instead of at mount time.
+  const profileContext = runtimeMode === 'superagent' ? ctx.get('profileContext') : undefined;
+  const pluginManager =
+    profileContext &&
+    createPluginManagerBridge({
+      ctx,
+      profile: {
+        dir: profileContext.dir,
+        dshVersion: getDshRuntimeVersion(),
+        packageManager: describePackageManager(profileContext.packageManager),
+      },
+      emit: (type, payload) => argoRouter.emit(type, payload),
+      audit: new PluginAuditLog(dataDir),
+    });
+
+  const baseCapabilities: ArgoCapability[] =
     runtimeMode === 'readonly'
       ? ['fs.workspace', 'worker_pool', 'byok.config']
       : [
@@ -352,6 +372,7 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
           'worker_pool',
           'byok.config',
         ];
+  const nodeCapabilities: ArgoCapability[] = pluginManager ? [...baseCapabilities, 'dsh_plugins'] : baseCapabilities;
 
   function mapTicketStageToPoolStatus(ticket: SuperAgentTicket): PoolWorkerStatus {
     if (ticket.stage === 'ended') {
@@ -1642,6 +1663,7 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
     },
     identityProfile: async (query) => identity.getProfile(query as ScopeQuery) as unknown as Record<string, unknown>,
     identityAuditList: async (limit = 50) => store.recentAudit(limit),
+    ...(pluginManager ? { pluginManager: pluginManager.handlers } : {}),
   });
 
   const server = http.createServer(async (req, res) => {
@@ -2818,7 +2840,7 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
     }
   });
 
-  server.listen(port, host, () => {
+  const listen = () => server.listen(port, host, () => {
     const addr = server.address();
     const actualPort = typeof addr === 'object' && addr ? addr.port : port;
     const handshake = {
@@ -2835,8 +2857,15 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
     process.stdout.write(JSON.stringify(handshake) + '\n');
   });
 
+  // The profile loader attaches HMR after mounting the bridge. Do not accept plugin
+  // mutations until DSH has committed all services for this profile.
+  const ready = ctx.get('appReady');
+  const unsubscribe = ready?.onReady(listen);
+  if (!ready) listen();
+
   ctx.effect(
     () => async () => {
+      unsubscribe?.();
       disposeGuard();
       for (const run of runsById.values()) {
         if (run.timeoutHandle) clearTimeout(run.timeoutHandle);
@@ -2852,6 +2881,7 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
         Array.from(liveByArgoId.values()).map((entry) => entry.handle.dispose())
       );
       await new Promise<void>((resolve) => server.close(() => resolve()));
+      pluginManager?.dispose();
     },
     'argo.bridge'
   );

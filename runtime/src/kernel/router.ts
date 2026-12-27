@@ -16,6 +16,10 @@ import {
   isRpcRequest,
   makeRpcError,
   makeRpcSuccess,
+  type ArgoPluginInspectParams,
+  type ArgoPluginInstallParams,
+  type ArgoPluginManagerHandlers,
+  type ArgoPluginUpdateParams,
   type ArgoProviderConfigInput,
   type ArgoProviderConfigView,
   type ArgoProviderTestResult,
@@ -77,6 +81,8 @@ export interface ArgoKernelHandlers {
   identityProfile?(query: Record<string, string | undefined>): Promise<Record<string, unknown>>;
   identityAuditList?(limit?: number): Promise<unknown[]>;
 
+  /** Real DSH plugin management (argo-host-node). Takes precedence over the legacy `plugin*` seams below. */
+  pluginManager?: ArgoPluginManagerHandlers;
   pluginList?(): Promise<PluginDescriptor[]>;
   pluginInstall?(params: Record<string, unknown>): Promise<PluginDescriptor>;
   pluginSetEnabled?(params: { id: string; enabled: boolean }): Promise<PluginDescriptor>;
@@ -416,29 +422,80 @@ export class ArgoProtocolRouter {
         };
 
       case 'plugin.list':
+        if (this.handlers.pluginManager) return this.handlers.pluginManager.list();
         if (!this.handlers.pluginList) break;
         return { plugins: await this.handlers.pluginList() };
+      case 'plugin.inspect':
+        return this.pluginManager().inspect(parseInspectParams(params));
       case 'plugin.install':
+        if (this.handlers.pluginManager) return this.handlers.pluginManager.install(parseInstallParams(params));
         if (!this.handlers.pluginInstall) break;
         return this.handlers.pluginInstall(params);
+      case 'plugin.update':
+        return this.pluginManager().update(parseUpdateParams(params));
       case 'plugin.enable':
+      case 'plugin.disable': {
+        if (this.handlers.pluginManager) {
+          return this.handlers.pluginManager.setEnabled({
+            id: requireString(params, 'id', method),
+            enabled: method === 'plugin.enable',
+            actorId: optionalString(params.actorId),
+          });
+        }
         if (!this.handlers.pluginSetEnabled) break;
         if (typeof params.id !== 'string' || !params.id.trim()) {
-          throw new ArgoRpcDomainError(ARGO_RPC_ERROR_CODES.INVALID_PARAMS, 'plugin.enable requires id');
+          throw new ArgoRpcDomainError(ARGO_RPC_ERROR_CODES.INVALID_PARAMS, `${method} requires id`);
         }
-        return this.handlers.pluginSetEnabled({ id: params.id, enabled: true });
-      case 'plugin.disable':
-        if (!this.handlers.pluginSetEnabled) break;
-        if (typeof params.id !== 'string' || !params.id.trim()) {
-          throw new ArgoRpcDomainError(ARGO_RPC_ERROR_CODES.INVALID_PARAMS, 'plugin.disable requires id');
-        }
-        return this.handlers.pluginSetEnabled({ id: params.id, enabled: false });
+        return this.handlers.pluginSetEnabled({ id: params.id, enabled: method === 'plugin.enable' });
+      }
       case 'plugin.remove':
+        if (this.handlers.pluginManager) {
+          return this.handlers.pluginManager.remove({
+            name: requireBundleName(params, 'plugin.remove'),
+            actorId: optionalString(params.actorId),
+          });
+        }
         if (!this.handlers.pluginRemove) break;
         if (typeof params.id !== 'string' || !params.id.trim()) {
           throw new ArgoRpcDomainError(ARGO_RPC_ERROR_CODES.INVALID_PARAMS, 'plugin.remove requires id');
         }
         return this.handlers.pluginRemove({ id: params.id });
+      case 'plugin.cancelInstall':
+        return this.pluginManager().cancelInstall({
+          requestId: requireString(params, 'requestId', 'plugin.cancelInstall'),
+        });
+      case 'plugin.waitInstall':
+        return this.pluginManager().waitInstall({
+          requestId: requireString(params, 'requestId', 'plugin.waitInstall'),
+        });
+      case 'plugin.listVersions':
+        return this.pluginManager().listVersions({
+          name: requireString(params, 'name', 'plugin.listVersions'),
+          registry: parseRegistry(params.registry),
+        });
+      case 'plugin.audit.list':
+        return {
+          entries: await this.pluginManager().auditList(
+            typeof params.limit === 'number' ? params.limit : 50
+          ),
+        };
+      case 'plugin.approval.resolve': {
+        if (
+          typeof params.approvalId !== 'string' ||
+          (params.decision !== 'allow' && params.decision !== 'deny')
+        ) {
+          throw new ArgoRpcDomainError(
+            ARGO_RPC_ERROR_CODES.INVALID_PARAMS,
+            'plugin.approval.resolve requires approvalId and decision (allow | deny)'
+          );
+        }
+        return this.pluginManager().resolveBuildApproval({
+          approvalId: params.approvalId,
+          decision: params.decision,
+          note: typeof params.note === 'string' ? params.note : undefined,
+          actorId: typeof params.actorId === 'string' && params.actorId.trim() ? params.actorId.trim() : undefined,
+        });
+      }
 
       case 'mcp.list':
         if (!this.handlers.mcpList) break;
@@ -468,6 +525,99 @@ export class ArgoProtocolRouter {
       `Unknown or unsupported method: ${method}`
     );
   }
+
+  /** The real DSH plugin manager, or the domain error a host without one reports. */
+  private pluginManager(): ArgoPluginManagerHandlers {
+    if (!this.handlers.pluginManager) {
+      throw new ArgoRpcDomainError(
+        ARGO_RPC_ERROR_CODES.PLUGIN_MANAGER_UNAVAILABLE,
+        'DSH plugin management needs an argo-host-node runtime booted with a persistent profile'
+      );
+    }
+    return this.handlers.pluginManager;
+  }
+}
+
+function requireString(params: Record<string, unknown>, key: string, method: string): string {
+  const value = params[key];
+  if (typeof value !== 'string' || !value.trim()) {
+    throw new ArgoRpcDomainError(ARGO_RPC_ERROR_CODES.INVALID_PARAMS, `${method} requires ${key}`);
+  }
+  return value.trim();
+}
+
+function optionalString(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+}
+
+function rejectBuildOverrides(params: Record<string, unknown>): void {
+  if (params.approvedBuilds !== undefined) {
+    throw new ArgoRpcDomainError(ARGO_RPC_ERROR_CODES.INVALID_PARAMS, 'Use plugin.approval.resolve to approve pending builds');
+  }
+}
+
+/** `plugin.remove` addresses a bundle by `name` or by the legacy `id` alias. */
+function requireBundleName(params: Record<string, unknown>, method: string): string {
+  if (typeof params.name === 'string' && params.name.trim()) return params.name.trim();
+  return requireString(params, 'id', method);
+}
+
+/** Exactly one of `spec` (free spec) or `name` (a `plugin.list` bundle) is required. */
+function parseSpecOrName(params: Record<string, unknown>, method: string): { spec?: string; name?: string } {
+  const spec = optionalString(params.spec);
+  if (spec && (/:\/\/[^/]*@/.test(spec) || /[?#]/.test(spec))) {
+    throw new ArgoRpcDomainError(ARGO_RPC_ERROR_CODES.INVALID_PARAMS, 'Plugin sources may not contain credentials, queries or fragments');
+  }
+  const name = optionalString(params.name);
+  if ((spec === undefined) === (name === undefined)) {
+    throw new ArgoRpcDomainError(
+      ARGO_RPC_ERROR_CODES.INVALID_PARAMS,
+      `${method} requires exactly one of spec or name`
+    );
+  }
+  return spec === undefined ? { name } : { spec };
+}
+
+function parseRegistry(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  const registry = optionalString(value);
+  const url = registry && URL.canParse(registry) ? new URL(registry) : undefined;
+  if (!url || url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) {
+    throw new ArgoRpcDomainError(ARGO_RPC_ERROR_CODES.INVALID_PARAMS, 'Expected a credential-free HTTPS registry');
+  }
+  return url.href;
+}
+
+function parseInspectParams(params: Record<string, unknown>): ArgoPluginInspectParams {
+  return {
+    ...parseSpecOrName(params, 'plugin.inspect'),
+    registry: parseRegistry(params.registry),
+  };
+}
+
+function parseInstallParams(params: Record<string, unknown>): ArgoPluginInstallParams {
+  rejectBuildOverrides(params);
+  return {
+    ...parseSpecOrName(params, 'plugin.install'),
+    enabled: typeof params.enabled === 'boolean' ? params.enabled : undefined,
+    requestId: optionalString(params.requestId),
+    registry: parseRegistry(params.registry),
+    saveExact: params.saveExact === true ? true : undefined,
+    acceptRisk: params.acceptRisk === true,
+    actorId: optionalString(params.actorId),
+  };
+}
+
+function parseUpdateParams(params: Record<string, unknown>): ArgoPluginUpdateParams {
+  rejectBuildOverrides(params);
+  return {
+    name: requireString(params, 'name', 'plugin.update'),
+    version: requireString(params, 'version', 'plugin.update'),
+    spec: optionalString(params.spec),
+    requestId: optionalString(params.requestId),
+    registry: parseRegistry(params.registry),
+    actorId: optionalString(params.actorId),
+  };
 }
 
 function parseDispatchParams(params: Record<string, unknown>): PoolDispatchParams {

@@ -7,8 +7,9 @@
   disabled: true
 - id: acp-app-startup
   disabled: true
+# Configuration-only HMR so Plugin Manager applies installs and toggles live (see argo-superagent-patch.yml).
 - id: hmr
-  disabled: true
+  disabled: false
 - id: session-telemetry-otel
   disabled: true
 

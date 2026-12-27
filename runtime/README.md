@@ -46,3 +46,5 @@ npm run build   # Compile TypeScript -> dist/
 npm test        # Build + run all unit & embedded host tests
 npm start       # Launch standalone Node DSH host on 127.0.0.1:4310
 ```
+
+[DSH 插件安装与审批](PLUGINS.md)
