@@ -1,0 +1,81 @@
+name: Desktop checks
+
+on:
+  workflow_call:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'desktop/**'
+      - 'web/**'
+      - 'runtime/**'
+      - 'acceptance/**'
+      - '.github/actions/desktop-build/**'
+      - '.github/workflows/desktop.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shared-desktop-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web-ui-acceptance:
+    name: Web UI Acceptance (Desktop + Narrow)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install and build Web
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+      - name: Check runner Chrome for the locked playwright-core client
+        run: google-chrome --version
+      - name: Run dual-viewport Playwright UI acceptance against CI HTTP fixture (14310)
+        run: |
+          node acceptance/fixture-gateway.mjs > /tmp/fixture.log 2>&1 &
+          FIXTURE_PID=$!
+          (cd web && npx vite preview --host 127.0.0.1 --port 4173 --strictPort) > /tmp/web.log 2>&1 &
+          WEB_PID=$!
+          trap "kill $FIXTURE_PID $WEB_PID 2>/dev/null || true" EXIT
+
+          for i in $(seq 1 30); do
+            curl -sf http://127.0.0.1:14310/v1/health >/dev/null && curl -sf http://127.0.0.1:4173 >/dev/null && break
+            sleep 1
+          done
+
+          ARGO_WEB_URL=http://127.0.0.1:4173 \
+          ARGO_RUNTIME_URL=http://127.0.0.1:14310 \
+          ARGO_OUT_DIR=output/web \
+          node acceptance/web.playwright.mjs
+      - name: Upload Web UI screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-acceptance-web
+          path: output/web
+          if-no-files-found: warn
+
+  electron:
+    name: Electron workbench (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/desktop-build
+      - name: Run isolated desktop tests
+        working-directory: desktop
+        run: xvfb-run -a node --test --test-concurrency=1 test/*.test.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-linux-evidence
+          path: output/desktop
+          if-no-files-found: warn

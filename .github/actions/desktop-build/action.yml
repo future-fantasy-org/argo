@@ -1,0 +1,20 @@
+name: Build Argo desktop
+description: Build the local Node host, renderer and Electron shell on the target OS
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: "24"
+        cache: npm
+        cache-dependency-path: |
+          runtime/package-lock.json
+          web/package-lock.json
+          desktop/package-lock.json
+    - shell: bash
+      run: |
+        for dir in runtime web desktop; do
+          npm ci --prefix "$dir"
+          npm run build --prefix "$dir"
+        done
+        node -e "require('./desktop/node_modules/electron')"
