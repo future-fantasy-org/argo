@@ -78,34 +78,38 @@ jobs:
           # The runner's virtual display is 1024x768. macOS then shrinks the 1280x820 app window,
           # which clips the right-hand Nautical Chart drawer and puts its close button off-window.
           HOMEBREW_NO_AUTO_UPDATE=1 brew install displayplacer >/dev/null
-          # `displayplacer list` prints plain text (one block per display), e.g.
-          #   Persistent screen id: <uuid> ... Resolutions for rotation 0:
-          #   mode 0: res:1024x768 hz:60 color_depth:8
-          select_mode() { node -e '
-            const text = require("fs").readFileSync(0, "utf8");
-            const id = (text.match(/Persistent screen id:\s*(\S+)/) || [])[1];
-            const modes = [...text.matchAll(/^\s*mode (\d+): res:(\d+)x(\d+) hz:(\d+) color_depth:(\d+)( scaling:on)?/gm)]
-              .map((m) => ({ n: +m[1], w: +m[2], h: +m[3], hidpi: Boolean(m[6]) }));
-            const preferred = ["1920x1080", "1680x1050", "1600x900", "1440x900", "1280x1024", "1280x960"];
-            const usable = modes.filter((m) => !m.hidpi);
-            const pick = preferred.map((p) => usable.find((m) => `${m.w}x${m.h}` === p)).find(Boolean)
-              ?? usable.filter((m) => m.w >= 1280 && m.h >= 900).sort((a, b) => a.w * a.h - b.w * b.h)[0];
-            if (!id || !pick) { console.error(`no display mode >= 1280x900 available (id=${id}); modes:`, modes.map((m) => `${m.w}x${m.h}${m.hidpi ? "@2x" : ""}`).join(" ") || "(none parsed)"); process.exit(1); }
-            console.log(`${id} ${pick.n} ${pick.w}x${pick.h}`);
-          '; }
           displayplacer list | tee /tmp/displayplacer-before.txt
-          SELECTION="$(select_mode < /tmp/displayplacer-before.txt)"
-          displayplacer "id:${SELECTION%% *}" "mode:$(echo "$SELECTION" | cut -d' ' -f2)" "origin:(0,0)" "degree:0"
-          # The virtual display needs a moment before the new mode is reported.
-          sleep 3
-          displayplacer list | tee /tmp/displayplacer-after.txt
-          node -e '
-            const text = require("fs").readFileSync("/tmp/displayplacer-after.txt", "utf8");
-            const r = (text.match(/^Resolution: *(\d+)x(\d+)/m) || []).slice(1).map(Number);
-            console.log(`display is now ${r[0]}x${r[1]}`);
-            if (!(r[0] >= 1280 && r[1] >= 900)) { console.error("display is still too small for the desktop UI acceptance"); process.exit(1); }
-          '
-          echo "selected ${SELECTION##* } (mode $(echo "$SELECTION" | cut -d' ' -f2)) on display ${SELECTION%% *}"
+          # `displayplacer list` is plain text; every option for one screen must be passed as ONE argument.
+          DISPLAY_ID="$(sed -n 's/^Persistent screen id: *//p' /tmp/displayplacer-before.txt | head -1)"
+          CANDIDATES="$(node -e '
+            const text = require("fs").readFileSync(0, "utf8");
+            const modes = [...text.matchAll(/^\s*mode (\d+): res:(\d+)x(\d+) hz:\d+ color_depth:\d+( scaling:on)?/gm)]
+              .map((m) => ({ n: +m[1], w: +m[2], h: +m[3], hidpi: Boolean(m[4]) }))
+              .filter((m) => !m.hidpi && m.w >= 1280 && m.h >= 900);
+            const preferred = ["1600x1200", "1920x1080", "1680x1050", "1600x900", "1440x900", "1344x1008", "1280x1024", "1280x960"];
+            const rank = (m) => { const i = preferred.indexOf(`${m.w}x${m.h}`); return i === -1 ? preferred.length : i; };
+            modes.sort((a, b) => rank(a) - rank(b) || a.w * a.h - b.w * b.h);
+            if (!modes.length) { console.error("no display mode >= 1280x900 available"); process.exit(1); }
+            for (const m of modes) console.log(`${m.n} ${m.w}x${m.h}`);
+          ' < /tmp/displayplacer-before.txt)"
+          echo "display ${DISPLAY_ID}: candidates (mode size): $(echo "$CANDIDATES" | tr '\n' ',')"
+          APPLIED=""
+          while read -r MODE SIZE; do
+            # Some listed modes are rejected by the virtual display; try the next one and verify.
+            displayplacer "id:${DISPLAY_ID} mode:${MODE} origin:(0,0) degree:0" || true
+            sleep 3
+            displayplacer list > /tmp/displayplacer-after.txt
+            if node -e '
+              const text = require("fs").readFileSync("/tmp/displayplacer-after.txt", "utf8");
+              const r = (text.match(/^Resolution: *(\d+)x(\d+)/m) || []).slice(1).map(Number);
+              console.log(`after mode '"$MODE"' ('"$SIZE"'): display is ${r[0]}x${r[1]}`);
+              process.exit(r[0] >= 1280 && r[1] >= 900 ? 0 : 1);
+            '; then APPLIED="$SIZE"; break; fi
+          done <<< "$CANDIDATES"
+          if [ -z "$APPLIED" ]; then
+            echo "displayplacer could not apply any mode >= 1280x900"; cat /tmp/displayplacer-after.txt; exit 1
+          fi
+          echo "macOS UI tests run on a ${APPLIED} display"
       - name: Build production DSH runtime
         working-directory: runtime
         run: |
