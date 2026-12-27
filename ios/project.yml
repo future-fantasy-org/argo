@@ -12,6 +12,10 @@ targets:
     platform: iOS
     sources:
       - path: App
+        excludes:
+          - Resources/argo-embedded.js
+      - path: App/Resources/argo-embedded.js
+        buildPhase: resources
     dependencies:
       - package: ArgoIOS
         product: ArgoIOSCore

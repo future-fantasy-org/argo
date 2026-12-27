@@ -23,11 +23,14 @@ import {
   type ArgoRpcResponse,
   type ArgoStreamEvent,
   type ArgoStreamEventType,
+  type McpServerDescriptor,
   type MobileDeliveryView,
+  type PluginDescriptor,
   type PoolDispatchParams,
   type PoolSnapshot,
   type PoolWorkerNode,
   type RuntimeHandshakeResult,
+  type RuntimeVersionInfo,
   type TicketParams,
   type WorkspaceFileEntry,
   type WorkspaceReadResult,
@@ -37,6 +40,10 @@ import {
 export interface ArgoKernelHandlers {
   handshake(): Promise<RuntimeHandshakeResult>;
   health(): Promise<Record<string, unknown>>;
+  runtimeVersion?(): Promise<RuntimeVersionInfo>;
+  runtimeUpgradeCheck?(params: Record<string, unknown>): Promise<Record<string, unknown>>;
+  runtimeUpgradeApply?(params: Record<string, unknown>): Promise<Record<string, unknown>>;
+  runtimeUpgradeRollback?(): Promise<Record<string, unknown>>;
   configGet(): Promise<ArgoProviderConfigView>;
   configSet(input: ArgoProviderConfigInput): Promise<ArgoProviderConfigView>;
   configTest(override?: Partial<ArgoProviderConfigInput>): Promise<ArgoProviderTestResult>;
@@ -69,6 +76,16 @@ export interface ArgoKernelHandlers {
 
   identityProfile?(query: Record<string, string | undefined>): Promise<Record<string, unknown>>;
   identityAuditList?(limit?: number): Promise<unknown[]>;
+
+  pluginList?(): Promise<PluginDescriptor[]>;
+  pluginInstall?(params: Record<string, unknown>): Promise<PluginDescriptor>;
+  pluginSetEnabled?(params: { id: string; enabled: boolean }): Promise<PluginDescriptor>;
+  pluginRemove?(params: { id: string }): Promise<{ ok: boolean; id: string }>;
+
+  mcpList?(): Promise<McpServerDescriptor[]>;
+  mcpConnect?(params: Record<string, unknown>): Promise<McpServerDescriptor>;
+  mcpDisconnect?(params: { id: string }): Promise<{ ok: boolean; id: string }>;
+  mcpTools?(params: { id?: string }): Promise<Array<{ serverId: string; name: string }>>;
 }
 
 export type ArgoEventListener = (event: ArgoStreamEvent) => void;
@@ -176,6 +193,18 @@ export class ArgoProtocolRouter {
         return this.handlers.handshake();
       case 'runtime.health':
         return this.handlers.health();
+      case 'runtime.version':
+        if (!this.handlers.runtimeVersion) break;
+        return this.handlers.runtimeVersion();
+      case 'runtime.upgrade.check':
+        if (!this.handlers.runtimeUpgradeCheck) break;
+        return this.handlers.runtimeUpgradeCheck(params);
+      case 'runtime.upgrade.apply':
+        if (!this.handlers.runtimeUpgradeApply) break;
+        return this.handlers.runtimeUpgradeApply(params);
+      case 'runtime.upgrade.rollback':
+        if (!this.handlers.runtimeUpgradeRollback) break;
+        return this.handlers.runtimeUpgradeRollback();
       case 'runtime.config.get':
         return this.handlers.configGet();
       case 'runtime.config.set': {
@@ -384,6 +413,51 @@ export class ArgoProtocolRouter {
           entries: await this.handlers.identityAuditList(
             typeof params.limit === 'number' ? params.limit : 50
           ),
+        };
+
+      case 'plugin.list':
+        if (!this.handlers.pluginList) break;
+        return { plugins: await this.handlers.pluginList() };
+      case 'plugin.install':
+        if (!this.handlers.pluginInstall) break;
+        return this.handlers.pluginInstall(params);
+      case 'plugin.enable':
+        if (!this.handlers.pluginSetEnabled) break;
+        if (typeof params.id !== 'string' || !params.id.trim()) {
+          throw new ArgoRpcDomainError(ARGO_RPC_ERROR_CODES.INVALID_PARAMS, 'plugin.enable requires id');
+        }
+        return this.handlers.pluginSetEnabled({ id: params.id, enabled: true });
+      case 'plugin.disable':
+        if (!this.handlers.pluginSetEnabled) break;
+        if (typeof params.id !== 'string' || !params.id.trim()) {
+          throw new ArgoRpcDomainError(ARGO_RPC_ERROR_CODES.INVALID_PARAMS, 'plugin.disable requires id');
+        }
+        return this.handlers.pluginSetEnabled({ id: params.id, enabled: false });
+      case 'plugin.remove':
+        if (!this.handlers.pluginRemove) break;
+        if (typeof params.id !== 'string' || !params.id.trim()) {
+          throw new ArgoRpcDomainError(ARGO_RPC_ERROR_CODES.INVALID_PARAMS, 'plugin.remove requires id');
+        }
+        return this.handlers.pluginRemove({ id: params.id });
+
+      case 'mcp.list':
+        if (!this.handlers.mcpList) break;
+        return { servers: await this.handlers.mcpList() };
+      case 'mcp.connect':
+        if (!this.handlers.mcpConnect) break;
+        return this.handlers.mcpConnect(params);
+      case 'mcp.disconnect':
+        if (!this.handlers.mcpDisconnect) break;
+        if (typeof params.id !== 'string' || !params.id.trim()) {
+          throw new ArgoRpcDomainError(ARGO_RPC_ERROR_CODES.INVALID_PARAMS, 'mcp.disconnect requires id');
+        }
+        return this.handlers.mcpDisconnect({ id: params.id });
+      case 'mcp.tools':
+        if (!this.handlers.mcpTools) break;
+        return {
+          tools: await this.handlers.mcpTools({
+            id: typeof params.id === 'string' ? params.id : undefined,
+          }),
         };
       default:
         break;

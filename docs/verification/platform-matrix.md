@@ -27,8 +27,8 @@
 | **[macOS](../../macos/README.md)**（桌面基准） | **已端内集成**：`bundle-app.sh --with-runtime` 内嵌便携 Node 24 + DSH | 首页直达工作台；支持 Main/Side chats、选资料、流式步骤、停止、画布预览/编辑/保存、签收、转事项、航海图两组五项与快速面板；XCUITest 实测独立包 + 真实 DSH 通过 | 清理残留旧搜索命令跳转，补齐大文件（>256 KiB）截断提示与 `ArgoKit` 抽离 |
 | **[Windows](../../windows/README.md)**（对齐 macOS） | **已端内集成**：`DshRuntimeSupervisor` 托管随包便携 `node.exe` + DSH | 独立包已支持拉起内嵌运行时、进入聊天工作台、预览/保存与签收；`Argo.Core.Tests` 6/6 通过，Windows Server 2025 UIA 已跑通独立包冷启动与落盘验证 | 持续收敛首页旧入口与导航分支，对齐建议先草稿再执行流程，补齐 JobObject 进程回收 |
 | **[Web](../../web/README.md)**（宽/窄对齐双源） | **网关模式已通**；纯静态 Worker 嵌入式运行时待接入 | 支持桌面宽屏（1366×840）与移动窄屏（390×844）；多并行会话同名文件隔离预览、编辑、下载与签收已通过 Playwright 验收 | 接入 `argo-host-embedded`（`Dedicated Web Worker` + OPFS）实现零后端独立运行；回归首轮自动选中产物而非 `MANIFEST.md` |
-| **[iOS](../../ios/README.md)**（移动基准） | **网关模式已通**；`0x0 Headless WKWebView` 端内执行待接入 | 首页精简为目标与建议入口；支持设置网关、提交任务、轮询 `GET /:id?view=mobile`、全屏预览与签收；连不上网关明确阻塞报错，iOS 模拟器 XCUITest 通过 | 接入 `argo-host-embedded`（`Headless WKWebView` + `URLSession` 流式代理 + WASM 工具箱）实现端内独立运行；补齐真机验证 |
-| **[Android](../../android/README.md)**（对齐 iOS） | **网关模式已通**；`Headless WebView` + `ForegroundService` 端内执行待接入 | 已按 iOS 基准完成对话首页、侧栏、弹层、星舟与航海图对齐；`MobileDeliveryClient` 跑通真实网关提交、预览与签收，Android 15 模拟器测试通过 | 接入 `argo-host-embedded`（`Headless WebView` + `WebMessagePort` + `OkHttp` + `ForegroundService`）；补齐真机后台保活验证 |
+| **[iOS](../../ios/README.md)**（移动基准） | **端内独立运行时 MVP 已落地**（`0x0 Headless WKWebView` + `argo-embedded.js` + `KeychainSecretStore` + `RuntimeBundleResolver`），同时保留外部网关模式 | 首页精简为目标与建议入口；设置页支持切换端内独立运行/外部网关与 BYOK 配置，查看引擎版本、来源与能力清单；连不上或未配置 Key 明确报错 | 补齐 WASM 虚拟工具箱、真机长时间运行与流式输出体验打磨 |
+| **[Android](../../android/README.md)**（对齐 iOS） | **统一抽象层与 `EmbeddedRuntimeHost` 已落地**（`RuntimeBundleResolver` + `assets/argo-embedded.js` + `ArgoRuntimeTransport`）；`ForegroundService` 保活待接入 | 已按 iOS 基准完成对话首页、侧栏、弹层、星舟与航海图对齐；`ArgoRuntimeTransport` 统一网关与端内宿主抽象 | 将 `EmbeddedRuntimeHost` 接入设置页模式切换与 `ForegroundService` 后台保活，补齐真机验证 |
 
 **已取消的旧入口**：独立的「执行全景」页面、泛资讯 Feed 与占位信箱均已移出产品设计范围。所有新功能、引导和验收均从工作台开始。
 

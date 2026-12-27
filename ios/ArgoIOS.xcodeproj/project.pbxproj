@@ -10,7 +10,9 @@
 		019C04B17D4B227408B8661B /* MobileViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00F338DCDD00D44E534DE5F7 /* MobileViews.swift */; };
 		073E543FD6240173B4507B70 /* ArgoIOSCore in Frameworks */ = {isa = PBXBuildFile; productRef = 4730C30C99A61A911E706175 /* ArgoIOSCore */; };
 		099DD436036934BB9F943D8A /* ArgoIOSApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FC8D37C4E95D9C5DC856CAA /* ArgoIOSApp.swift */; };
+		2EF7C4F6385B0C6B63FFFA46 /* EmbeddedRuntimeHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = E49A99B33CD9B6889EB61C7E /* EmbeddedRuntimeHost.swift */; };
 		9ABB2BCF6FD54A5F0B3AAD8A /* ArgoStarboatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C33955FBA0FE4D34FD0F8FE /* ArgoStarboatView.swift */; };
+		E34F88EBF58822C8F048FD4D /* argo-embedded.js in Resources */ = {isa = PBXBuildFile; fileRef = B77E2BC832F52844B1AF72A7 /* argo-embedded.js */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -19,6 +21,8 @@
 		6C82E3AFBF9816C7DBE47BFF /* ios */ = {isa = PBXFileReference; lastKnownFileType = folder; name = ios; path = .; sourceTree = SOURCE_ROOT; };
 		7C33955FBA0FE4D34FD0F8FE /* ArgoStarboatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArgoStarboatView.swift; sourceTree = "<group>"; };
 		9FC8D37C4E95D9C5DC856CAA /* ArgoIOSApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArgoIOSApp.swift; sourceTree = "<group>"; };
+		B77E2BC832F52844B1AF72A7 /* argo-embedded.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = "argo-embedded.js"; sourceTree = "<group>"; };
+		E49A99B33CD9B6889EB61C7E /* EmbeddedRuntimeHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmbeddedRuntimeHost.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -38,6 +42,7 @@
 			children = (
 				9FC8D37C4E95D9C5DC856CAA /* ArgoIOSApp.swift */,
 				7C33955FBA0FE4D34FD0F8FE /* ArgoStarboatView.swift */,
+				E49A99B33CD9B6889EB61C7E /* EmbeddedRuntimeHost.swift */,
 				00F338DCDD00D44E534DE5F7 /* MobileViews.swift */,
 			);
 			path = App;
@@ -56,6 +61,7 @@
 			children = (
 				37017B29885B06093EA7C3E3 /* App */,
 				564F80CC82E92005CD866A59 /* Packages */,
+				CDD1AC1D4CDBB20E606A7640 /* Resources */,
 				C7D864E1A4C699E0DA255CB1 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -68,6 +74,15 @@
 			name = Products;
 			sourceTree = "<group>";
 		};
+		CDD1AC1D4CDBB20E606A7640 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				B77E2BC832F52844B1AF72A7 /* argo-embedded.js */,
+			);
+			name = Resources;
+			path = App/Resources;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -76,6 +91,7 @@
 			buildConfigurationList = 6C437B2502C87417B04A5004 /* Build configuration list for PBXNativeTarget "ArgoIOS" */;
 			buildPhases = (
 				7221D5AD530969503ECDBFF9 /* Sources */,
+				52DFD0E4CBAEA46935E65AD8 /* Resources */,
 				B8D6EBD4FB7E57AE2E58BC33 /* Frameworks */,
 			);
 			buildRules = (
@@ -123,6 +139,17 @@
 		};
 /* End PBXProject section */
 
+/* Begin PBXResourcesBuildPhase section */
+		52DFD0E4CBAEA46935E65AD8 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E34F88EBF58822C8F048FD4D /* argo-embedded.js in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
 /* Begin PBXSourcesBuildPhase section */
 		7221D5AD530969503ECDBFF9 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
@@ -130,6 +157,7 @@
 			files = (
 				099DD436036934BB9F943D8A /* ArgoIOSApp.swift in Sources */,
 				9ABB2BCF6FD54A5F0B3AAD8A /* ArgoStarboatView.swift in Sources */,
+				2EF7C4F6385B0C6B63FFFA46 /* EmbeddedRuntimeHost.swift in Sources */,
 				019C04B17D4B227408B8661B /* MobileViews.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

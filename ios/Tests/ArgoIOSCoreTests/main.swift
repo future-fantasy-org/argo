@@ -95,12 +95,43 @@ func runAll() {
     store.setIdeaFeedback(id: idea.id, feedback: "not_interested")
     expect(store.scopedIdeas.isEmpty, "Not interested hides idea from active list")
 
+    // 6. RuntimeBundleResolver (two-tier active -> previous -> bundled, SHA-256 & rollback) + CallerTag
+    let tmpRoot = FileManager.default.temporaryDirectory.appendingPathComponent("argo-ios-resolver-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: tmpRoot) }
+    try! FileManager.default.createDirectory(at: tmpRoot, withIntermediateDirectories: true)
+    let bundledFile = tmpRoot.appendingPathComponent("bundled-argo-embedded.js")
+    let bundledData = Data("console.log('bundled');".utf8)
+    try! bundledData.write(to: bundledFile)
+
+    let resolver = RuntimeBundleResolver(runtimeRootURL: tmpRoot.appendingPathComponent("runtime"), bundledFallbackURL: bundledFile)
+    let initial = try! resolver.resolve()
+    expect(initial.source == .bundled, "Initial resolution falls back to bundled")
+
+    let v2Data = Data("console.log('v2');".utf8)
+    let v2Manifest = RuntimeBundleManifest(runtimeVersion: "0.3.0", dshVersion: "0.3.1", sha256: RuntimeBundleResolver.sha256Hex(of: v2Data))
+    let activated = try! resolver.stageAndActivate(bundleData: v2Data, manifest: v2Manifest)
+    expect(activated.source == .active && activated.runtimeVersion == "0.3.0", "Stage and activate promotes v2 to active")
+
+    let v3Data = Data("console.log('v3');".utf8)
+    let badManifest = RuntimeBundleManifest(runtimeVersion: "0.4.0", dshVersion: "0.3.2", sha256: "0000deadbeef")
+    var caughtMismatch = false
+    do { _ = try resolver.stageAndActivate(bundleData: v3Data, manifest: badManifest) } catch { caughtMismatch = true }
+    expect(caughtMismatch, "Checksum mismatch must be rejected")
+
+    let rolled = try! resolver.rollback()
+    expect(rolled.source == .bundled, "Rollback without previous falls back to bundled")
+
+    expect(RuntimeCallerTag(rawValue: "kernel").isKernel, "kernel caller tag recognized")
+    expect(!RuntimeCallerTag(rawValue: "plugin:github").isKernel, "plugin caller tag isolated from kernel")
+    expect(store.runtimeMode == .embedded, "iOS store defaults to on-device embedded runtime mode")
+
     print("✔ 1. Honest local isolation & empty initial state")
     print("✔ 2. Goals full lifecycle without Work Item dependency")
     print("✔ 3. Restricted document hiding per user")
     print("✔ 4. Org/Space/Actor isolation & Org Soul vs Personal Memory separation")
     print("✔ 5. Sourced Ideas (zero Feed), reviewable draft gate (0 side effects), and feedback")
-    print("\nPassed 5/5 ArgoIOSCore invariant checks.")
+    print("✔ 6. RuntimeBundleResolver (SHA-256, active/previous/bundled rollback) & CallerTag isolation")
+    print("\nPassed 6/6 ArgoIOSCore invariant checks.")
 }
 
 await runAll()

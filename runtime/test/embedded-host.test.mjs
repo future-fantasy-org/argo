@@ -204,3 +204,100 @@ test('Embedded host runtime configures BYOK, dispatches pool workers via Super A
     assert.ok(events[i].seq > events[i - 1].seq);
   }
 });
+
+test('Embedded host exposes runtime.version, plugin.*, mcp.* extension seams and tags kernel fetch caller', async () => {
+  const seenCallers = [];
+  const adapter = createMemoryHostAdapter({
+    fetch: async (_url, _init, ctx) => {
+      seenCallers.push(ctx?.caller ?? 'missing');
+      return new Response(JSON.stringify({ data: [{ id: 'deepseek-chat' }] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    },
+  });
+  adapter.runtimeVersion = '0.3.0-test';
+  adapter.bundleSource = 'active';
+  adapter.activeSha256 = 'deadbeef';
+  adapter.pluginsDir = '/memory/plugins';
+
+  const rt = createEmbeddedArgoRuntime(adapter);
+
+  const ver = await rt.handleRpc({ jsonrpc: '2.0', id: 10, method: 'runtime.version' });
+  assert.equal(ver.result.runtimeVersion, '0.3.0-test');
+  assert.equal(ver.result.bundleSource, 'active');
+  assert.equal(ver.result.activeSha256, 'deadbeef');
+  assert.ok(ver.result.capabilities.includes('runtime.upgrade'));
+  assert.ok(ver.result.capabilities.includes('plugin.skill'));
+  assert.ok(ver.result.capabilities.includes('mcp.http'));
+
+  // Plugin lifecycle
+  const installed = await rt.handleRpc({
+    jsonrpc: '2.0',
+    id: 11,
+    method: 'plugin.install',
+    params: {
+      id: 'com.argo.daily-brief',
+      kind: 'skill',
+      name: 'Daily Brief',
+      entry: 'SKILL.md',
+      content: '# Daily Brief Skill\n',
+    },
+  });
+  assert.equal(installed.result.id, 'com.argo.daily-brief');
+  assert.equal(await adapter.fs.readText('/memory/plugins/com.argo.daily-brief/SKILL.md'), '# Daily Brief Skill\n');
+
+  const disabled = await rt.handleRpc({
+    jsonrpc: '2.0',
+    id: 12,
+    method: 'plugin.disable',
+    params: { id: 'com.argo.daily-brief' },
+  });
+  assert.equal(disabled.result.enabled, false);
+
+  const listed = await rt.handleRpc({ jsonrpc: '2.0', id: 13, method: 'plugin.list' });
+  assert.equal(listed.result.plugins.length, 1);
+
+  const removed = await rt.handleRpc({
+    jsonrpc: '2.0',
+    id: 14,
+    method: 'plugin.remove',
+    params: { id: 'com.argo.daily-brief' },
+  });
+  assert.equal(removed.result.ok, true);
+
+  // MCP HTTP allowed, stdio rejected on embedded host
+  const mcpOk = await rt.handleRpc({
+    jsonrpc: '2.0',
+    id: 15,
+    method: 'mcp.connect',
+    params: {
+      id: 'github-remote',
+      transport: 'http',
+      url: 'https://mcp.example.com/github',
+      toolNames: ['list_issues'],
+    },
+  });
+  assert.equal(mcpOk.result.connected, true);
+
+  const mcpTools = await rt.handleRpc({ jsonrpc: '2.0', id: 16, method: 'mcp.tools' });
+  assert.deepEqual(mcpTools.result.tools, [{ serverId: 'github-remote', name: 'list_issues' }]);
+
+  const mcpStdio = await rt.handleRpc({
+    jsonrpc: '2.0',
+    id: 17,
+    method: 'mcp.connect',
+    params: { id: 'local-cli', transport: 'stdio', command: 'npx server' },
+  });
+  assert.equal(mcpStdio.error.code, ARGO_RPC_ERROR_CODES.INVALID_PARAMS);
+
+  // Verify kernel fetch caller tagging
+  await rt.handleRpc({
+    jsonrpc: '2.0',
+    id: 18,
+    method: 'runtime.config.set',
+    params: { baseUrl: 'https://api.deepseek.com/v1', apiKey: 'sk-test-caller' },
+  });
+  await rt.handleRpc({ jsonrpc: '2.0', id: 19, method: 'runtime.config.test' });
+  assert.deepEqual(seenCallers, ['kernel']);
+});

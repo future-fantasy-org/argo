@@ -1442,6 +1442,16 @@ public final class DshRuntimeSupervisor {
         let fm = FileManager.default
         var candidateDirs: [String] = []
 
+        // 0. Upgradeable runtime active/previous slots via RuntimeBundleResolver
+        if let appSupport = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
+            let runtimeRoot = appSupport.appendingPathComponent("argo/runtime", isDirectory: true)
+            let bundledDir = Bundle.main.resourceURL?.appendingPathComponent("runtime", isDirectory: true)
+            let resolver = RuntimeBundleResolver(runtimeRootURL: runtimeRoot, bundledRuntimeDirectoryURL: bundledDir)
+            if let resolved = try? resolver.resolve(), resolved.source != .bundled {
+                candidateDirs.append(resolved.runtimeDirectoryURL.path)
+            }
+        }
+
         // A. Embedded inside Argo.app/Contents/Resources/runtime
         if let resURL = Bundle.main.resourceURL {
             candidateDirs.append(resURL.appendingPathComponent("runtime").path)

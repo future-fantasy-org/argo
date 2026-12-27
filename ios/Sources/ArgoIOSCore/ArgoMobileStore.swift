@@ -5,15 +5,35 @@ import Observation
 @MainActor
 public final class ArgoMobileStore {
     public var language: AppLanguage = .zh
+    public var runtimeMode: RuntimeExecutionMode = .embedded {
+        didSet {
+            if runtimeMode != oldValue {
+                runtimeConnected = false
+                poolSummary = ""
+                providerStatus = ""
+            }
+        }
+    }
+    public var embeddedTransport: (any ArgoRuntimeTransport)?
     public var runtimeEndpoint: String = "http://127.0.0.1:4310" {
         didSet { runtimeConnected = false; poolSummary = ""; providerStatus = "" }
     }
     public var runtimeConnected: Bool = false
+    public var runtimeVersionLabel: String = ""
+    public var runtimeBundleSource: String = ""
+    public var runtimeCapabilities: [String] = []
     public var llmBaseUrl: String = "https://api.deepseek.com/anthropic"
     public var llmApiKey: String = ""
     public var llmModel: String = "deepseek-chat"
     public var providerStatus: String = ""
     public var poolSummary: String = ""
+
+    public var activeTransport: any ArgoRuntimeTransport {
+        if runtimeMode == .embedded, let embedded = embeddedTransport {
+            return embedded
+        }
+        return ArgoRuntimeClient(baseURLString: runtimeEndpoint)
+    }
 
     public let organizations: [EnterpriseOrg]
 
@@ -383,41 +403,67 @@ public final class ArgoMobileStore {
     }
 
     public func probeRuntime() async {
-        let client = ArgoRuntimeClient(baseURLString: runtimeEndpoint)
+        await probe(using: activeTransport)
+    }
+
+    /// Probes the explicitly configured HTTP gateway URL and switches to `.gateway` when reachable.
+    public func probeGateway() async {
         let endpoint = runtimeEndpoint
+        let client = ArgoRuntimeClient(baseURLString: endpoint)
         let health = await client.probeHealth()
         guard endpoint == runtimeEndpoint else { return }
+        if health?.ok == true {
+            runtimeMode = .gateway
+        }
+        await probe(using: client, precomputedHealth: health)
+    }
+
+    private func probe(using transport: any ArgoRuntimeTransport, precomputedHealth: RuntimeHealth? = nil) async {
+        let health: RuntimeHealth?
+        if let precomputedHealth {
+            health = precomputedHealth
+        } else {
+            health = await transport.probeHealth()
+        }
         poolSummary = ""
         providerStatus = health?.ok == true ? "" : "DSH 连接失败"
         runtimeConnected = health?.ok == true
         if runtimeConnected {
-            if let cfg = try? await client.getProviderConfig() {
+            if let ver = try? await transport.versionInfo() {
+                runtimeVersionLabel = "\(ver.runtimeVersion) · DSH \(ver.dshVersion)"
+                runtimeBundleSource = ver.bundleSource
+                runtimeCapabilities = ver.capabilities
+            }
+            if let cfg = try? await transport.getProviderConfig() {
                 llmBaseUrl = cfg.baseUrl
                 llmModel = cfg.model
                 providerStatus = cfg.configured
                     ? language.t("已配置 (\(cfg.apiKeyMasked))", "Configured (\(cfg.apiKeyMasked))")
                     : language.t("待配置 API Key", "API Key needed")
             }
-            if let snap = try? await client.fetchPoolOverview(spaceId: activeSpaceId) {
+            if let snap = try? await transport.fetchPoolOverview(spaceId: activeSpaceId) {
                 poolSummary = "\(snap.activeCount)/\(snap.maxWorkers) active · \(snap.queuedCount) queued"
             }
         }
     }
 
     public func saveAndTestProvider() async {
-        let client = ArgoRuntimeClient(baseURLString: runtimeEndpoint)
+        let transport = activeTransport
         do {
             let keyArg = llmApiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-            let saved = try await client.saveProviderConfig(
+            let saved = try await transport.saveProviderConfig(
                 baseUrl: llmBaseUrl,
                 apiKey: keyArg.isEmpty ? nil : keyArg,
                 model: llmModel
             )
             llmApiKey = ""
-            let check = try await client.testProviderConfig()
+            let check = try await transport.testProviderConfig(baseUrl: nil, apiKey: nil)
             providerStatus = check.ok
                 ? language.t("已连通（\(check.resolvedProtocol) · \(check.latencyMs)ms · \(saved.apiKeyMasked)）", "Connected (\(check.resolvedProtocol) · \(check.latencyMs)ms · \(saved.apiKeyMasked))")
                 : (check.error ?? language.t("连接失败", "Test failed"))
+            if check.ok {
+                runtimeConnected = true
+            }
         } catch {
             providerStatus = error.localizedDescription
         }
