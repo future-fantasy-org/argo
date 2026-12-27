@@ -1,0 +1,10 @@
+{
+  "sourceSvg": "assets/argo-starboat.svg",
+  "sourceSha256": "1875ad21954e9c85a00d73670aa76fd87859ea7d1262d935d03587eeefbf6f39",
+  "outputs": {
+    "macos/Sources/ArgoMac/Resources/AppIcon.icns": "4769c4e4af22ffc5f405573841b07121436e4eac50e825fbcb56d41fb9b19c18",
+    "windows/src/Argo.Windows/Assets/AppIcon.ico": "47aafe25fb84aa51db45ea325f51ae63fe9514f654552e1705ec3dd6babb5a62",
+    "windows/src/Argo.Windows/Assets/Icons/argo.svg": "1875ad21954e9c85a00d73670aa76fd87859ea7d1262d935d03587eeefbf6f39",
+    "web/public/argo.svg": "1875ad21954e9c85a00d73670aa76fd87859ea7d1262d935d03587eeefbf6f39"
+  }
+}
