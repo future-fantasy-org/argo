@@ -10,7 +10,9 @@
 
 Argo 已完成 **统一运行时协议与内核模块化**、**macOS 与 Windows 端内便携运行时打包**、**iOS 与 Android 移动 UI 对齐及真实网关交付闭环**、**Web 桌面/窄屏双布局与 Playwright 验收**，以及 **GitHub Actions CI + 四端自动发布流水线**。
 
-**桌面架构升级为 v0.3.0：macOS 与 Windows 默认发布流程已切换为 Electron（#53），原生构建保留为回退选项。** macOS 与 Windows 共用 Electron 宿主和 `web/` 的 React 工作台：沙箱 preload 桥、首次启动密码框 API Key 配置与连接验证、系统集成（托盘、应用菜单、全局快捷键、QuickPanel、原生文件对话框）、系统凭据与双端打包脚本均已落地；DSH 在 macOS / Windows 上经私有 IPC 读写 Keychain / DPAPI 中的 BYOK 密钥，不再写入明文文件。安装包验收覆盖首次配置、已配置重启直达、以及隔离测试副本的旧版迁移、重复启动幂等与回退。手动触发 `release.yml` 时仍可选择 `desktop=native` 构建 SwiftUI + AppKit / WinUI 3 原生回退包。iOS 与 Android 保留原生界面和已接入的无界面 WebView 宿主。纯静态 Web 的 Worker 路径仍待完成。
+**最新架构收敛（[#55](https://github.com/future-fantasy-org/argo/issues/55)）**：在桌面端已统一切换为 Electron 默认发布（v0.3.0，#53）的基础上，全平台正式收敛为 **唯一真内核 `argo-host-node`（真实 `@deepseek-ai/dsh` Cordis 内核）**——彻底放弃“移动端 WebView 内用 WASM 造假 Linux/Bash”的路线；iOS（SwiftUI）与 Android（Jetpack Compose）保持纯原生，聚焦**云端/自托管 `argo-host-node` 远程工作台、推送审批与画布签收**；已有 `host-embedded` 降级为**无网关轻对话 / 离线演示模式**；L3 个人认知控制面（Session 版本化、动态 Worker 生命周期、Tag 经验层）已在架构中预留边界，本阶段暂不动手实现。
+
+**桌面架构升级为 v0.3.0：macOS 与 Windows 默认发布流程已切换为 Electron（#53），原生构建保留为回退选项。** macOS 与 Windows 共用 Electron 宿主和 `web/` 的 React 工作台：沙箱 preload 桥、首次启动密码框 API Key 配置与连接验证、系统集成（托盘、应用菜单、全局快捷键、QuickPanel、原生文件对话框）、系统凭据与双端打包脚本均已落地；DSH 在 macOS / Windows 上经私有 IPC 读写 Keychain / DPAPI 中的 BYOK 密钥，不再写入明文文件。安装包验收覆盖首次配置、已配置重启直达、以及隔离测试副本的旧版迁移、重复启动幂等与回退。手动触发 `release.yml` 时仍可选择 `desktop=native` 构建 SwiftUI + AppKit / WinUI 3 原生回退包。
 
 ---
 
@@ -23,7 +25,7 @@ Argo 已完成 **统一运行时协议与内核模块化**、**macOS 与 Windows
 | **单宿主多 Worker 并发池** | [`runtime/src/kernel/pool.ts`](../runtime/src/kernel/pool.ts) | **已落地** | 1 个运行时宿主承载 1 个 Supervisor + N 个隔离 Worker（默认 3，上限 8），提供 `pool_*` 编排工具与星舟聚合态 |
 | **JSON-RPC 路由与防截断写保护** | [`runtime/src/kernel/router.ts`](../runtime/src/kernel/router.ts) | **已落地** | 统一 `/v1/rpc`、事件环形缓冲与 `fromSeq` 重放、工作区 `etag` 乐观锁与截断文件写保护 |
 | **纯 JS LLM 客户端** | [`runtime/src/kernel/llmClient.ts`](../runtime/src/kernel/llmClient.ts) | **已落地** | 基于注入 `HostFetch` 的 Anthropic / OpenAI 兼容客户端，支持工具调用，零 Node 依赖 |
-| **嵌入式宿主核心（`host-embedded`）** | [`runtime/src/host-embedded/`](../runtime/src/host-embedded/index.ts) | **已落地并接入 iOS / Android 抽象层** | 零 Node 依赖内核 + `argo-embedded.js`（40.7 KiB）+ `runtime.version/upgrade.*`、`plugin.*`、`mcp.*` 与 `caller` 标识均已落地；iOS `Headless WKWebView` MVP 已接入，Android `EmbeddedRuntimeHost` 已就绪；WASM 虚拟 Bash / QuickJS 工具箱待后续接入 |
+| **轻量嵌入式宿主（`host-embedded`）** | [`runtime/src/host-embedded/`](../runtime/src/host-embedded/index.ts) | **已降级为轻对话/离线演示模式** | 零 Node 依赖的极简 LLM 循环 + 3 个基础文本文件工具（非真实 DSH）；保留作无网关演示兜底，停止 WASM 虚拟 Bash/QuickJS 工具箱投入（[#59](https://github.com/future-fantasy-org/argo/issues/59)） |
 | **移动端视图投影** | [`runtime/src/mobileProjection.ts`](../runtime/src/mobileProjection.ts) / [`mobileTicket.ts`](../runtime/src/mobileTicket.ts) | **已落地** | 服务端计算移动端状态、星舟摘要与 `allowedActions`，供 `GET /:id?view=mobile` 与移动端消费 |
 | **DSH Cordis 插件与 Node 宿主** | [`runtime/src/plugin/index.ts`](../runtime/src/plugin/index.ts) / [`launcher.ts`](../runtime/src/launcher.ts) | **已落地（持续拆分中）** | 同时暴露 `/v1/*`、`/v1/rpc`、`/v1/config`、`/v1/pool/*` 与 SSE 事件流；`plugin/index.ts` 仍在逐步向 `kernel/` 收敛 |
 | **单库 SQLite（WAL）持久化** | — | **待实施** | 当前仍使用工作区目录与本地 JSON 状态文件（`store.ts`、`identity.ts`），尚未迁移到统一 SQLite（WAL）事件溯源库 |
@@ -60,16 +62,19 @@ Argo 已完成 **统一运行时协议与内核模块化**、**macOS 与 Windows
 
 ## 5. 已知缺口与下一阶段重点
 
-桌面迁移见 #41–#46，系统钥匙串桥接与候选包加固见 #49，图标统一与双端安装包验收见 #51。**#53 已补齐首次启动 API Key 密码框配置与隔离升级回退验收，并将默认桌面发布切换为 Electron（v0.3.0），后续功能合并按 `v0.3.1`、`v0.3.2` 自动递增**，同时保留 `desktop=native` 原生回退构建入口。以下运行时与验收工作独立延续。
+桌面迁移见 #41–#46，系统钥匙串桥接与候选包加固见 #49，图标统一与双端安装包验收见 #51。**#53 已补齐首次启动 API Key 密码框配置与隔离升级回退验收，并将默认桌面发布切换为 Electron（v0.3.0），后续功能合并按 `v0.3.1`、`v0.3.2` 自动递增**，同时保留 `desktop=native` 原生回退构建入口。
 
-1. **端内嵌入式运行时闭环（`argo-host-embedded`）**：
-   - 验证 iOS 与 Android 端内宿主的流式代理与后台恢复，补齐静态 Web 的 Dedicated Worker 与 OPFS。
-   - 补齐进程内 WASM 虚拟工具箱（虚拟 Bash + QuickJS-WASM），实现移动端与纯静态 Web 断网关独立运行。
-2. **协议与持久化收敛**：
-   - 对照现有 HTTP 路由和 `argo-rpc` 能力，统一浏览器与 Electron 的客户端接口。
-   - 落地单库 **SQLite（WAL）** 持久化，替换零散 JSON 状态文件，支持崩溃重启后 `reconcile` 事件重放。
+按最新架构收敛决策（[#55](https://github.com/future-fantasy-org/argo/issues/55)），下一阶段核心任务如下：
+
+1. **唯一真内核 + 远程/云端节点 + SQLite WAL（[#56](https://github.com/future-fantasy-org/argo/issues/56)）**：
+   - 将 `argo-host-node` 迁移至单库 **SQLite（WAL）** 持久化，支持崩溃重启 `reconcile` 与跨网络 `fromSeq` 事件重放；
+   - 实现 `Local / Remote` 节点路由与自托管 Docker 安全远程接入（Token + TLS / Tailscale），打通 7×24 云端/自托管 Worker；
    - 继续拆解 `runtime/src/plugin/index.ts` 遗留大文件。
-3. **跨端细节与真机验收**：
-   - 清理 Windows / Web 残留的旧演示入口与 macOS 旧搜索命令跳转，确保所有端统一从工作台启动。
-   - 补齐实体手机（iOS / Android 真机）断网重连、后台保活与大文件（> 256 KiB）截断防覆写回归验证。
-   - 明确升级/首次启动数据策略（空工作区不生成演示任务，升级保留用户已有数据）。
+2. **DSH 插件管理集成（[#57](https://github.com/future-fantasy-org/argo/issues/57)）**：
+   - 将 `launcher.ts` 演进为持久化应用级 Profile，随包内置便携 `pnpm.cjs`，启用 `@deepseek-ai/dsh-plugin-manager` 与 HMR，并桥接到 `argo-rpc` `plugin.*` 及 `pendingBuilds` 构建脚本审批。
+3. **Electron 桌面增强（[#58](https://github.com/future-fantasy-org/argo/issues/58)）**：
+   - 在已发布的 Electron + React 桌面端上补齐本机/远程节点一键切换、DSH 插件管理入口及 DSH UI 插件承载位。
+4. **移动端纯原生远控收敛 & 降级 `host-embedded`（[#59](https://github.com/future-fantasy-org/argo/issues/59)）**：
+   - iOS / Android 彻底放弃本地跑完整 DSH / WASM 工具箱，聚焦远程/云端 `argo-host-node` 连接、断线 `fromSeq` 恢复、推送审批与画布签收；`host-embedded` 降级为无网关轻对话/离线演示模式。
+5. **远期预留（本阶段暂不动手）**：
+   - L3 个人认知工作流（Session 版本化 Fork/Diff/Cherry-pick/Semantic Merge、显式 Context 面板、Worker 转正/休眠、Personal Taste & Domain Tags）与 L2b ACP Client Adapter。

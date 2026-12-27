@@ -4,15 +4,15 @@ Standalone cross-platform **Super Agent** powered by **DeepSeek Harness (DSH)** 
 
 ## Architecture & Naming Invariants
 
-- **Single runtime core & protocol**: All business state machines, session isolation, tool guards, step humanization, and view-state projection live in `runtime/` (`@futurefantasy/argo-runtime-kernel`, Cordis plugin `argo-runtime`), exposed over transport-agnostic **`Argo Protocol`** (`argo-rpc`, JSON-RPC 2.0 + typed `seq` event stream).
-- **Dual local host profiles**:
-  - `argo-host-node`: Embedded portable Node 24 sidecar/server for `macOS`, `Windows`, and self-hosted `Web`.
-  - `argo-host-embedded`: Headless system WebView / Web Worker (system JS + WASM JIT, in-process virtual Bash / QuickJS WASM, native HTTP/FS/SQLite bridges) for `iOS`, `Android`, and zero-backend `Web`.
-- **Five deployment targets, three UI implementations**. Build desktop features once in `web/` (React + TypeScript) for browsers and both Electron apps. Use `desktop/` (Electron candidate, not yet released) for main, preload, OS integration and packaging. Keep browser builds independent of Electron.
-  - Read [the desktop decision](docs/architecture/electron-desktop.md) before touching desktop IPC, packaging, data migration or release workflows. Keep the existing `macos/` and `windows/` clients available for parity, fixes, release and rollback until both replacements pass acceptance.
-  - Keep iOS SwiftUI as the touch reference for Android Compose and narrow Web. Mobile headless WebViews host the runtime only.
+- **Single true runtime core & protocol**: All business state machines, session isolation, tool guards, step humanization, and view-state projection live in `runtime/` (`@futurefantasy/argo-runtime`, Cordis plugin `argo-runtime`), exposed over transport-agnostic **`Argo Protocol`** (`argo-rpc`, JSON-RPC 2.0 + typed `seq` event stream).
+- **Single full execution host (`argo-host-node`) + downgraded `host-embedded`**:
+  - `argo-host-node`: The **only** full DSH execution runtime (portable Node 24 + bundled `pnpm` + real `@deepseek-ai/dsh` Cordis kernel + `@deepseek-ai/dsh-plugin-manager`). Runs locally inside Electron desktop clients (Local-First) and 7×24 on cloud/self-hosted remote worker nodes.
+  - `argo-host-embedded`: **Downgraded to lightweight chat / offline demo mode only** when no `argo-host-node` gateway is connected. Do NOT invest in WASM virtual Bash / QuickJS / Pyodide or claim it is a full DSH runtime on mobile.
+- **Desktop unified Electron, Mobile pure native**:
+  - Desktop (`macOS` / `Windows`): Build desktop features once in `web/` (React + TypeScript) for browsers and both Electron apps (`desktop/`, default release since v0.3.0). Read [the desktop decision](docs/architecture/electron-desktop.md) before touching desktop IPC, packaging, data migration or release workflows. Existing `macos/` and `windows/` remain fallback baselines until archived.
+  - Mobile (`iOS` SwiftUI + `Android` Jetpack Compose): Keep **pure native UI**, abandon running full DSH locally on mobile, and focus on remote `argo-host-node` control, push approvals, and canvas review/sign-off (`ios/` is the touch reference).
 - **`futurefantasy` org naming**: NPM `@futurefantasy/argo-*`, Apple `com.futurefantasy.argo.{macos,ios}`, Android `com.futurefantasy.argo`, Windows `FutureFantasy.Argo`.
-- **Single runtime host + pooled worker nodes**: Each client runs **1** local DSH runtime host containing **1 Super Agent (Supervisor)** + **N isolated worker nodes** (`1..maxWorkers`) with independent sessions and workspaces—never spawn N separate OS/WebView runtime processes per client.
+- **Single runtime host + pooled worker nodes**: Each `argo-host-node` runs **1** DSH runtime host containing **1 Super Agent (Supervisor)** + **N isolated worker nodes** (`1..maxWorkers`) with independent sessions and workspaces, extensible via `Local / Remote` node routing and future ACP Client Adapter.
 
 ## Clean Code & Modular Structure
 
