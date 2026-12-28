@@ -1,3 +1,4 @@
+import { DesktopNodePane, ModelKeyNotice } from './DesktopNodePane'
 import { useEffect, useState } from 'react'
 import {
   fetchPoolOverview,
@@ -93,10 +94,11 @@ export function RuntimeSettingsPane({ t, spaceId }: RuntimeSettingsPaneProps) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      {desktopMode && <DesktopNodePane t={t} />}
       <div className="form-group">
         <span>
           {desktopMode
-            ? t('内置本地 DSH 运行时（桌面托管）', 'Embedded Local DSH Runtime (Desktop Host)')
+            ? t('当前节点 DSH 运行时', 'Selected DSH runtime')
             : t('本地 DSH 运行时地址', 'Local DSH Runtime Endpoint')}
         </span>
         {!desktopMode && (
@@ -119,7 +121,7 @@ export function RuntimeSettingsPane({ t, spaceId }: RuntimeSettingsPaneProps) {
                 `Connected DSH ${health.dshVersion ?? ''} · Single host (Supervisor + ${pool ? `${pool.activeCount}/${pool.maxWorkers}` : 'N'} Worker Pool)`,
               )
             : desktopMode
-              ? t('本地内置 DSH 运行时正在启动或重连中…', 'Embedded local DSH runtime starting or reconnecting…')
+              ? t('当前节点 DSH 运行时正在启动或重连中…', 'Selected DSH runtime starting or reconnecting…')
               : t('未检测到本地 DSH 运行时（运行 cd runtime && npm start）', 'Local DSH runtime offline')}
         </small>
       </div>
@@ -133,6 +135,7 @@ export function RuntimeSettingsPane({ t, spaceId }: RuntimeSettingsPaneProps) {
           onChange={(e) => setBaseUrl(e.target.value)}
           placeholder="https://api.deepseek.com/anthropic"
         />
+        <ModelKeyNotice t={t} />
         <input
           type="password"
           value={apiKey}

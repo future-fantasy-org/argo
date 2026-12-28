@@ -112,3 +112,11 @@ Useful options for isolated local testing:
 - **Signing & integrity checks**:
   - macOS runs inside-out `codesign` (ad-hoc `-` by default, or `ARGO_MACOS_SIGN_IDENTITY` when explicitly supplied), verifies `codesign --verify --deep --strict`, confirms `Identifier=com.futurefantasy.argo.desktop`, validates `Info.plist` via `plutil -lint`, verifies the DMG via `hdiutil verify`, and writes `.sha256`.
   - Windows verifies ZIP root `Argo.exe` and required payload entries, then writes `.sha256`.
+
+### 执行节点与过渡策略
+
+macOS 与 Windows 共用 Electron + React 工作台。旧 macos/ 和 windows/ 目录暂留作交互对照与回退基线，新增桌面功能在 desktop/ 和 web/ 开发。现有打包与发布流程继续使用 Electron。
+
+首次启动或进入「设置 → 运行时」可添加远程节点。填写名称、HTTPS 地址与 Bearer 令牌，测试通过后保存。仅回环地址可使用 HTTP。令牌由主进程存入系统凭据库。切换前保存编辑，切换会停止本机子进程或断开远程订阅，其他窗口同步切换。各节点使用独立工作区缓存，切回本机沿用原工作区。先切回本机再移除远程节点。
+
+插件管理要求节点支持 dsh_plugins。先获取目录，再检查来源和权限。安装后检查生效状态，构建脚本需单独同意。卸载仅适用于可移除的包。

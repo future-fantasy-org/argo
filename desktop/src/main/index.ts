@@ -5,10 +5,12 @@ import { installLocalAssetProtocol, registerAppSchemePrivileges } from './assetP
 import { DesktopCredentialStore } from './credentialStore.js';
 import { migrateFromLegacy } from './dataMigration.js';
 import { registerDesktopIpcBridge, type DesktopIpcBridgeHandle } from './ipcBridge.js';
+import { RuntimeNodeController, registerNodeIpcHandlers, type NodeIpcHandle } from './nodeIpc.js';
 import { NativeFileAccessService } from './nativeFiles.js';
+import { RemoteNodeStore } from './remoteNodes.js';
 import { resolveDesktopPaths } from './runtimeLocator.js';
 import { RuntimeSupervisor } from './runtimeSupervisor.js';
-import { parseLoopbackDevOrigin } from './security.js';
+import { parseLoopbackDevOrigin, LOCAL_NODE_ID } from './security.js';
 import { registerSystemIpcHandlers, type SystemIpcHandle } from './systemIpc.js';
 import { DesktopSystemShell } from './systemShell.js';
 import { DesktopWindowManager } from './windowManager.js';
@@ -67,6 +69,10 @@ async function bootstrapDesktopApp(): Promise<void> {
     },
   });
 
+  // Remote node registry: names/URLs in nodes.json (0600), bearer tokens only in OS credential storage.
+  const nodeStore = new RemoteNodeStore({ dataDir: paths.dataDir, credentialStore });
+  const nodeController = new RuntimeNodeController({ supervisor, nodeStore });
+
   const nativeFiles = new NativeFileAccessService({
     dialog: {
       showOpenDialog: async (ownerWindow, opts) =>
@@ -81,6 +87,7 @@ async function bootstrapDesktopApp(): Promise<void> {
   });
 
   let ipcBridge: DesktopIpcBridgeHandle | null = null;
+  let nodeIpc: NodeIpcHandle | null = null;
   let systemIpc: SystemIpcHandle | null = null;
   let systemShell: DesktopSystemShell | null = null;
   let offShellStatus: (() => void) | null = null;
@@ -109,6 +116,7 @@ async function bootstrapDesktopApp(): Promise<void> {
     offShellStatus = null;
     systemShell?.dispose();
     systemIpc?.dispose();
+    nodeIpc?.dispose();
     ipcBridge?.dispose();
     windowManager.destroyQuickPanel();
     await supervisor.stop();
@@ -217,6 +225,13 @@ async function bootstrapDesktopApp(): Promise<void> {
     dataDir: paths.dataDir,
   });
 
+  nodeIpc = registerNodeIpcHandlers({
+    ipcMain: ipcMainAdapter,
+    controller: nodeController,
+    trustedWebContentsIds: windowManager.trustedWebContentsIds,
+    securityOptions,
+  });
+
   app.on('activate', () => {
     if (windowManager.listPrimaryWindows().length === 0) {
       void windowManager.createWindow();
@@ -225,21 +240,135 @@ async function bootstrapDesktopApp(): Promise<void> {
     }
   });
 
-  await supervisor.ensureStarted();
+  // Restore the persisted node selection. An unreachable remote node is reported through the status
+  // stream (state `error`) instead of keeping the window from opening, so the user can switch back.
+  const persistedNodeId = nodeStore.getActiveNodeId();
+  if (persistedNodeId !== LOCAL_NODE_ID) {
+    await nodeController.selectNode(persistedNodeId).catch((err: unknown) => {
+      console.warn(`[argo-desktop] Active remote node "${persistedNodeId}" is unavailable: ${String(err)}`);
+    });
+  }
+
   const primaryWindow = await windowManager.createWindow();
 
   // Optional smoke-test hook enabled ONLY when explicitly requested via env var.
   if (!app.isPackaged && process.env.ARGO_DESKTOP_SMOKE_MODE === '1') {
-    await runSmokeVerification(windowManager, supervisor, primaryWindow);
+    const remoteUrl = process.env.ARGO_DESKTOP_SMOKE_REMOTE_URL?.trim();
+    const remoteToken = process.env.ARGO_DESKTOP_SMOKE_REMOTE_TOKEN?.trim();
+    const remoteSwitch = remoteUrl && remoteToken
+      ? await runRemoteSwitchSmoke(supervisor, primaryWindow, {
+          url: remoteUrl,
+          token: remoteToken,
+          dshVersion: process.env.ARGO_DESKTOP_SMOKE_REMOTE_VERSION?.trim() || null,
+        })
+      : null;
+    await runSmokeVerification(windowManager, supervisor, primaryWindow, remoteSwitch);
     await shutdownRuntimeAndQuit();
     app.exit(0);
   }
 }
 
+interface RemoteSwitchSmokeInput {
+  url: string;
+  token: string;
+  dshVersion: string | null;
+}
+
+/**
+ * Smoke-only (unpacked + `ARGO_DESKTOP_SMOKE_MODE=1` + explicit env): drives a full local → remote →
+ * local node switch through the real preload bridge and reports what the renderer observed. The
+ * remote bearer token is never written into the report.
+ */
+async function runRemoteSwitchSmoke(
+  supervisor: RuntimeSupervisor,
+  primaryWindow: Awaited<ReturnType<DesktopWindowManager['createWindow']>>,
+  input: RemoteSwitchSmokeInput
+): Promise<Record<string, unknown>> {
+  const localPid = supervisor.getPid();
+  const localSpawnCount = supervisor.getSpawnCount();
+
+  const probe = await primaryWindow.webContents.executeJavaScript(
+    `(async () => {
+      const bridge = window.argoDesktop;
+      const system = window.argoDesktopSystem;
+      const url = ${JSON.stringify(input.url)};
+      const token = ${JSON.stringify(input.token)};
+      const statuses = [];
+      const offStatus = bridge.onHostStatus((status) => statuses.push({ nodeId: status.node?.id ?? null, state: status.state }));
+      const events = [];
+      const unsubscribe = await bridge.subscribeEvents({ fromSeq: 0 }, (ev) => events.push({ seq: ev.seq, pid: ev.payload?.pid ?? null }));
+
+      const configured = await bridge.configureNode({ name: 'Smoke Remote', url, token });
+      let genericCredentialSlotBlocked = false;
+      try {
+        await system.getCredentialStatus('node.' + configured.id);
+      } catch {
+        genericCredentialSlotBlocked = true;
+      }
+      const tested = await bridge.testNode({ nodeId: configured.id });
+      const localSeqBefore = (await bridge.getHostStatus()).lastSeq;
+      const eventsBeforeSwitch = events.length;
+
+      const switched = await bridge.selectNode(configured.id);
+      await new Promise((r) => setTimeout(r, 500));
+      const remoteHandshake = await bridge.rpc('runtime.handshake', {});
+      const remoteHealth = await bridge.getHealth();
+      const remoteEvents = events.slice(eventsBeforeSwitch);
+      const eventsBeforeSlow = events.length;
+      const slowOutcome = bridge.rpc('pool.slow', {}).then(
+        () => 'resolved',
+        (err) => 'rejected:' + String(err?.message ?? err)
+      );
+      const back = await bridge.selectNode('local');
+      const slow = await slowOutcome;
+      await new Promise((r) => setTimeout(r, 400));
+      const localEvents = events.slice(eventsBeforeSlow + remoteEvents.length);
+      const localHandshake = await bridge.rpc('runtime.handshake', {});
+      const listed = await bridge.listNodes();
+      const removed = await bridge.removeNode(configured.id);
+      const afterRemove = await bridge.listNodes();
+      offStatus();
+      await unsubscribe();
+      return {
+        configured: { id: configured.id, kind: configured.kind, url: configured.url, authConfigured: configured.authConfigured, active: configured.active },
+        configureEchoedToken: JSON.stringify(configured).includes(token),
+        genericCredentialSlotBlocked,
+        tested,
+        localSeqBefore,
+        switched: { state: switched.state, nodeId: switched.node?.id ?? null, nodeKind: switched.node?.kind ?? null },
+        remoteHandshake,
+        remoteHealthOk: Boolean(remoteHealth?.ok),
+        remoteEventSeqs: remoteEvents.map((e) => e.seq),
+        remoteEventPids: [...new Set(remoteEvents.map((e) => e.pid))],
+        localEventSeqsAfterSwitchBack: localEvents.map((e) => e.seq).slice(0, 5),
+        localEventPidsAfterSwitchBack: [...new Set(localEvents.map((e) => e.pid))],
+        slow,
+        back: { state: back.state, nodeId: back.node?.id ?? null, nodeKind: back.node?.kind ?? null },
+        localHandshakeDshVersion: localHandshake?.dshVersion ?? null,
+        listedEchoedToken: JSON.stringify(listed).includes(token) || JSON.stringify(tested).includes(token) || JSON.stringify(statuses).includes(token),
+        listedKinds: listed.map((n) => n.kind),
+        removed,
+        afterRemoveIds: afterRemove.map((n) => n.id),
+        statuses,
+      };
+    })()`
+  );
+
+  return {
+    localPid,
+    localSpawnCount,
+    localPidAfter: supervisor.getPid(),
+    localSpawnCountAfter: supervisor.getSpawnCount(),
+    pidAfterIsNew: supervisor.getPid() !== null && supervisor.getPid() !== localPid,
+    probe,
+  };
+}
+
 async function runSmokeVerification(
   windowManager: DesktopWindowManager,
   supervisor: RuntimeSupervisor,
-  primaryWindow: Awaited<ReturnType<DesktopWindowManager['createWindow']>>
+  primaryWindow: Awaited<ReturnType<DesktopWindowManager['createWindow']>>,
+  remoteSwitch: Record<string, unknown> | null = null
 ): Promise<void> {
   const firstPid = supervisor.getPid();
   const firstSpawnCount = supervisor.getSpawnCount();
@@ -328,6 +457,7 @@ async function runSmokeVerification(
     rendererProbe,
     secondWindowHealthOk: Boolean(secondWindowHealth?.ok),
     quickPanelProbe,
+    ...(remoteSwitch ? { remoteSwitch } : {}),
   };
   process.stdout.write(JSON.stringify(report) + '\n');
 }

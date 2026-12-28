@@ -13,7 +13,11 @@ export const organizations = [localOrganization] as const
 export type Organization = (typeof organizations)[number]
 export const organizationOf = (id?: string | null): Organization | undefined =>
   organizations.find((x) => x.id === id)
-export const orgKey = (org: Organization, key: string) => key + '.' + org.id
+let nodeSuffix = ''
+export function selectWorkspaceNode(id: string) {
+  nodeSuffix = id === 'local' ? '' : '.node.' + id
+}
+export const orgKey = (org: Organization, key: string) => key + '.' + org.id + nodeSuffix
 
 export function newLocalOrganization(): Data {
   const area = emptyArea()

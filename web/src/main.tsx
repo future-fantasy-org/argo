@@ -1,4 +1,6 @@
-import { organizationOf } from './organizations'
+import type { RuntimeNodeView } from '../../desktop/src/shared/bridge'
+import { desktop, DesktopNodeContext } from './DesktopNodePane'
+import { organizationOf, selectWorkspaceNode } from './organizations'
 import { Blank } from './ui'
 import { PageView, Today, WorkPage } from './Work'
 import { Library } from './Files'
@@ -236,8 +238,27 @@ function App() {
 
 const root = createRoot(document.getElementById('root')!)
 if (import.meta.hot) import.meta.hot.dispose(() => root.unmount())
-root.render(
-  <Provider>
-    <App />
-  </Provider>,
-)
+function mount(nodeId: string, node?: RuntimeNodeView) {
+  selectWorkspaceNode(nodeId)
+  root.render(
+    <DesktopNodeContext.Provider value={node}>
+      <Provider key={nodeId}><App /></Provider>
+    </DesktopNodeContext.Provider>,
+  )
+}
+
+if (desktop?.listNodes) {
+  let current: string | undefined
+  const showNode = (id: string, node?: RuntimeNodeView) => {
+    if (current === id) return
+    current = id
+    mount(id, node)
+  }
+  const off = desktop.onHostStatus(status => showNode(status.node.id, status.node))
+  if (import.meta.hot) import.meta.hot.dispose(off)
+  void desktop.getHostStatus().then(status => {
+    if (!current) showNode(status.node.id, status.node)
+  }).catch(() => {
+    if (!current) showNode('disconnected')
+  })
+} else mount('local')

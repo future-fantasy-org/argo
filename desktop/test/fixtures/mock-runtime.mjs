@@ -4,6 +4,9 @@ const host = process.env.ARGO_RUNTIME_HOST || '127.0.0.1';
 const port = Number(process.env.ARGO_RUNTIME_PORT || '0');
 const token = process.env.ARGO_RUNTIME_TOKEN || '';
 const runtimeMode = process.env.ARGO_RUNTIME_MODE === 'readonly' ? 'readonly' : 'superagent';
+// Distinct version per fixture instance lets tests tell which node answered a request.
+const dshVersion = process.env.ARGO_MOCK_DSH_VERSION || '0.3.0-rc.4';
+const slowResponseMs = Number(process.env.ARGO_MOCK_SLOW_MS || '600');
 
 let seq = 0;
 const eventHistory = [];
@@ -55,7 +58,7 @@ const server = http.createServer(async (req, res) => {
         protocolVersion: '1.0',
         hostProfile: 'node',
         runtimeMode,
-        dshVersion: '0.3.0-rc.4',
+        dshVersion,
         providerConfigured: false,
         // Intentionally inject a fake sensitive field to verify main-process sanitization strips it.
         token,
@@ -79,7 +82,7 @@ const server = http.createServer(async (req, res) => {
           result: {
             protocolVersion: '1.0',
             pluginName: 'argo-runtime',
-            dshVersion: '0.3.0-rc.4',
+            dshVersion,
             hostProfile: 'node',
             runtimeMode,
             latestSeq: seq,
@@ -99,6 +102,15 @@ const server = http.createServer(async (req, res) => {
           result: { echoed: body.params?.value ?? null, apiKey: 'sk-should-be-stripped' },
         })
       );
+      return;
+    }
+
+    if (body.method === 'pool.slow') {
+      // Delayed response used to prove results from a detached node are discarded after a switch.
+      setTimeout(() => {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ jsonrpc: '2.0', id: body.id, result: { slow: true, dshVersion } }));
+      }, slowResponseMs);
       return;
     }
 
@@ -148,7 +160,7 @@ server.listen(port, host, () => {
     host,
     port: actualPort,
     token,
-    dshVersion: '0.3.0-rc.4',
+    dshVersion,
     runtimeMode,
     permissionMode: runtimeMode === 'readonly' ? 'read-only' : 'workspace-write',
   };
