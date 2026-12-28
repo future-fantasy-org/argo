@@ -9,7 +9,7 @@
  * bridge plugin directly and no secrets are relayed or persisted here.
  */
 import path from 'node:path';
-import { resolveListenPolicy } from './host-node/listenPolicy.js';
+import { ListenPolicyError, resolveListenPolicy } from './host-node/listenPolicy.js';
 import { fileURLToPath } from 'node:url';
 import { StartupError, loadLayeredEnv } from '@deepseek-ai/dsh-app-boot';
 import { runProfile } from '@deepseek-ai/dsh/profile-boot';
@@ -24,7 +24,16 @@ const bridgePluginPath = path.join(__dirname, 'plugin', 'index.js');
 
 const decisions = readLauncherEnv(process.env);
 applyLauncherEnv(process.env, decisions);
-resolveListenPolicy(process.env.ARGO_RUNTIME_HOST || '127.0.0.1', process.env.ARGO_RUNTIME_TOKEN || '');
+// Fail before the kernel boots: a network-reachable gateway without a strong token must never listen.
+try {
+  resolveListenPolicy(process.env.ARGO_RUNTIME_HOST || '127.0.0.1', process.env.ARGO_RUNTIME_TOKEN || '');
+} catch (err) {
+  if (err instanceof ListenPolicyError) {
+    process.stderr.write(`argo-host-node: ${err.message}\n`);
+    process.exit(2);
+  }
+  throw err;
+}
 ensureDataDir(decisions.dataDir);
 
 const boot = bootstrapProfile({
