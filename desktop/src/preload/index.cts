@@ -5,7 +5,12 @@ import type {
   CompatHttpMethod,
   DesktopRuntimeStatusView,
   EventPushEnvelope,
+  RemoteNodeConfigInput,
+  RemoteNodeRemoved,
+  RemoteNodeTestInput,
+  RemoteNodeTestResult,
   RuntimeHealthView,
+  RuntimeNodeView,
   SubscribeEventsOptions,
   SubscribeEventsResult,
 } from '../shared/bridge.js';
@@ -21,6 +26,11 @@ const CHANNELS = {
   RUNTIME_EVENTS_UNSUBSCRIBE: 'argo:runtime:events:unsubscribe',
   RUNTIME_EVENT_PUSH: 'argo:runtime:event',
   RUNTIME_STATE_PUSH: 'argo:runtime:state',
+  NODES_LIST: 'argo:nodes:list',
+  NODES_CONFIGURE: 'argo:nodes:configure',
+  NODES_REMOVE: 'argo:nodes:remove',
+  NODES_SELECT: 'argo:nodes:select',
+  NODES_TEST: 'argo:nodes:test',
 } as const;
 
 const eventListeners = new Map<string, (event: ArgoBridgeStreamEvent) => void>();
@@ -49,6 +59,7 @@ const bridge: ArgoDesktopBridge = Object.freeze({
     multiWindowSingleHost: true,
     eventStream: true,
     sandboxedRenderer: true,
+    remoteNodes: true,
   }),
 
   async getHostStatus(): Promise<DesktopRuntimeStatusView> {
@@ -102,6 +113,28 @@ const bridge: ArgoDesktopBridge = Object.freeze({
     return () => {
       statusListeners.delete(listener);
     };
+  },
+
+  // Runtime node switching: the token only travels renderer -> main over these invoke calls
+  // and is never returned by any of them.
+  async listNodes(): Promise<RuntimeNodeView[]> {
+    return (await ipcRenderer.invoke(CHANNELS.NODES_LIST)) as RuntimeNodeView[];
+  },
+
+  async configureNode(input: RemoteNodeConfigInput): Promise<RuntimeNodeView> {
+    return (await ipcRenderer.invoke(CHANNELS.NODES_CONFIGURE, input)) as RuntimeNodeView;
+  },
+
+  async removeNode(nodeId: string): Promise<RemoteNodeRemoved> {
+    return (await ipcRenderer.invoke(CHANNELS.NODES_REMOVE, nodeId)) as RemoteNodeRemoved;
+  },
+
+  async selectNode(nodeId: string): Promise<DesktopRuntimeStatusView> {
+    return (await ipcRenderer.invoke(CHANNELS.NODES_SELECT, nodeId)) as DesktopRuntimeStatusView;
+  },
+
+  async testNode(input: RemoteNodeTestInput): Promise<RemoteNodeTestResult> {
+    return (await ipcRenderer.invoke(CHANNELS.NODES_TEST, input)) as RemoteNodeTestResult;
   },
 });
 

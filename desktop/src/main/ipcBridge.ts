@@ -1,6 +1,7 @@
 import {
   DesktopBridgeError,
   IPC_CHANNELS,
+  toIpcRejection,
   type ArgoBridgeStreamEvent,
   type DesktopRuntimeStatusView,
   type EventPushEnvelope,
@@ -16,6 +17,24 @@ import {
   type IpcInvokeEventLike,
   type SecurityOriginOptions,
 } from './security.js';
+
+export type IpcHandler = (event: IpcInvokeEventLike, ...args: unknown[]) => unknown;
+
+/** Authorises the sender, then converts any rejection into a message Electron can carry to the renderer. */
+export function guardedIpcHandler(
+  trustedWebContentsIds: ReadonlySet<number>,
+  securityOptions: SecurityOriginOptions,
+  handler: (event: IpcInvokeEventLike, ...args: unknown[]) => Promise<unknown>
+): IpcHandler {
+  return async (event, ...args) => {
+    try {
+      authorizeIpcSender(event, trustedWebContentsIds, securityOptions);
+      return await handler(event, ...args);
+    } catch (err) {
+      throw toIpcRejection(err);
+    }
+  };
+}
 
 export interface IpcMainLike {
   handle(channel: string, listener: (event: IpcInvokeEventLike, ...args: unknown[]) => unknown): void;
@@ -79,35 +98,29 @@ export function registerDesktopIpcBridge(options: DesktopIpcBridgeOptions): Desk
     broadcastHostStatus(status);
   });
 
-  ipcMain.handle(IPC_CHANNELS.RUNTIME_STATUS, async (event) => {
-    authorizeIpcSender(event, trustedWebContentsIds, securityOptions);
-    return supervisor.getStatus();
-  });
+  const secure = (handler: (event: IpcInvokeEventLike, ...args: unknown[]) => Promise<unknown>): IpcHandler =>
+    guardedIpcHandler(trustedWebContentsIds, securityOptions, handler);
 
-  ipcMain.handle(IPC_CHANNELS.RUNTIME_HEALTH, async (event) => {
-    authorizeIpcSender(event, trustedWebContentsIds, securityOptions);
-    return await supervisor.getHealth();
-  });
+  ipcMain.handle(IPC_CHANNELS.RUNTIME_STATUS, secure(async () => supervisor.getStatus()));
 
-  ipcMain.handle(IPC_CHANNELS.RUNTIME_RPC, async (event, rawMethod: unknown, rawParams: unknown) => {
-    authorizeIpcSender(event, trustedWebContentsIds, securityOptions);
+  ipcMain.handle(IPC_CHANNELS.RUNTIME_HEALTH, secure(async () => await supervisor.getHealth()));
+
+  ipcMain.handle(IPC_CHANNELS.RUNTIME_RPC, secure(async (_event, rawMethod: unknown, rawParams: unknown) => {
     const { method, params } = validateRpcMethodAndParams(rawMethod, rawParams);
     return await supervisor.rpc(method, params);
-  });
+  }));
 
   ipcMain.handle(
     IPC_CHANNELS.RUNTIME_COMPAT,
-    async (event, rawMethod: unknown, rawPath: unknown, rawBody: unknown) => {
-      authorizeIpcSender(event, trustedWebContentsIds, securityOptions);
+    secure(async (_event, rawMethod: unknown, rawPath: unknown, rawBody: unknown) => {
       const { method, path, body } = validateCompatRequest(rawMethod, rawPath, rawBody);
       return await supervisor.compatRequest(method, path, body);
-    }
+    })
   );
 
   ipcMain.handle(
     IPC_CHANNELS.RUNTIME_EVENTS_SUBSCRIBE,
-    async (event, rawOptions: unknown): Promise<SubscribeEventsResult> => {
-      authorizeIpcSender(event, trustedWebContentsIds, securityOptions);
+    secure(async (event, rawOptions: unknown): Promise<SubscribeEventsResult> => {
       const { fromSeq } = validateSubscribeOptions(rawOptions);
       const wcId = event.sender.id;
       const wc = getWebContentsById(wcId);
@@ -146,11 +159,10 @@ export function registerDesktopIpcBridge(options: DesktopIpcBridgeOptions): Desk
       assignedSubId = subscriptionId;
       subs.add(subscriptionId);
       return { subscriptionId, fromSeq };
-    }
+    })
   );
 
-  ipcMain.handle(IPC_CHANNELS.RUNTIME_EVENTS_UNSUBSCRIBE, async (event, rawSubscriptionId: unknown) => {
-    authorizeIpcSender(event, trustedWebContentsIds, securityOptions);
+  ipcMain.handle(IPC_CHANNELS.RUNTIME_EVENTS_UNSUBSCRIBE, secure(async (event, rawSubscriptionId: unknown) => {
     const subscriptionId = validateSubscriptionId(rawSubscriptionId);
     const wcId = event.sender.id;
     const subs = windowSubscriptions.get(wcId);
@@ -163,7 +175,7 @@ export function registerDesktopIpcBridge(options: DesktopIpcBridgeOptions): Desk
     }
     const removed = supervisor.unsubscribeById(subscriptionId);
     return { ok: removed };
-  });
+  }));
 
   const dispose = (): void => {
     offStatus();

@@ -11,12 +11,14 @@
 		073E543FD6240173B4507B70 /* ArgoIOSCore in Frameworks */ = {isa = PBXBuildFile; productRef = 4730C30C99A61A911E706175 /* ArgoIOSCore */; };
 		099DD436036934BB9F943D8A /* ArgoIOSApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FC8D37C4E95D9C5DC856CAA /* ArgoIOSApp.swift */; };
 		2EF7C4F6385B0C6B63FFFA46 /* EmbeddedRuntimeHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = E49A99B33CD9B6889EB61C7E /* EmbeddedRuntimeHost.swift */; };
+		3F59311039CF1F8F3F8149CA /* ApprovalAlerts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C548E327B2A11A5EF62699F /* ApprovalAlerts.swift */; };
 		9ABB2BCF6FD54A5F0B3AAD8A /* ArgoStarboatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C33955FBA0FE4D34FD0F8FE /* ArgoStarboatView.swift */; };
 		E34F88EBF58822C8F048FD4D /* argo-embedded.js in Resources */ = {isa = PBXBuildFile; fileRef = B77E2BC832F52844B1AF72A7 /* argo-embedded.js */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		00F338DCDD00D44E534DE5F7 /* MobileViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileViews.swift; sourceTree = "<group>"; };
+		0C548E327B2A11A5EF62699F /* ApprovalAlerts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApprovalAlerts.swift; sourceTree = "<group>"; };
 		26776E0F75CC36A3A98578EC /* ArgoIOS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = ArgoIOS.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		6C82E3AFBF9816C7DBE47BFF /* ios */ = {isa = PBXFileReference; lastKnownFileType = folder; name = ios; path = .; sourceTree = SOURCE_ROOT; };
 		7C33955FBA0FE4D34FD0F8FE /* ArgoStarboatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArgoStarboatView.swift; sourceTree = "<group>"; };
@@ -40,6 +42,7 @@
 		37017B29885B06093EA7C3E3 /* App */ = {
 			isa = PBXGroup;
 			children = (
+				0C548E327B2A11A5EF62699F /* ApprovalAlerts.swift */,
 				9FC8D37C4E95D9C5DC856CAA /* ArgoIOSApp.swift */,
 				7C33955FBA0FE4D34FD0F8FE /* ArgoStarboatView.swift */,
 				E49A99B33CD9B6889EB61C7E /* EmbeddedRuntimeHost.swift */,
@@ -155,6 +158,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				3F59311039CF1F8F3F8149CA /* ApprovalAlerts.swift in Sources */,
 				099DD436036934BB9F943D8A /* ArgoIOSApp.swift in Sources */,
 				9ABB2BCF6FD54A5F0B3AAD8A /* ArgoStarboatView.swift in Sources */,
 				2EF7C4F6385B0C6B63FFFA46 /* EmbeddedRuntimeHost.swift in Sources */,

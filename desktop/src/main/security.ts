@@ -1,9 +1,11 @@
+import { isIPv4 } from 'node:net';
 import path from 'node:path';
 import {
   ARGO_DESKTOP_APP_SCHEME,
   ARGO_DESKTOP_RENDERER_HOST,
   ARGO_DESKTOP_RENDERER_ORIGIN,
   DesktopBridgeError,
+  type RemoteNodeConfigInput,
 } from '../shared/bridge.js';
 
 export interface SecurityOriginOptions {
@@ -268,6 +270,141 @@ export function validateCompatRequest(
     method: rawMethod as 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
     path: `${pathname}${parsed.search}`,
     body: rawBody as Record<string, unknown>,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Remote node (Remote Worker) connection hardening
+// ---------------------------------------------------------------------------
+
+export const LOCAL_NODE_ID = 'local' as const;
+const NODE_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+const MAX_NODE_NAME_LENGTH = 64;
+const MAX_NODE_URL_LENGTH = 512;
+const MAX_NODE_TOKEN_LENGTH = 4096;
+const LOOPBACK_HOSTNAMES = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
+
+export function isLoopbackHostname(hostname: string): boolean {
+  return LOOPBACK_HOSTNAMES.has(hostname) || (isIPv4(hostname) && hostname.startsWith('127.'));
+}
+
+/**
+ * Remote nodes must be reached over TLS. Plain `http:` is tolerated only on loopback so a
+ * same-machine or SSH-tunnelled self-hosted node can be used; the bearer token would otherwise
+ * travel in clear text. Credentials, query strings and fragments are rejected so tokens can never
+ * end up inside a URL (URLs are persisted, logged and shown to renderers).
+ */
+export function validateRemoteNodeUrl(rawUrl: unknown): string {
+  if (typeof rawUrl !== 'string') {
+    throw new DesktopBridgeError('INVALID_PARAMS', 'Remote node URL must be a string');
+  }
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.length > MAX_NODE_URL_LENGTH) {
+    throw new DesktopBridgeError('INVALID_PARAMS', 'Remote node URL is empty or too long');
+  }
+  if (/[\s\u0000-\u001f]/.test(trimmed)) {
+    throw new DesktopBridgeError('INVALID_PARAMS', 'Remote node URL contains whitespace or control characters');
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new DesktopBridgeError('INVALID_PARAMS', 'Remote node URL is malformed');
+  }
+
+  if (parsed.username || parsed.password) {
+    throw new DesktopBridgeError('INVALID_PARAMS', 'Remote node URL must not embed credentials');
+  }
+  if (parsed.search || parsed.hash) {
+    throw new DesktopBridgeError('INVALID_PARAMS', 'Remote node URL must not contain a query string or fragment');
+  }
+
+  if (parsed.protocol === 'http:') {
+    if (!isLoopbackHostname(parsed.hostname)) {
+      throw new DesktopBridgeError(
+        'INVALID_PARAMS',
+        'Remote node must use https; plain http is only allowed on loopback (127.0.0.1 / localhost / ::1)'
+      );
+    }
+  } else if (parsed.protocol !== 'https:') {
+    throw new DesktopBridgeError('INVALID_PARAMS', 'Remote node URL must use https (or http on loopback)');
+  }
+
+  if (parsed.pathname.includes('%') || parsed.pathname.includes('\\') || parsed.pathname.includes('//')) {
+    throw new DesktopBridgeError('INVALID_PARAMS', 'Remote node URL path is not a plain prefix');
+  }
+  const prefix = parsed.pathname.replace(/\/+$/, '');
+  if (prefix.split('/').some((seg) => seg === '.' || seg === '..')) {
+    throw new DesktopBridgeError('INVALID_PARAMS', 'Remote node URL path contains traversal segments');
+  }
+
+  return `${parsed.origin}${prefix}`;
+}
+
+export function validateNodeId(raw: unknown): string {
+  if (typeof raw !== 'string' || !NODE_ID_PATTERN.test(raw)) {
+    throw new DesktopBridgeError('INVALID_PARAMS', 'Invalid node id');
+  }
+  return raw;
+}
+
+export interface ValidatedRemoteNodeConfig {
+  id: string | undefined;
+  name: string;
+  url: string;
+  token: string | undefined;
+}
+
+/**
+ * Validates a renderer-supplied remote node configuration. The returned `token` is `undefined`
+ * when the caller sent nothing (meaning "keep the stored token"); it must only ever be handed to
+ * the OS credential store and never to a renderer, log or URL.
+ */
+export function validateRemoteNodeConfig(raw: unknown): ValidatedRemoteNodeConfig {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new DesktopBridgeError('INVALID_PARAMS', 'Remote node configuration must be a plain object');
+  }
+  if (hasForbiddenKey(raw)) {
+    throw new DesktopBridgeError('INVALID_PARAMS', 'Remote node configuration contains forbidden keys');
+  }
+  const input = raw as Record<string, unknown>;
+
+  const name = typeof input.name === 'string' ? input.name.trim() : '';
+  if (!name || name.length > MAX_NODE_NAME_LENGTH || /[\u0000-\u001f]/.test(name)) {
+    throw new DesktopBridgeError('INVALID_PARAMS', 'Remote node name must be 1-64 visible characters');
+  }
+
+  const url = validateRemoteNodeUrl(input.url);
+
+  let token: string | undefined;
+  if (input.token !== undefined && input.token !== null) {
+    if (typeof input.token !== 'string') {
+      throw new DesktopBridgeError('INVALID_PARAMS', 'Remote node token must be a string');
+    }
+    const trimmedToken = input.token.trim();
+    if (trimmedToken.length > MAX_NODE_TOKEN_LENGTH) {
+      throw new DesktopBridgeError('INVALID_PARAMS', 'Remote node token is too long');
+    }
+    token = trimmedToken || undefined;
+  }
+
+  const validated: ValidatedRemoteNodeConfig = { id: undefined, name, url, token };
+  if (input.id !== undefined && input.id !== null) {
+    if (input.id === LOCAL_NODE_ID) {
+      throw new DesktopBridgeError('INVALID_PARAMS', 'The local node cannot be reconfigured as remote');
+    }
+    validated.id = validateNodeId(input.id);
+  }
+  return validated;
+}
+
+export function toRemoteNodeConfigInput(validated: ValidatedRemoteNodeConfig): RemoteNodeConfigInput {
+  return {
+    ...(validated.id ? { id: validated.id } : {}),
+    name: validated.name,
+    url: validated.url,
+    ...(validated.token ? { token: validated.token } : {}),
   };
 }
 

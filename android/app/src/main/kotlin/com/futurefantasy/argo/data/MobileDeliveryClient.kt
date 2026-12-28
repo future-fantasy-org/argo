@@ -64,7 +64,9 @@ internal fun ticketStartPayload(run: AgentRunItem, docs: List<EnterpriseDoc>, la
         )
     }
 
-internal object HttpMobileDeliveryTransport : ArgoRuntimeTransport {
+internal object HttpMobileDeliveryTransport : GatewayTransport()
+
+internal open class GatewayTransport(private val token: (String) -> String? = { null }) : ArgoRuntimeTransport {
     override val mode: RuntimeExecutionMode = RuntimeExecutionMode.GATEWAY
     override suspend fun start(
         endpoint: String,
@@ -114,15 +116,16 @@ internal object HttpMobileDeliveryTransport : ArgoRuntimeTransport {
         confirmed
     }
 
-    private fun requestJson(endpoint: String, suffix: String, postBody: String? = null): JsonObject {
+    internal fun requestJson(endpoint: String, suffix: String, postBody: String? = null, timeoutMs: Int = 30_000): JsonObject {
         val base = runtimeBaseUrl(endpoint) ?: throw IOException("Invalid runtime endpoint: $endpoint")
         val connection = (URL(base + suffix).openConnection() as HttpURLConnection)
         try {
             connection.requestMethod = if (postBody == null) "GET" else "POST"
             connection.connectTimeout = 10_000
-            connection.readTimeout = 30_000
+            connection.readTimeout = timeoutMs
             connection.instanceFollowRedirects = false
             connection.useCaches = false
+            token(base)?.let { connection.setRequestProperty("Authorization", "Bearer $it") }
             connection.setRequestProperty("Accept", "application/json")
             if (postBody != null) {
                 connection.doOutput = true

@@ -3,7 +3,7 @@ import Foundation
 extension ArgoRuntimeClient {
     private func request<T: Decodable>(_ type: T.Type, _ suffix: String, body: Data? = nil) async throws -> T {
         let req = makeRequest(path: "v1/superagent/tickets" + suffix, method: body == nil ? "GET" : "POST", body: body)
-        let (data, response) = try await URLSession.shared.data(for: req)
+        let (data, response) = try await session.data(for: req)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else { throw URLError(.badServerResponse) }
         return try JSONDecoder().decode(type, from: data)
     }
@@ -39,6 +39,7 @@ extension ArgoRuntimeClient {
 
 extension ArgoMobileStore {
     func follow(_ run: AgentRunItem, docs: [EnterpriseDoc], approve: Bool = false) {
+        guard runtimeMode == .embedded || runtimeConnected else { return }
         let transport = activeTransport
         let routeKey = transport.mode == .embedded ? "embedded://local" : runtimeEndpoint
         let lang = language
@@ -51,10 +52,18 @@ extension ArgoMobileStore {
                 } else {
                     id = try await transport.startDelivery(run: run, docs: docs, language: lang)
                 }
-                for _ in 0..<180 {
-                    let view = approve
-                        ? try await transport.approveDelivery(ticketId: id, language: lang)
-                        : try await transport.fetchDelivery(ticketId: id, language: lang)
+                for attempt in 0..<180 {
+                    guard transport.mode == runtimeMode, transport.mode == .embedded || runtimeEndpoint == routeKey else { return }
+                    let view: MobileDelivery
+                    do {
+                        view = approve
+                            ? try await transport.approveDelivery(ticketId: id, language: lang)
+                            : try await transport.fetchDelivery(ticketId: id, language: lang)
+                    } catch let error as URLError where !approve && transport.mode == .gateway && attempt < 179 &&
+                        [.networkConnectionLost, .timedOut, .notConnectedToInternet, .cannotConnectToHost].contains(error.code) {
+                        try await Task.sleep(for: .seconds(2))
+                        continue
+                    }
                     guard let index = runs.firstIndex(where: { $0.id == run.id }) else { return }
                     var updated = run
                     updated.ticketID = id
@@ -72,7 +81,7 @@ extension ArgoMobileStore {
                         updated.artifactExt = view.artifactExt
                     }
                     runs[index] = updated
-                    if !view.pending { return }
+                    if approve || !view.pending { return }
                     try await Task.sleep(for: .seconds(1))
                 }
                 throw URLError(.timedOut)

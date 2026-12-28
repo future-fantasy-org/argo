@@ -6,7 +6,7 @@ public enum RuntimeExecutionMode: String, Codable, CaseIterable, Sendable {
 
     public func label(_ lang: AppLanguage) -> String {
         switch self {
-        case .embedded: return lang.t("端内独立运行（无需网关）", "On-device standalone")
+        case .embedded: return lang.t("离线轻演示", "Offline demo")
         case .gateway: return lang.t("外部 DSH 网关", "External DSH gateway")
         }
     }

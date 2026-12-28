@@ -79,8 +79,10 @@ export class DesktopWindowManager {
   }
 
   async createWindow(windowOptions?: { width?: number; height?: number; title?: string }): Promise<BrowserWindow> {
-    // All windows share the single RuntimeSupervisor host.
-    await this.options.supervisor.ensureStarted();
+    // All windows share the single RuntimeSupervisor host. An attachment that cannot come up (e.g. an
+    // unreachable remote node) is reported through the status stream instead of blocking the window,
+    // so settings stays reachable and the user can switch nodes.
+    await this.options.supervisor.ensureStarted().catch(() => undefined);
 
     const win = new BrowserWindow({
       width: windowOptions?.width ?? 1366,
@@ -121,7 +123,7 @@ export class DesktopWindowManager {
     }
 
     // Reuse the exact same RuntimeSupervisor host — never spawn a second DSH runtime.
-    await this.options.supervisor.ensureStarted();
+    await this.options.supervisor.ensureStarted().catch(() => undefined);
 
     const isMac = process.platform === 'darwin';
     const panel = new BrowserWindow({

@@ -105,3 +105,22 @@ test('production clean workspace starts with local owner only and zero fabricate
   assert.equal(clean.studio.spaces[0].id, 'local')
   assert.deepEqual(clean.studio.spaces[0].members, ['owner'])
 })
+
+test('desktop workspaces stay isolated per node and preserve existing local keys', async () => {
+  const { orgKey, selectWorkspaceNode, localOrganization } = await import('../src/organizations.ts')
+  const key = () => orgKey(localOrganization, 'argo.workspace.clean.1')
+  const local = key()
+  try {
+    assert.equal(local, 'argo.workspace.clean.1.local')
+    selectWorkspaceNode('remote-a')
+    const first = key()
+    selectWorkspaceNode('remote-b')
+    assert.notEqual(first, local)
+    assert.notEqual(key(), first)
+    selectWorkspaceNode('remote-a')
+    assert.equal(key(), first)
+  } finally {
+    selectWorkspaceNode('local')
+  }
+  assert.equal(key(), local)
+})

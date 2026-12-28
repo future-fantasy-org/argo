@@ -2,7 +2,7 @@ import Foundation
 import WebKit
 import ArgoIOSCore
 
-/// On-device standalone Argo runtime host (`@futurefantasy/argo-host-embedded`, Route A).
+/// Offline chat demo host (`@futurefantasy/argo-host-embedded`, Route A).
 ///
 /// Runs `argo-embedded.js` inside a `0x0` Headless `WKWebView` using system JavaScript JIT,
 /// bridging `kv`, Keychain `secrets` (kernel-only), sandboxed `Documents/argo/` `fs`, and
@@ -143,7 +143,7 @@ final class EmbeddedRuntimeHost: NSObject, ArgoRuntimeTransport, WKScriptMessage
 
     // MARK: - WKScriptMessageHandlerWithReply (Native HostAdapter Bridge)
 
-    nonisolated func userContentController(
+    func userContentController(
         _ userContentController: WKUserContentController,
         didReceive message: WKScriptMessage
     ) async -> (Any?, String?) {

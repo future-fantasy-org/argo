@@ -75,14 +75,27 @@ public struct ArgoPoolSnapshot: Decodable, Sendable {
     public let starboat: ArgoStarboatAggregate
 }
 
+private final class NodeSessionDelegate: NSObject, URLSessionTaskDelegate {
+    static let transport = URLSession(configuration: .ephemeral, delegate: NodeSessionDelegate(), delegateQueue: nil)
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
+/// HTTP + SSE client for a remote `argo-host-node`. Every request carries the saved Bearer token;
+/// the token lives in `KeychainSecretStore` and is never logged or echoed.
 public struct ArgoRuntimeClient: ArgoRuntimeTransport, Sendable {
     public var mode: RuntimeExecutionMode { .gateway }
     public let baseURL: URL
-    public let authToken: String
+    private let authToken: String
+    public let session: URLSession
 
-    public init(baseURLString: String = "http://127.0.0.1:4310", authToken: String = "") {
-        self.baseURL = URL(string: baseURLString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))) ?? URL(string: "http://127.0.0.1:4310")!
-        self.authToken = authToken
+    public init(baseURLString: String = "http://127.0.0.1:4310", authToken: String = "", session: URLSession? = nil) {
+        let endpoint = try? ArgoNodeEndpoint.parse(baseURLString).get()
+        self.baseURL = endpoint?.url ?? URL(string: "about:blank")!
+        self.authToken = endpoint == nil ? "" : authToken
+        self.session = session ?? NodeSessionDelegate.transport
     }
 
     func makeRequest(path: String, method: String = "GET", body: Data? = nil) -> URLRequest {
@@ -102,7 +115,7 @@ public struct ArgoRuntimeClient: ArgoRuntimeTransport, Sendable {
 
     public func probeHealth() async -> RuntimeHealth? {
         do {
-            let (data, resp) = try await URLSession.shared.data(for: makeRequest(path: "v1/health"))
+            let (data, resp) = try await session.data(for: makeRequest(path: "v1/health"))
             guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
             return try JSONDecoder().decode(RuntimeHealth.self, from: data)
         } catch {
@@ -111,7 +124,7 @@ public struct ArgoRuntimeClient: ArgoRuntimeTransport, Sendable {
     }
 
     public func getProviderConfig() async throws -> ArgoProviderConfigView {
-        let (data, resp) = try await URLSession.shared.data(for: makeRequest(path: "v1/config"))
+        let (data, resp) = try await session.data(for: makeRequest(path: "v1/config"))
         guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             throw URLError(.badServerResponse)
         }
@@ -123,7 +136,7 @@ public struct ArgoRuntimeClient: ArgoRuntimeTransport, Sendable {
         if let apiKey { payload["apiKey"] = apiKey }
         if let model, !model.isEmpty { payload["model"] = model }
         let body = try JSONSerialization.data(withJSONObject: payload)
-        let (data, resp) = try await URLSession.shared.data(for: makeRequest(path: "v1/config", method: "PUT", body: body))
+        let (data, resp) = try await session.data(for: makeRequest(path: "v1/config", method: "PUT", body: body))
         guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             throw URLError(.badServerResponse)
         }
@@ -135,13 +148,13 @@ public struct ArgoRuntimeClient: ArgoRuntimeTransport, Sendable {
         if let baseUrl, !baseUrl.isEmpty { payload["baseUrl"] = baseUrl }
         if let apiKey, !apiKey.isEmpty { payload["apiKey"] = apiKey }
         let body = try JSONSerialization.data(withJSONObject: payload)
-        let (data, _) = try await URLSession.shared.data(for: makeRequest(path: "v1/config/test", method: "POST", body: body))
+        let (data, _) = try await session.data(for: makeRequest(path: "v1/config/test", method: "POST", body: body))
         return try JSONDecoder().decode(ArgoProviderTestResult.self, from: data)
     }
 
     public func fetchPoolOverview(spaceId: String? = nil) async throws -> ArgoPoolSnapshot {
         let query = spaceId.map { "?spaceId=\($0)" } ?? ""
-        let (data, resp) = try await URLSession.shared.data(for: makeRequest(path: "v1/pool/overview\(query)"))
+        let (data, resp) = try await session.data(for: makeRequest(path: "v1/pool/overview\(query)"))
         guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             throw URLError(.badServerResponse)
         }
@@ -155,7 +168,7 @@ public struct ArgoRuntimeClient: ArgoRuntimeTransport, Sendable {
             dshVersion: "0.3.0-rc.4",
             protocolVersion: health?.protocolVersion ?? "1.0",
             hostProfile: health?.hostProfile ?? "node",
-            bundleSource: health?.bundleSource ?? "gateway",
+            bundleSource: health?.bundleSource ?? "remote",
             capabilities: health?.capabilities ?? []
         )
     }
@@ -163,7 +176,7 @@ public struct ArgoRuntimeClient: ArgoRuntimeTransport, Sendable {
     public func fetchScopedGoals(orgId: String, spaceId: String) async throws -> [EnterpriseGoal] {
         struct Resp: Decodable { let goals: [EnterpriseGoal] }
         let path = "v1/agent/goals?orgId=\(orgId)&spaceId=\(spaceId)"
-        let (data, resp) = try await URLSession.shared.data(for: makeRequest(path: path))
+        let (data, resp) = try await session.data(for: makeRequest(path: path))
         guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             throw URLError(.badServerResponse)
         }
@@ -173,7 +186,7 @@ public struct ArgoRuntimeClient: ArgoRuntimeTransport, Sendable {
     public func fetchScopedIdeas(orgId: String, spaceId: String, actorId: String) async throws -> [EnterpriseIdea] {
         struct Resp: Decodable { let items: [EnterpriseIdea] }
         let path = "v1/agent/feed?orgId=\(orgId)&spaceId=\(spaceId)&actorId=\(actorId)"
-        let (data, resp) = try await URLSession.shared.data(for: makeRequest(path: path))
+        let (data, resp) = try await session.data(for: makeRequest(path: path))
         guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             throw URLError(.badServerResponse)
         }

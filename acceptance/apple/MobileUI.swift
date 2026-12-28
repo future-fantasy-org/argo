@@ -26,6 +26,7 @@ final class MobileUI: XCTestCase {
     func testDelivery() throws {
         continueAfterFailure = false
         app.launch()
+        if app.buttons["sheet.done"].waitForExistence(timeout: 4) { closeSheet() }
         XCTAssertTrue(button("空间目标").waitForExistence(timeout: 12))
         XCTAssertFalse(button("核对青屿合同").exists)
         XCTAssertTrue(button("企业建议").isHittable)
@@ -42,9 +43,15 @@ final class MobileUI: XCTestCase {
         XCTAssertTrue(address.waitForExistence(timeout: 8))
         address.tap()
         let port = ProcessInfo.processInfo.environment["ARGO_RUNTIME_PORT"] ?? "14310"
-        address.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 4) + port)
-        button("检测连接").tap()
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'active'")).firstMatch.waitForExistence(timeout: 15))
+        address.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 64) + "http://127.0.0.1:" + port)
+        let token = app.secureTextFields["runtime.token"]
+        if !token.isHittable { app.swipeUp() }
+        token.tap()
+        token.typeText(UUID().uuidString)
+        let connect = button("连接并保存")
+        if !connect.isHittable { app.swipeUp() }
+        connect.tap()
+        XCTAssertTrue(app.staticTexts["已连接远程节点"].waitForExistence(timeout: 15))
         capture("health")
         closeSheet()
 

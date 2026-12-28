@@ -1,3 +1,4 @@
+import { ToolApprovals } from '../kernel/approvals.js';
 import { mobileTicket } from '../mobileTicket.js';
 import http from 'node:http';
 import fs from 'node:fs';
@@ -15,6 +16,7 @@ import type { Session, SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-session-persistence';
 import type {} from '@deepseek-ai/dsh-tools';
 import type {} from '@deepseek-ai/dsh-user-approval';
+import { getDshRuntimeVersion } from '@deepseek-ai/dsh-app-boot';
 import { humanizeApproval, humanizeToolCall } from '../humanizer.js';
 import {
   AgentIdentityStore,
@@ -60,7 +62,10 @@ import { desktopSecrets } from '../host-node/desktopSecrets.js';
 import { NodeRouter, RemoteNodeError } from '../host-node/nodeRouting.js';
 import { credentialMatches, queryTokenAllowed, resolveListenPolicy } from '../host-node/listenPolicy.js';
 import { createNodeKvAdapter, createNodeSecretAdapter } from '../host-node/nodeAdapters.js';
+import { describePackageManager } from '../host-node/packageManager.js';
 import { ARGO_BYOK_PROVIDER, registerArgoByokProvider } from './byokProvider.js';
+import { PluginAuditLog } from './pluginAudit.js';
+import { createPluginManagerBridge } from './pluginManagerBridge.js';
 import {
   bridgeProviderApiKey,
   syncProviderApiKeyAtBoot,
@@ -387,6 +392,22 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
       console.error(`[argo-bridge] harness credential sync failed: ${err instanceof Error ? err.message : String(err)}`);
     });
 
+  // Real DSH plugin management exists only when the launcher booted a persistent profile (`profileContext`); the
+  // manager itself is a sibling Loader entry, so the bridge resolves it per call instead of at mount time.
+  const profileContext = runtimeMode === 'superagent' ? ctx.get('profileContext') : undefined;
+  const pluginManager =
+    profileContext &&
+    createPluginManagerBridge({
+      ctx,
+      profile: {
+        dir: profileContext.dir,
+        dshVersion: getDshRuntimeVersion(),
+        packageManager: describePackageManager(profileContext.packageManager),
+      },
+      emit: (type, payload) => argoRouter.emit(type, payload),
+      audit: new PluginAuditLog(dataDir),
+    });
+
   // Routing is a property of the host, not of the permission mode: a read-only host can still
   // forward dispatches to a remote node that executes them.
   const nodeCapabilities: ArgoCapability[] = [
@@ -395,6 +416,7 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
     'byok.config',
     'local_node',
     'remote_node',
+    ...(pluginManager ? ['dsh_plugins' as const] : []),
     ...(runtimeMode === 'readonly'
       ? []
       : (['exec.shell.native', 'exec.python', 'web.fetch', 'subagent', 'mcp'] as ArgoCapability[])),
@@ -746,6 +768,7 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
     ) {
       return;
     }
+    approvals.cancelRun(run.runId);
     if (run.timeoutHandle) {
       clearTimeout(run.timeoutHandle);
       run.timeoutHandle = undefined;
@@ -964,13 +987,38 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
     return undefined;
   });
 
-  // Auto-approve in-workspace tool calls in superagent mode; fail closed in readonly mode
+  const approvals = new ToolApprovals();
+  const requireApproval = process.env.ARGO_REQUIRE_APPROVAL === '1' ||
+    !['127.0.0.1', '::1', 'localhost'].includes(host);
+  // Only add a decision to calls the existing policy would allow. Workspace guards still run after a grant.
+  if (requireApproval && runtimeMode === 'superagent') {
+    ctx.on('tools/pre-execute', async (execution, next) => {
+      const policy = await next();
+      const name = execution.name.toLowerCase();
+      if (policy.kind !== 'allow' || READ_ONLY_TOOL_ALLOWLIST.has(name) || name === 'todo_write') return policy;
+      const step = humanizeToolCall(name, execution.arguments);
+      return { kind: 'ask', reason: step.runningLabelZh };
+    });
+  }
   ctx.on('approval/request', async (req) => {
+    const activeRun = activeRunByDshId.get(req.agent.session.id);
     if (runtimeMode === 'superagent') {
-      return 'allowed-once';
+      if (!requireApproval || req.signal?.aborted) return 'rejected';
+      if (!activeRun || !argoRouter) return 'rejected';
+      const request = {
+        approvalId: randomUUID(), runId: activeRun.runId, argoSessionId: activeRun.argoSessionId,
+        action: req.toolName, purpose: req.reason || '',
+      };
+      const decision = approvals.wait(request, req.signal);
+      argoRouter.emit('approval_request', request, {
+        runId: activeRun.runId, argoSessionId: activeRun.argoSessionId, traceId: activeRun.traceId,
+      });
+      const result = await decision;
+      argoRouter.emit('status', { approvalId: request.approvalId, decision: result }, {
+        runId: activeRun.runId, argoSessionId: activeRun.argoSessionId, traceId: activeRun.traceId,
+      });
+      return result === 'allow' ? 'allowed-once' : 'rejected';
     }
-    const dshSessionId = req.agent.session.id;
-    const activeRun = activeRunByDshId.get(dshSessionId);
     if (activeRun) {
       emitRunEvent(activeRun, 'permission_denied', {
         toolName: req.toolName,
@@ -1775,6 +1823,13 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
         title: t.title,
         stage: t.stage,
       })),
+    approvalList: async () => approvals.list(),
+    approvalResolve: async ({ approvalId, decision }) => {
+      if (!approvals.decide(approvalId, decision)) {
+        throw new ArgoRpcDomainError(ARGO_RPC_ERROR_CODES.NOT_FOUND, 'Approval expired or already resolved');
+      }
+      return { ok: true, approvalId, decision };
+    },
     workspaceTree: async (argoSessionId) => {
       const rec = store.get(argoSessionId);
       if (!rec) throw new Error(`WORKSPACE_MISSING: Session ${argoSessionId} not found`);
@@ -1805,6 +1860,7 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
     },
     identityProfile: async (query) => identity.getProfile(query as ScopeQuery) as unknown as Record<string, unknown>,
     identityAuditList: async (limit = 50) => store.recentAudit(limit),
+    ...(pluginManager ? { pluginManager: pluginManager.handlers } : {}),
   }, { eventLog });
   // Durable events: a client resuming from its pre-restart cursor sees how its run ended.
   replayInterruptedRuns();
@@ -3012,7 +3068,7 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
   const server = cert && key
     ? https.createServer({ cert: fs.readFileSync(cert), key: fs.readFileSync(key) }, handleRequest)
     : http.createServer(handleRequest);
-  server.listen(port, host, () => {
+  const listen = () => server.listen(port, host, () => {
     const addr = server.address();
     const actualPort = typeof addr === 'object' && addr ? addr.port : port;
     const handshake = {
@@ -3029,8 +3085,15 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
     process.stdout.write(JSON.stringify(handshake) + '\n');
   });
 
+  // The profile loader attaches HMR after mounting the bridge. Do not accept plugin
+  // mutations until DSH has committed all services for this profile.
+  const ready = ctx.get('appReady');
+  const unsubscribe = ready?.onReady(listen);
+  if (!ready) listen();
+
   ctx.effect(
     () => async () => {
+      unsubscribe?.();
       disposeGuard();
       for (const run of runsById.values()) {
         if (run.timeoutHandle) clearTimeout(run.timeoutHandle);
@@ -3046,6 +3109,7 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
         Array.from(liveByArgoId.values()).map((entry) => entry.handle.dispose())
       );
       await new Promise<void>((resolve) => server.close(() => resolve()));
+      pluginManager?.dispose();
     },
     'argo.bridge'
   );

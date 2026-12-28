@@ -174,10 +174,29 @@ const server = http.createServer(async (req, res) => {
     };
   }
 
+  if (req.method === 'GET' && p === '/v1/rpc/events') {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
+    res.write(': connected\n\n');
+    const heartbeat = setInterval(() => res.write(': keepalive\n\n'), 15_000);
+    res.on('close', () => clearInterval(heartbeat));
+    return;
+  }
+
   if (req.method === 'POST' && p === '/v1/rpc') {
     const body = await readJson(req);
     const id = body.id ?? 1;
     const method = body.method;
+    if (method === 'runtime.handshake') {
+      if (!req.headers.authorization?.startsWith('Bearer ')) return sendJson(res, 401, {});
+      return sendJson(res, 200, { jsonrpc: '2.0', id, result: {
+        protocolVersion: '1.0', hostProfile: 'node', dshVersion: 'fixture',
+        capabilities: [], latestSeq: 0,
+      } });
+    }
+    if (method === 'session.list' || method === 'approval.list') {
+      const result = method === 'session.list' ? { sessions: [] } : { approvals: [] };
+      return sendJson(res, 200, { jsonrpc: '2.0', id, result });
+    }
     if (method === 'runtime.config.get') {
       sendJson(res, 200, {
         jsonrpc: '2.0',

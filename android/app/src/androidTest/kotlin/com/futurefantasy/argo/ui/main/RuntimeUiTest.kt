@@ -44,6 +44,15 @@ class RuntimeUiTest {
             ?.takeIf { it.isNotBlank() }
             ?: "http://10.0.2.2:14310"
 
+        // The first launch opens remote setup, later launches can use saved credentials.
+        ui.waitUntil(15_000) {
+            ui.onAllNodesWithTag("sheet.done").fetchSemanticsNodes().isNotEmpty() ||
+                ui.onAllNodesWithContentDescription("打开侧栏").fetchSemanticsNodes().isNotEmpty()
+        }
+        if (ui.onAllNodesWithTag("sheet.done").fetchSemanticsNodes().isNotEmpty()) {
+            ui.onNodeWithText("远程 DSH 网关").performScrollTo().assertIsSelected()
+            ui.onNodeWithTag("sheet.done").performClick()
+        }
         // 1. Clean home aligned with iOS: only Goals & Ideas starters, no fabricated demo entries.
         ui.onNodeWithContentDescription("打开侧栏").assertIsDisplayed()
         ui.onNodeWithContentDescription("航海图").assertIsDisplayed()
@@ -55,19 +64,23 @@ class RuntimeUiTest {
         ui.onNodeWithContentDescription("发送").assertIsNotEnabled()
         capture("home")
 
-        // 2. The on-device runtime is the default and boots from the APK with no gateway.
+        // 2. The offline demo is an explicit fallback.
         ui.onNodeWithContentDescription("打开侧栏").performClick()
         ui.onNodeWithText("设置与空间切换").performClick()
+        ui.onNodeWithText("离线轻演示").performScrollTo().performClick()
         ui.waitUntil(30_000) {
-            ui.onAllNodesWithText("端内运行时就绪", substring = true).fetchSemanticsNodes().isNotEmpty()
+            ui.onAllNodesWithText("轻演示就绪", substring = true).fetchSemanticsNodes().isNotEmpty()
         }
-        ui.onNodeWithText("端内运行时就绪", substring = true).performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("轻演示就绪", substring = true).performScrollTo().assertIsDisplayed()
         capture("ondevice")
 
         // 3. Opt into the remote gateway (default 10.0.2.2:14310) and verify its health probe.
         ui.onNodeWithText("远程 DSH 网关").performScrollTo().performClick()
         ui.onNodeWithContentDescription("运行时地址").performScrollTo().performTextReplacement(endpoint)
-        ui.onNodeWithText("检测连接").performScrollTo().performClick()
+        val args = InstrumentationRegistry.getArguments()
+        val testToken = args.getString("temporaryNodeToken") ?: java.util.UUID.randomUUID().toString()
+        ui.onNodeWithText("Bearer token").performScrollTo().performTextReplacement(testToken)
+        ui.onNodeWithText("连接并安全保存").performScrollTo().performClick()
         ui.waitUntil(15_000) {
             ui.onAllNodesWithText("上次连接检测成功").fetchSemanticsNodes().isNotEmpty()
         }
@@ -77,9 +90,14 @@ class RuntimeUiTest {
 
         // 3. Send real task, poll until deliverable is ready, preview body in modal, and sign off.
         ui.onNodeWithContentDescription("Message Argo…")
-            .performTextInput("Compute 913+246 Save only the number to output/9a.md")
+            .performTextInput(args.getString("taskPrompt") ?: "Compute 913+246 Save only the number to output/9a.md")
         ui.onNodeWithContentDescription("发送").performClick()
 
+        if (args.getString("requireApproval") == "true") {
+            ui.waitUntil(30_000) { ui.onAllNodesWithText("允许一次").fetchSemanticsNodes().isNotEmpty() }
+            capture("approval")
+            ui.onNodeWithText("允许一次").performClick()
+        }
         val preview = "点击预览完整交付文稿"
         ui.waitUntil(90_000) {
             ui.onAllNodesWithText(preview).fetchSemanticsNodes().isNotEmpty()

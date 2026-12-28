@@ -159,13 +159,13 @@ private fun RuntimeSettings(state: ArgoUiState, onAction: (ArgoAction) -> Unit) 
     VoyageCard {
         VoyageDetail(
             language.t(
-                "选择执行位置：端内运行时在本机执行任务，不依赖任何网关；也可连接本机或企业 DSH 网关。",
-                "Choose where runs execute: the on-device runtime works without any gateway, or connect to a local or enterprise DSH gateway.",
+                "连接远程节点执行任务、审批与签收。离线轻演示仅提供基础对话。",
+                "Connect to a remote node for tasks, approvals and sign-off. Offline demo supports basic chat only.",
             ),
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             RuntimeModeChip(
-                language.t("端内运行时", "On-device"),
+                language.t("离线轻演示", "Offline demo"),
                 state.runtimeMode == RuntimeMode.Embedded,
             ) { onAction(ArgoAction.SelectRuntimeMode(RuntimeMode.Embedded)) }
             RuntimeModeChip(
@@ -206,15 +206,47 @@ private fun RemoteGatewaySettings(state: ArgoUiState, onAction: (ArgoAction) -> 
         shape = RoundedCornerShape(10.dp),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
     )
+    var token by remember(state.runtimeEndpoint) { mutableStateOf("") }
+    OutlinedTextField(
+        token, onValueChange = { token = it }, modifier = Modifier.fillMaxWidth(),
+        label = { Text("Bearer token") }, singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+    )
     Button(
         onClick = {
             focus.clearFocus()
-            onAction(ArgoAction.ProbeRuntime)
+            onAction(ArgoAction.ConnectNode(token.trim()))
+            token = ""
         },
         enabled = state.runtimeEndpoint.isNotBlank() && state.runtimeHealth != RuntimeHealth.Checking,
         shape = RoundedCornerShape(10.dp),
-    ) { Text(language.t("检测连接", "Probe Health")) }
+    ) { Text(language.t("连接并安全保存", "Connect and save securely")) }
     RuntimeNoticeBanner(state.runtimeHealth, language)
+    ApprovalAlertSetting(language)
+    if (state.runtimeConnected) {
+        var choice by remember(state.runtimeEndpoint) { mutableStateOf<com.futurefantasy.argo.data.NodeBundle?>(null) }
+        TextButton(onClick = { onAction(ArgoAction.Catalog()) }) {
+            Text(language.t("刷新 DSH 插件目录", "Refresh DSH plugins"))
+        }
+        if (state.catalogFailed) VoyageDetail(language.t("插件操作未确认，请检查节点支持情况。", "Check node plugin support."))
+        state.bundles.forEach { bundle ->
+            TextButton(onClick = { choice = bundle }) { Text(bundle.name) }
+        }
+        choice?.let { bundle ->
+            AlertDialog(
+                onDismissRequest = { choice = null },
+                title = { Text(bundle.name) },
+                text = { Text(language.t("插件拥有节点进程的权限。", "Plugins run with host privileges.")) },
+                dismissButton = { TextButton(onClick = { choice = null }) { Text(language.t("取消", "Cancel")) } },
+                confirmButton = {
+                    TextButton(onClick = { choice = null; onAction(ArgoAction.Catalog(bundle)) }) {
+                        Text(if (bundle.installed) language.t("卸载", "Remove") else language.t("安装", "Install"))
+                    }
+                },
+            )
+        }
+    }
 }
 
 @Composable

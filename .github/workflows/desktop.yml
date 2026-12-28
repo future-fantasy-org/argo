@@ -85,3 +85,25 @@ jobs:
           name: desktop-linux-evidence
           path: output/desktop
           if-no-files-found: warn
+
+  electron-windows:
+    name: Electron workbench (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/desktop-build
+      - name: Verify the local host, IPC isolation and remote gateway
+        working-directory: desktop
+        run: node --test --test-concurrency=1 test/electron-smoke.test.mjs test/runtimeConnection.test.mjs
+      - name: Switch nodes, generate, edit and sign off through a second DSH host
+        env:
+          ARGO_E2E_GATEWAY: '1'
+          ARGO_E2E_SCREENSHOT_DIR: output/desktop-windows
+        run: node acceptance/electron.playwright.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-windows-evidence
+          path: output/desktop-windows
+          if-no-files-found: warn

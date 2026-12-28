@@ -18,6 +18,7 @@
  * 7. Clean Electron exit leaves zero orphan Node/DSH processes.
  */
 import assert from 'node:assert/strict';
+import { launchGateway, switchToGateway } from './electron-gateway.mjs';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs';
@@ -109,6 +110,7 @@ async function run() {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'argo-electron-37-data-'));
   const modelServer = await startLoopbackModelServer();
   let electronApp = null;
+  let gateway;
 
   try {
     // CI runners and developer machines must not see a Keychain prompt for Chromium safe storage.
@@ -150,6 +152,14 @@ async function run() {
     // 2. Verify first-run password-input BYOK setup + error recovery + SINGLE config_update event + zero plaintext key leak.
     const firstRunModal = page.getByTestId('first-run-setup');
     await firstRunModal.waitFor({ state: 'visible', timeout: 20_000 });
+    if (process.env.ARGO_E2E_GATEWAY === '1') {
+      gateway = await launchGateway(runtimeRoot);
+      await switchToGateway(page, gateway);
+      await firstRunModal.waitFor({ state: 'visible', timeout: 20_000 });
+    }
+    const destination = await firstRunModal.getByTestId('model-key-destination').innerText();
+    if (gateway) assert.equal(destination.includes(gateway.url), true);
+    else assert.match(destination, /本机系统凭据库|computer’s credential store/);
     const apiKeyInput = page.getByTestId('first-run-api-key');
     assert.equal(await apiKeyInput.getAttribute('type'), 'password', 'First-run API key input must be type="password"');
     await page.screenshot({ path: path.join(screenshotDir, '01-first-run-setup.png') });
@@ -426,6 +436,7 @@ async function run() {
         {
           ok: true,
           screenshotDir,
+          node: gateway ? 'remote' : 'local',
           byokConfigUpdateCount: byokResult.configUpdateCount,
           ticketId: artifactChecks.ticketId,
           finalStage: ticketAfterApprove.fullStage,
@@ -442,6 +453,7 @@ async function run() {
     if (electronApp) {
       await electronApp.close();
     }
+    await gateway?.close();
     modelServer.child.kill('SIGTERM');
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
