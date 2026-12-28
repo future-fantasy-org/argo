@@ -157,6 +157,9 @@ async function run() {
       await switchToGateway(page, gateway);
       await firstRunModal.waitFor({ state: 'visible', timeout: 20_000 });
     }
+    const destination = await firstRunModal.getByTestId('model-key-destination').innerText();
+    if (gateway) assert.equal(destination.includes(gateway.url), true);
+    else assert.match(destination, /本机系统凭据库|computer’s credential store/);
     const apiKeyInput = page.getByTestId('first-run-api-key');
     assert.equal(await apiKeyInput.getAttribute('type'), 'password', 'First-run API key input must be type="password"');
     await page.screenshot({ path: path.join(screenshotDir, '01-first-run-setup.png') });

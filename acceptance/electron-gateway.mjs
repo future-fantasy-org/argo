@@ -65,6 +65,10 @@ export async function switchToGateway(page, gateway) {
     return status.state === 'ready' && status.node?.kind === 'remote';
   }, undefined, { timeout: 20_000 });
   await nodes.getByText('Remote QA', { exact: true }).waitFor({ timeout: 15_000 });
+  await page.waitForFunction(url => {
+    const notice = document.querySelector('[data-testid="model-key-destination"]');
+    return notice?.textContent?.includes(url);
+  }, gateway.url, { timeout: 15_000 });
   const leaked = await page.evaluate(async token => {
     const listed = await window.argoDesktop.listNodes();
     return JSON.stringify([listed, localStorage, sessionStorage]).includes(token);

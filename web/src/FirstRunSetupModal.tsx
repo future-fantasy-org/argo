@@ -1,5 +1,5 @@
-import { DesktopNodePane } from './DesktopNodePane'
-import { useEffect, useState, type FormEvent } from 'react'
+import { DesktopNodePane, ModelKeyNotice } from './DesktopNodePane'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { KeyRound, ShieldCheck } from 'lucide-react'
 import {
   saveProviderConfig,
@@ -39,7 +39,7 @@ function redactSecret(text: string, secret: string): string {
 
 /**
  * First-run BYOK model setup overlay for desktop Electron launches when no DSH API Key is configured.
- * Verifies connectivity before persisting the credential into the OS Keychain / DPAPI store.
+ * Verifies connectivity before persisting the credential on the selected node.
  */
 export function FirstRunSetupModal({
   t,
@@ -53,10 +53,12 @@ export function FirstRunSetupModal({
   const [model, setModel] = useState(initialModel || 'deepseek-chat')
   const [busy, setBusy] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
+  const mounted = useRef(true)
   const [migrationReauth, setMigrationReauth] = useState(false)
 
   useEffect(() => {
     let alive = true
+    mounted.current = true
     void readDesktopMigrationStatus().then((status) => {
       if (!alive || !status) return
       if (status.status === 'completed' && (status.reauthRequired?.length ?? 0) > 0) {
@@ -64,6 +66,7 @@ export function FirstRunSetupModal({
       }
     })
     return () => {
+      mounted.current = false
       alive = false
     }
   }, [])
@@ -100,6 +103,7 @@ export function FirstRunSetupModal({
         )
         return
       }
+      if (!mounted.current) return
       const saved = await saveProviderConfig({
         baseUrl: cleanUrl,
         apiKey: cleanKey,
@@ -139,6 +143,8 @@ export function FirstRunSetupModal({
         style={{
           width: '100%',
           maxWidth: 480,
+          maxHeight: 'calc(100dvh - 40px)',
+          overflowY: 'auto',
           background: 'var(--paper, #ffffff)',
           color: 'var(--ink, #111827)',
           border: '1px solid var(--line, #e5e7eb)',
@@ -205,7 +211,7 @@ export function FirstRunSetupModal({
           </div>
         )}
 
-        <div className="form-group" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <div className="form-group" style={{ margin: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
           <label htmlFor="first-run-base-url" style={{ fontSize: 12.5, fontWeight: 600 }}>
             {t('模型服务地址（Base URL）', 'Model Base URL')}
           </label>
@@ -226,7 +232,7 @@ export function FirstRunSetupModal({
           />
         </div>
 
-        <div className="form-group" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <div className="form-group" style={{ margin: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
           <label htmlFor="first-run-api-key" style={{ fontSize: 12.5, fontWeight: 600 }}>
             {t('DSH API Key', 'DSH API Key')}
           </label>
@@ -249,15 +255,10 @@ export function FirstRunSetupModal({
               color: 'inherit',
             }}
           />
-          <small style={{ fontSize: 11.5, color: 'var(--muted, #6b7280)' }}>
-            {t(
-              '密钥仅保存在系统钥匙串 / Windows 凭据保护中，不写入明文文件。',
-              'Stored only in your OS Keychain / Windows Credential protection—never written as plaintext.',
-            )}
-          </small>
+          <ModelKeyNotice t={t} />
         </div>
 
-        <div className="form-group" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <div className="form-group" style={{ margin: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
           <label htmlFor="first-run-model" style={{ fontSize: 12.5, fontWeight: 600 }}>
             {t('默认模型', 'Default Model')}
           </label>

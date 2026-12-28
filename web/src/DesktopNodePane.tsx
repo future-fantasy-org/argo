@@ -1,9 +1,26 @@
-import { useEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useState } from 'react'
 import type { ArgoDesktopBridge, RuntimeNodeView } from '../../desktop/src/shared/bridge'
 import { PluginPane } from './PluginPane'
 
 export const desktop = (globalThis as { argoDesktop?: ArgoDesktopBridge }).argoDesktop
 export type Translate = (zh: string, en: string) => string
+
+export const DesktopNodeContext = createContext<RuntimeNodeView | undefined>(undefined)
+
+export function ModelKeyNotice({ t }: { t: Translate }) {
+  const node = useContext(DesktopNodeContext)
+  if (!node) return null
+  return (
+    <small data-testid="model-key-destination" style={{ fontSize: 12, overflowWrap: 'anywhere' }}>
+      {node.kind === 'remote'
+        ? t(
+            `验证和保存时，模型密钥会发送到远程节点 ${node.url}。请确认你信任此节点。`,
+            `The remote node at ${node.url} will receive and store your model key. Only proceed if you trust this node.`,
+          )
+        : t('模型密钥将保存在本机系统凭据库中。', 'Your model key is saved in this computer’s credential store.')}
+    </small>
+  )
+}
 
 export function DesktopNodePane({ t, setup = false }: { t: Translate; setup?: boolean }) {
   const [nodes, setNodes] = useState<RuntimeNodeView[]>([])
@@ -47,7 +64,7 @@ export function DesktopNodePane({ t, setup = false }: { t: Translate; setup?: bo
   }
   return (
     <>
-      <div className="form-group" data-testid="desktop-nodes">
+      <div className="form-group" style={{ margin: 0 }} data-testid="desktop-nodes">
         <span>{t('执行节点', 'Execution node')}</span>
         {nodes.map((node) => (
           <div key={node.id} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>

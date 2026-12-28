@@ -1,4 +1,4 @@
-import { DesktopNodePane } from './DesktopNodePane'
+import { DesktopNodePane, ModelKeyNotice } from './DesktopNodePane'
 import { useEffect, useState } from 'react'
 import {
   fetchPoolOverview,
@@ -135,6 +135,7 @@ export function RuntimeSettingsPane({ t, spaceId }: RuntimeSettingsPaneProps) {
           onChange={(e) => setBaseUrl(e.target.value)}
           placeholder="https://api.deepseek.com/anthropic"
         />
+        <ModelKeyNotice t={t} />
         <input
           type="password"
           value={apiKey}
