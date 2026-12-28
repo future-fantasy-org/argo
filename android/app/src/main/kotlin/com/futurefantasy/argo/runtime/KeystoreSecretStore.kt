@@ -18,8 +18,8 @@ import javax.crypto.spec.GCMParameterSpec
  * base64(iv):base64(ciphertext). A blob that no longer decrypts (restored backup on another
  * device, invalidated key) is discarded and reported as "not set" instead of crashing.
  */
-internal class KeystoreSecretStore(context: Context) {
-    private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+internal class KeystoreSecretStore(context: Context, private val namespace: String = PREFS) {
+    private val prefs = context.getSharedPreferences(namespace, Context.MODE_PRIVATE)
 
     fun get(key: String): String? {
         val blob = prefs.getString(key, null) ?: return null
@@ -55,11 +55,11 @@ internal class KeystoreSecretStore(context: Context) {
 
     private fun key(): SecretKey {
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        (keyStore.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
+        (keyStore.getKey("$namespace.v1", null) as? SecretKey)?.let { return it }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
         generator.init(
             KeyGenParameterSpec.Builder(
-                KEY_ALIAS,
+                "$namespace.v1",
                 KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
             )
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
@@ -73,7 +73,6 @@ internal class KeystoreSecretStore(context: Context) {
     private companion object {
         const val PREFS = "argo.runtime.secrets"
         const val ANDROID_KEYSTORE = "AndroidKeyStore"
-        const val KEY_ALIAS = "argo.runtime.secrets.v1"
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val KEY_BITS = 256
         const val TAG_BITS = 128

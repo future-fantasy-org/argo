@@ -8,6 +8,7 @@ import com.futurefantasy.argo.data.ArgoUiState
 import com.futurefantasy.argo.data.HttpMobileDeliveryTransport
 import com.futurefantasy.argo.data.MobileDeliveryTransport
 import com.futurefantasy.argo.data.RuntimeHealth
+import com.futurefantasy.argo.data.RemoteNode
 import com.futurefantasy.argo.data.RuntimeMode
 import com.futurefantasy.argo.data.EmbeddedRuntimeStatus
 import com.futurefantasy.argo.data.probeRuntimeHealth
@@ -24,6 +25,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.isActive
 
 /** Where a run executes: the transport to talk to and the endpoint marker stored on the run. */
 private data class DeliveryTarget(val transport: MobileDeliveryTransport, val endpoint: String) {
@@ -36,15 +38,21 @@ internal class MainScreenViewModel(
     private val transport: MobileDeliveryTransport = HttpMobileDeliveryTransport,
     // Null only in JVM unit tests, which then start in RemoteGateway mode and drive the injected transport.
     private val embedded: EmbeddedRuntimeApi? = null,
+    private val remote: RemoteNode? = null,
     private val pollIntervalMs: Long = 1_000L,
     private val maxPollAttempts: Int = 180,
 ) : ViewModel() {
     val uiState = store.state
+    private var catalogJob: Job? = null
     private var probeJob: Job? = null
     private val embeddedTransport = embedded?.let(::EmbeddedMobileDeliveryTransport)
 
     init {
-        if (embedded == null) {
+        if (remote != null) {
+            store.setRuntimeMode(RuntimeMode.RemoteGateway)
+            store.setRuntimeEndpoint(remote.lastEndpoint)
+            if (remote.lastEndpoint.isNotBlank()) probeRuntime()
+        } else if (embedded == null) {
             // No bundled runtime in this process: behave as a thin gateway client (JVM unit tests only).
             store.setRuntimeMode(RuntimeMode.RemoteGateway)
         } else {
@@ -94,33 +102,73 @@ internal class MainScreenViewModel(
             is ArgoAction.SwitchSpace -> store.switchSpace(action.id)
             is ArgoAction.SwitchUser -> store.switchUser(action.id)
             is ArgoAction.EditEndpoint -> {
+                catalogJob?.cancel()
                 probeJob?.cancel()
                 store.setRuntimeEndpoint(action.url)
             }
             is ArgoAction.SelectRuntimeMode -> {
+                catalogJob?.cancel()
                 probeJob?.cancel()
                 store.setRuntimeMode(action.mode)
-                if (action.mode == RuntimeMode.Embedded && uiState.value.embedded.status == EmbeddedRuntimeStatus.Unavailable) {
+                if (action.mode == RuntimeMode.RemoteGateway && remote != null) probeRuntime()
+                if (action.mode == RuntimeMode.Embedded && uiState.value.embedded.status != EmbeddedRuntimeStatus.Ready) {
                     viewModelScope.launch { bootEmbeddedRuntime() }
                 }
             }
             is ArgoAction.SaveProviderConfig -> saveProviderConfig(action)
             ArgoAction.TestProviderConfig -> testProviderConfig()
+            is ArgoAction.Catalog -> {
+                val state = uiState.value
+                val node = remote ?: return
+                if (!state.runtimeConnected || state.runtimeMode != RuntimeMode.RemoteGateway || catalogJob?.isActive == true) return
+                if (action.change != null && action.change !in state.bundles) return
+                catalogJob = viewModelScope.launch {
+                    val items = runCatching { node.catalog(state.runtimeEndpoint, action.change) }.getOrNull()
+                    ensureActive()
+                    store.catalog(state.runtimeEndpoint, items)
+                }
+            }
+            is ArgoAction.ConnectNode -> probeRuntime(action.token)
+            is ArgoAction.Decide -> {
+                val state = uiState.value
+                val node = remote ?: return
+                if (action.request !in state.pendingTools) return
+                viewModelScope.launch {
+                    val url = state.runtimeEndpoint
+                    runCatching { node.decide(url, action.request, action.allow) }
+                    val tools = runCatching { node.pending(url) }.getOrNull()
+                    ensureActive()
+                    store.updateNode(url, if (tools == null) RuntimeHealth.Unavailable else RuntimeHealth.Connected, tools.orEmpty())
+                }
+            }
             ArgoAction.ProbeRuntime -> probeRuntime()
         }
     }
 
-    private fun probeRuntime() {
+    private fun probeRuntime(token: String = "") {
         val state = uiState.value
         if (state.runtimeMode == RuntimeMode.Embedded) {
             // On-device: a "probe" is a fresh handshake with the bundled kernel.
             if (state.embedded.status != EmbeddedRuntimeStatus.Booting) viewModelScope.launch { bootEmbeddedRuntime() }
             return
         }
-        if (probeJob?.isActive == true) return
+        if (remote != null) probeJob?.cancel() else if (probeJob?.isActive == true) return
         val endpoint = state.runtimeEndpoint
         store.setRuntimeHealth(endpoint, RuntimeHealth.Checking)
         probeJob = viewModelScope.launch {
+            if (remote != null) {
+                try {
+                    val seq = remote.connect(endpoint, token)
+                    remote.follow(endpoint, seq, state.activeSpaceId) { health, tools ->
+                        if (isActive) store.updateNode(endpoint, health, tools)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    store.updateNode(endpoint, RuntimeHealth.Unavailable, emptyList())
+                }
+                return@launch
+            }
             val health = if (probe(endpoint)) RuntimeHealth.Connected else RuntimeHealth.Unavailable
             ensureActive()
             store.setRuntimeHealth(endpoint, health)
@@ -180,7 +228,7 @@ internal class MainScreenViewModel(
         return if (state.runtimeMode == RuntimeMode.Embedded && onDevice != null) {
             DeliveryTarget(onDevice, EMBEDDED_RUNTIME_ENDPOINT)
         } else {
-            DeliveryTarget(transport, state.runtimeEndpoint)
+            DeliveryTarget(remote?.transport ?: transport, state.runtimeEndpoint)
         }
     }
 
@@ -188,11 +236,23 @@ internal class MainScreenViewModel(
         val state = uiState.value
         val language = state.language
         val target = deliveryTarget(state)
+        if (!target.onDevice && remote != null && !state.runtimeConnected) {
+            store.markRunBlocked(run.id, language.t("请先连接远程节点", "Connect to a remote node first"))
+            return
+        }
         viewModelScope.launch {
             try {
                 val ticketId = target.transport.start(target.endpoint, run, docs, language)
                 for (attempt in 0 until maxPollAttempts) {
-                    val delivery = target.transport.fetch(target.endpoint, ticketId, language)
+                    val delivery = try {
+                        target.transport.fetch(target.endpoint, ticketId, language)
+                    } catch (error: IOException) {
+                        if (target.onDevice || remote == null || attempt + 1 >= maxPollAttempts) throw error
+                        if (error !is java.net.SocketException && error !is java.net.SocketTimeoutException &&
+                            error !is java.net.UnknownHostException) throw error
+                        delay(2000)
+                        continue
+                    }
                     store.applyDelivery(run.id, target.endpoint, delivery)
                     if (!delivery.pending) return@launch
                     if (pollIntervalMs > 0) delay(pollIntervalMs)

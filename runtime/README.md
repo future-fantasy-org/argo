@@ -39,6 +39,10 @@ ARGO_LLM_MODEL=deepseek-chat
 ARGO_LLM_PROTOCOL=anthropic                            # optional: auto-detected from baseUrl
 ```
 
+### 原生客户端审批
+
+外部监听地址默认在执行写入、命令和其他非只读工具前等待审批。只读工具和计划更新除外。回环调试或反向代理场景可设置 ARGO_REQUIRE_APPROVAL=1 开启。只读模式仍直接拒绝。客户端通过 approval.list 同步待处理项，订阅 approval_request 后用 approval.resolve 提交 approvalId 和 allow 或 deny。一次允许仅适用于该次请求，等待 120 秒超时或运行结束时自动拒绝。重启不会恢复授权。工具审批与交付签收、插件依赖构建审批分别处理。
+
 ## Quick Commands
 
 ```bash

@@ -21,7 +21,7 @@
     mode: workspace-write
 - id: approval
   config:
-    policy: never
+    policy: ask
 
 # Muse-style Super Agent system persona
 - id: system-prompt

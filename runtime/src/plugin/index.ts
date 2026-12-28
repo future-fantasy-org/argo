@@ -1,3 +1,4 @@
+import { ToolApprovals } from '../kernel/approvals.js';
 import { mobileTicket } from '../mobileTicket.js';
 import http from 'node:http';
 import fs from 'node:fs';
@@ -767,6 +768,7 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
     ) {
       return;
     }
+    approvals.cancelRun(run.runId);
     if (run.timeoutHandle) {
       clearTimeout(run.timeoutHandle);
       run.timeoutHandle = undefined;
@@ -985,13 +987,38 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
     return undefined;
   });
 
-  // Auto-approve in-workspace tool calls in superagent mode; fail closed in readonly mode
+  const approvals = new ToolApprovals();
+  const requireApproval = process.env.ARGO_REQUIRE_APPROVAL === '1' ||
+    !['127.0.0.1', '::1', 'localhost'].includes(host);
+  // Only add a decision to calls the existing policy would allow. Workspace guards still run after a grant.
+  if (requireApproval && runtimeMode === 'superagent') {
+    ctx.on('tools/pre-execute', async (execution, next) => {
+      const policy = await next();
+      const name = execution.name.toLowerCase();
+      if (policy.kind !== 'allow' || READ_ONLY_TOOL_ALLOWLIST.has(name) || name === 'todo_write') return policy;
+      const step = humanizeToolCall(name, execution.arguments);
+      return { kind: 'ask', reason: step.runningLabelZh };
+    });
+  }
   ctx.on('approval/request', async (req) => {
+    const activeRun = activeRunByDshId.get(req.agent.session.id);
     if (runtimeMode === 'superagent') {
-      return 'allowed-once';
+      if (!requireApproval || req.signal?.aborted) return 'rejected';
+      if (!activeRun || !argoRouter) return 'rejected';
+      const request = {
+        approvalId: randomUUID(), runId: activeRun.runId, argoSessionId: activeRun.argoSessionId,
+        action: req.toolName, purpose: req.reason || '',
+      };
+      const decision = approvals.wait(request, req.signal);
+      argoRouter.emit('approval_request', request, {
+        runId: activeRun.runId, argoSessionId: activeRun.argoSessionId, traceId: activeRun.traceId,
+      });
+      const result = await decision;
+      argoRouter.emit('status', { approvalId: request.approvalId, decision: result }, {
+        runId: activeRun.runId, argoSessionId: activeRun.argoSessionId, traceId: activeRun.traceId,
+      });
+      return result === 'allow' ? 'allowed-once' : 'rejected';
     }
-    const dshSessionId = req.agent.session.id;
-    const activeRun = activeRunByDshId.get(dshSessionId);
     if (activeRun) {
       emitRunEvent(activeRun, 'permission_denied', {
         toolName: req.toolName,
@@ -1796,6 +1823,13 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
         title: t.title,
         stage: t.stage,
       })),
+    approvalList: async () => approvals.list(),
+    approvalResolve: async ({ approvalId, decision }) => {
+      if (!approvals.decide(approvalId, decision)) {
+        throw new ArgoRpcDomainError(ARGO_RPC_ERROR_CODES.NOT_FOUND, 'Approval expired or already resolved');
+      }
+      return { ok: true, approvalId, decision };
+    },
     workspaceTree: async (argoSessionId) => {
       const rec = store.get(argoSessionId);
       if (!rec) throw new Error(`WORKSPACE_MISSING: Session ${argoSessionId} not found`);

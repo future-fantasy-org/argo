@@ -29,6 +29,9 @@ internal sealed interface ArgoAction {
     data class SwitchSpace(val id: String) : ArgoAction
     data class SwitchUser(val id: String) : ArgoAction
     data class EditEndpoint(val url: String) : ArgoAction
+    data class Catalog(val change: NodeBundle? = null) : ArgoAction
+    class ConnectNode(val token: String) : ArgoAction
+    data class Decide(val request: PendingTool, val allow: Boolean) : ArgoAction
     data object ProbeRuntime : ArgoAction
     data class SelectRuntimeMode(val mode: RuntimeMode) : ArgoAction
     /** `apiKey` is blank to keep the stored key; it is written straight to the Keystore-backed secret store. */

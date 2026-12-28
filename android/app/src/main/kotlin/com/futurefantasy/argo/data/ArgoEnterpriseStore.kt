@@ -24,6 +24,9 @@ internal fun defaultLocalPeople() = listOf(
 )
 
 data class ArgoUiState(
+    val bundles: List<NodeBundle> = emptyList(),
+    val catalogFailed: Boolean = false,
+    val pendingTools: List<PendingTool> = emptyList(),
     val runtimeHealth: RuntimeHealth = RuntimeHealth.Unchecked,
     val activeSideChatId: String? = null,
     val newSideChat: Boolean = false,
@@ -164,12 +167,26 @@ class ArgoEnterpriseStore(initialState: ArgoUiState = ArgoUiState()) {
         }
     }
 
+    fun catalog(url: String, items: List<NodeBundle>?) {
+        _state.update {
+            if (it.runtimeEndpoint == url && it.runtimeMode == RuntimeMode.RemoteGateway)
+                it.copy(bundles = items.orEmpty(), catalogFailed = items == null) else it
+        }
+    }
+
+    fun updateNode(url: String, health: RuntimeHealth, tools: List<PendingTool>) {
+        _state.update {
+            if (it.runtimeEndpoint == url && it.runtimeMode == RuntimeMode.RemoteGateway)
+                it.copy(runtimeHealth = health, pendingTools = tools) else it
+        }
+    }
+
     fun setRuntimeEndpoint(url: String) {
-        _state.update { it.copy(runtimeEndpoint = url, runtimeHealth = RuntimeHealth.Unchecked) }
+        _state.update { it.copy(runtimeEndpoint = url, bundles = emptyList(), catalogFailed = false, pendingTools = emptyList(), runtimeHealth = RuntimeHealth.Unchecked) }
     }
 
     fun setRuntimeMode(mode: RuntimeMode) {
-        _state.update { it.copy(runtimeMode = mode) }
+        _state.update { it.copy(runtimeMode = mode, bundles = emptyList(), catalogFailed = false, pendingTools = emptyList()) }
     }
 
     internal fun setEmbeddedStatus(status: EmbeddedRuntimeStatus) {
