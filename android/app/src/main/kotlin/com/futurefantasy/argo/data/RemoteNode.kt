@@ -167,7 +167,11 @@ internal class NodeEventReader {
         data.clear()
         if (raw.isBlank()) return null
         return runCatching {
-            val event = JsonParser.parseString(raw).asJsonObject
+            val envelope = JsonParser.parseString(raw).asJsonObject
+            val event = if (envelope.has("jsonrpc") || envelope.has("method")) {
+                require(envelope["jsonrpc"]?.asString == "2.0" && envelope["method"]?.asString == "argo.event")
+                envelope.getAsJsonObject("params")
+            } else envelope
             val seq = event["seq"].asLong
             event.takeIf { seq >= 0 && (expected == null || expected == seq.toString()) }
         }.getOrNull()

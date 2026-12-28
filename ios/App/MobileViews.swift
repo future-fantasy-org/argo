@@ -1340,7 +1340,7 @@ private struct SettingsSheetView: View {
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
                             .accessibilityIdentifier("runtime.address")
                             .onChange(of: store.runtimeEndpoint) { _, _ in bearer = "" }
-                        SecureField("Bearer token", text: $bearer)
+                        SecureField("Bearer token", text: $bearer).accessibilityIdentifier("runtime.token")
                         Button(store.language.t("连接并保存到钥匙串", "Connect and save to Keychain")) {
                             let token = bearer.trimmingCharacters(in: .whitespacesAndNewlines)
                             bearer = ""

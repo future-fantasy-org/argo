@@ -26,6 +26,19 @@ class RemoteNodeTest {
     }
 
     @Test
+    fun unwrapsGatewayNotificationsAndRejectsOtherMethods() {
+        val reader = NodeEventReader()
+        val payload = """{"seq":11,"type":"approval_request","payload":{"approvalId":"first"}}"""
+        for (method in listOf("unrelated", "argo.event")) {
+            reader.feed("id: 11")
+            reader.feed("""data: {"jsonrpc":"2.0","method":"$method","params":$payload}""")
+            val received = reader.feed("")
+            if (method == "argo.event") assertEquals("first", received!!["payload"].asJsonObject["approvalId"].asString)
+            else assertNull(received)
+        }
+    }
+
+    @Test
     fun failedAuthenticationNeverOverwritesCredentialsOrForwardsThemToAnotherEndpoint() = runBlocking {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         val token = UUID.randomUUID().toString()
