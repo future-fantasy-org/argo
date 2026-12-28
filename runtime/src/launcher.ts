@@ -1,85 +1,57 @@
-import { spawn } from 'node:child_process';
-import fs from 'node:fs';
-import os from 'node:os';
+/**
+ * argo-host-node launcher: boots the DSH kernel in-process against the persistent Argo profile.
+ *
+ * The launcher used to spawn `dsh --profile acp --patch …` as a child. It now owns the profile the way packaged DSH
+ * applications do: `<dataDir>/profile` is initialized once as an application-owned npm project, loaded through
+ * `loadProfileDirectory`, and handed to `runProfile` together with the bundled package manager. That is what enables
+ * `dsh-plugin-manager` (and HMR for live recomposition) on the running host, so plugins install, toggle and remove
+ * without a restart. Because the launcher *is* the DSH process, the desktop's IPC credential channel reaches the
+ * bridge plugin directly and no secrets are relayed or persisted here.
+ */
 import path from 'node:path';
+import { resolveListenPolicy } from './host-node/listenPolicy.js';
 import { fileURLToPath } from 'node:url';
+import { StartupError, loadLayeredEnv } from '@deepseek-ai/dsh-app-boot';
+import { runProfile } from '@deepseek-ai/dsh/profile-boot';
+import { createPnpmInvocation } from './host-node/packageManager.js';
+import { applyLauncherEnv, ensureDataDir, readLauncherEnv } from './host-node/launcherEnv.js';
+import { bootstrapProfile } from './host-node/profileBootstrap.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const runtimeRoot = path.resolve(__dirname, '..');
+const bridgePluginPath = path.join(__dirname, 'plugin', 'index.js');
 
-const dshBin = path.join(runtimeRoot, 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js');
-const mode = process.env.ARGO_RUNTIME_MODE || 'superagent';
-const patchFile = mode === 'readonly' ? 'argo-p0-patch.yml' : 'argo-superagent-patch.yml';
-const basePatchPath = path.join(runtimeRoot, 'config', patchFile);
-const pluginPath = path.join(runtimeRoot, 'dist', 'plugin', 'index.js');
+const decisions = readLauncherEnv(process.env);
+applyLauncherEnv(process.env, decisions);
+resolveListenPolicy(process.env.ARGO_RUNTIME_HOST || '127.0.0.1', process.env.ARGO_RUNTIME_TOKEN || '');
+ensureDataDir(decisions.dataDir);
 
-const host = process.env.ARGO_RUNTIME_HOST || '127.0.0.1';
-const port = Number(process.env.ARGO_RUNTIME_PORT || '4310');
-const token = process.env.ARGO_RUNTIME_TOKEN || '';
-const dataDir = process.env.ARGO_RUNTIME_DATA_DIR || path.join(os.homedir(), '.argo-runtime');
-const provider = process.env.ARGO_DSH_PROVIDER || '';
-const model = process.env.ARGO_DSH_MODEL || process.env.ARGO_LLM_MODEL || '';
-const llmBaseUrl = process.env.ARGO_LLM_BASE_URL || process.env.DEEPSEEK_BASE_URL || process.env.OPENAI_BASE_URL || '';
-const llmProtocol = process.env.ARGO_LLM_PROTOCOL || '';
-
-fs.mkdirSync(dataDir, { recursive: true });
-const pluginPatchPath = path.join(dataDir, 'argo-plugin.patch.yml');
-const pluginPatchYaml = [
-  '- insert:',
-  '    - id: argo-bridge',
-  `      name: ${JSON.stringify(pluginPath)}`,
-  '      config:',
-  `        host: ${JSON.stringify(host)}`,
-  `        port: ${Number.isFinite(port) ? port : 4310}`,
-  `        token: ${JSON.stringify(token)}`,
-  `        dataDir: ${JSON.stringify(dataDir)}`,
-  `        provider: ${JSON.stringify(provider)}`,
-  `        model: ${JSON.stringify(model)}`,
-  `        runtimeMode: ${JSON.stringify(mode)}`,
-  '',
-].join('\n');
-fs.writeFileSync(pluginPatchPath, pluginPatchYaml, 'utf8');
-
-const desktop = process.env.ARGO_DESKTOP_SECRETS === 'ipc';
-const child = spawn(
-  process.execPath,
-  [dshBin, '--profile', 'acp', '--patch', basePatchPath, '--patch', pluginPatchPath],
-  {
-    cwd: runtimeRoot,
-    stdio: desktop ? ['inherit', 'inherit', 'inherit', 'ipc'] : 'inherit',
-    env: {
-      ...process.env,
-      ...(llmBaseUrl ? { ARGO_LLM_BASE_URL: llmBaseUrl } : {}),
-      ...(llmProtocol ? { ARGO_LLM_PROTOCOL: llmProtocol } : {}),
-      ...(model ? { ARGO_LLM_MODEL: model } : {}),
-      DSH_PERMISSION_MODE: mode === 'readonly' ? 'read-only' : 'workspace-write',
-    },
-  }
-);
-
-if (desktop) {
-  child.on('message', msg => {
-    if (process.connected && typeof msg === 'object' && msg && 'type' in msg && msg.type === 'argo-secret')
-      process.send?.(msg, () => {});
-  });
-  process.on('message', msg => {
-    if (child.connected && typeof msg === 'object' && msg && 'type' in msg && msg.type === 'argo-secret-reply')
-      child.send(msg, () => {});
-  });
-  process.once('disconnect', () => child.kill());
-}
-
-const forwardSignal = (sig: NodeJS.Signals) => {
-  if (!child.killed) child.kill(sig);
-};
-process.on('SIGINT', () => forwardSignal('SIGINT'));
-process.on('SIGTERM', () => forwardSignal('SIGTERM'));
-
-child.on('exit', (code, signal) => {
-  if (signal) {
-    process.exit(1);
-  } else {
-    process.exit(code ?? 0);
-  }
+const boot = bootstrapProfile({
+  dataDir: decisions.dataDir,
+  mode: decisions.mode,
+  bridgePluginPath,
+  runtimeRoot,
 });
+
+try {
+  const { shutdown } = await runProfile({
+    environment: loadLayeredEnv('argo', runtimeRoot, (line) => process.stderr.write(`${line}\n`)),
+    profile: 'argo',
+    resolvedProfile: { profile: boot.profile, installAnchor: boot.installAnchor },
+    patchFiles: [...boot.overlayPaths],
+    args: [],
+    packageManager: createPnpmInvocation(runtimeRoot),
+  });
+  // Electron closes the IPC channel when it stops owning the runtime; nothing may keep serving after that.
+  process.once('disconnect', () => void shutdown.interrupt(0));
+} catch (error) {
+  if (error instanceof StartupError) {
+    process.stderr.write(`argo-launcher: profile startup failed\n${error.message}\n`);
+  } else {
+    process.stderr.write(
+      `argo-launcher: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}\n`
+    );
+  }
+  process.exit(1);
+}

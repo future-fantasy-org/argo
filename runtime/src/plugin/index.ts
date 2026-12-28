@@ -1,6 +1,7 @@
 import { mobileTicket } from '../mobileTicket.js';
 import http from 'node:http';
 import fs from 'node:fs';
+import https from 'node:https';
 import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -14,6 +15,7 @@ import type { Session, SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-session-persistence';
 import type {} from '@deepseek-ai/dsh-tools';
 import type {} from '@deepseek-ai/dsh-user-approval';
+import { getDshRuntimeVersion } from '@deepseek-ai/dsh-app-boot';
 import { humanizeApproval, humanizeToolCall } from '../humanizer.js';
 import {
   AgentIdentityStore,
@@ -21,7 +23,11 @@ import {
   type AgentGoalArtifactLink,
   type ScopeQuery,
 } from '../identity.js';
-import { SessionRecordStore } from '../store.js';
+import { recoverInterruptedState, type RecoveryReport } from '../kernel/recovery.js';
+import { SqliteEventLog } from '../store/eventLog.js';
+import { NodeRegistryStore } from '../store/nodeStore.js';
+import { openArgoDatabase } from '../store/sqliteDatabase.js';
+import { RunStore, SessionRecordStore } from '../store/sessionStore.js';
 import {
   SuperAgentStateStore,
   type AcceptMode,
@@ -35,9 +41,16 @@ import {
   ARGO_RUNTIME_PLUGIN_NAME,
   ArgoRpcDomainError,
   type ArgoCapability,
+  type ArgoNodeListResult,
+  type ArgoNodeProbeResult,
+  type ArgoNodeUpsertParams,
   type ArgoProviderConfigInput,
+  type ArgoTargetNode,
+  type HostSecretAdapter,
+  type PoolDispatchParams,
   type PoolWorkerNode,
   type PoolWorkerStatus,
+  type SessionReconcileResult,
 } from '../protocol.js';
 import { ArgoProviderConfigStore, DEFAULT_DEEPSEEK_MODEL, normalizeBaseUrl } from '../kernel/config.js';
 import { createRunFailureDescriber } from './runFailure.js';
@@ -45,8 +58,13 @@ import { isSessionOwnedError, releaseSession, settleWithin } from './sessionTear
 import { WorkerPoolManager } from '../kernel/pool.js';
 import { ArgoProtocolRouter } from '../kernel/router.js';
 import { desktopSecrets } from '../host-node/desktopSecrets.js';
-import { createNodeKvAdapter, createNodeSecretAdapter } from '../kernel/nodeAdapters.js';
+import { NodeRouter, RemoteNodeError } from '../host-node/nodeRouting.js';
+import { credentialMatches, queryTokenAllowed, resolveListenPolicy } from '../host-node/listenPolicy.js';
+import { createNodeKvAdapter, createNodeSecretAdapter } from '../host-node/nodeAdapters.js';
+import { describePackageManager } from '../host-node/packageManager.js';
 import { ARGO_BYOK_PROVIDER, registerArgoByokProvider } from './byokProvider.js';
+import { PluginAuditLog } from './pluginAudit.js';
+import { createPluginManagerBridge } from './pluginManagerBridge.js';
 import {
   bridgeProviderApiKey,
   syncProviderApiKeyAtBoot,
@@ -76,6 +94,9 @@ export interface ArgoBridgeConfig {
   provider?: string;
   model?: string;
   runtimeMode?: 'superagent' | 'readonly';
+  /** PEM files; when both are set the gateway serves TLS instead of plain HTTP. */
+  tlsCert?: string;
+  tlsKey?: string;
 }
 
 interface LiveSessionEntry {
@@ -315,10 +336,42 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
   const identity = new AgentIdentityStore(dataDir);
   const superagent = new SuperAgentStateStore(dataDir);
   const materializer = new WorkspaceMaterializer(dataDir);
+  // Who may reach this gateway follows from the bind address (loopback vs network). The launcher
+  // refuses to start on a violation; this guards a direct plugin load the same way.
+  const listenPolicy = resolveListenPolicy(host, authToken);
+  const cert = config.tlsCert || process.env.ARGO_RUNTIME_TLS_CERT;
+  const key = config.tlsKey || process.env.ARGO_RUNTIME_TLS_KEY;
+  if (Boolean(cert) !== Boolean(key)) throw new Error('Provide both ARGO_RUNTIME_TLS_CERT and ARGO_RUNTIME_TLS_KEY');
+  const secrets = process.env.ARGO_DESKTOP_SECRETS === 'ipc' ? desktopSecrets() : createNodeSecretAdapter(dataDir);
   const providerConfig = new ArgoProviderConfigStore({
     kv: createNodeKvAdapter(dataDir),
-    secrets: process.env.ARGO_DESKTOP_SECRETS === 'ipc' ? desktopSecrets() : createNodeSecretAdapter(dataDir),
+    secrets,
     env: process.env,
+  });
+  const runStore = new RunStore(dataDir);
+  // Remote node tokens go through the same secret adapter as the model key. The desktop IPC channel
+  // only carries the LLM key today; a read it cannot serve means "no token stored", never a crash.
+  const nodeSecrets: Pick<HostSecretAdapter, 'getSecret' | 'setSecret' | 'deleteSecret'> = {
+    async getSecret(key) {
+      try {
+        return await secrets.getSecret(key);
+      } catch {
+        return undefined;
+      }
+    },
+    setSecret: (key, value) => secrets.setSecret(key, value),
+    deleteSecret: (key) => secrets.deleteSecret(key),
+  };
+  const nodeRouter = new NodeRouter(
+    { store: new NodeRegistryStore(dataDir), secrets: nodeSecrets },
+    { label: os.hostname() }
+  );
+  // Nothing recorded as running before this start can still be running: make that durable before
+  // the first client connects, so `session.reconcile` and a replayed cursor both see the truth.
+  const recovery = recoverInterruptedState({
+    listNonTerminalRuns: () => runStore.listNonTerminal(),
+    markRunInterrupted: (run) => runStore.markInterrupted(run),
+    releaseDispatches: () => superagent.releaseInterruptedDispatches(),
   });
   registerArgoByokProvider(ctx, providerConfig);
   // Single choke point where provider/runtime errors become ticket text: classify + redact.
@@ -337,21 +390,36 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
       // with MISSING_CREDENTIAL.
       console.error(`[argo-bridge] harness credential sync failed: ${err instanceof Error ? err.message : String(err)}`);
     });
-  const queuedTicketDocs = new Map<string, { docs: AuthorizedDocInput[]; language: 'zh' | 'en' }>();
 
-  const nodeCapabilities: ArgoCapability[] =
-    runtimeMode === 'readonly'
-      ? ['fs.workspace', 'worker_pool', 'byok.config']
-      : [
-          'fs.workspace',
-          'exec.shell.native',
-          'exec.python',
-          'web.fetch',
-          'subagent',
-          'mcp',
-          'worker_pool',
-          'byok.config',
-        ];
+  // Real DSH plugin management exists only when the launcher booted a persistent profile (`profileContext`); the
+  // manager itself is a sibling Loader entry, so the bridge resolves it per call instead of at mount time.
+  const profileContext = runtimeMode === 'superagent' ? ctx.get('profileContext') : undefined;
+  const pluginManager =
+    profileContext &&
+    createPluginManagerBridge({
+      ctx,
+      profile: {
+        dir: profileContext.dir,
+        dshVersion: getDshRuntimeVersion(),
+        packageManager: describePackageManager(profileContext.packageManager),
+      },
+      emit: (type, payload) => argoRouter.emit(type, payload),
+      audit: new PluginAuditLog(dataDir),
+    });
+
+  // Routing is a property of the host, not of the permission mode: a read-only host can still
+  // forward dispatches to a remote node that executes them.
+  const nodeCapabilities: ArgoCapability[] = [
+    'fs.workspace',
+    'worker_pool',
+    'byok.config',
+    'local_node',
+    'remote_node',
+    ...(pluginManager ? ['dsh_plugins' as const] : []),
+    ...(runtimeMode === 'readonly'
+      ? []
+      : (['exec.shell.native', 'exec.python', 'web.fetch', 'subagent', 'mcp'] as ArgoCapability[])),
+  ];
 
   function mapTicketStageToPoolStatus(ticket: SuperAgentTicket): PoolWorkerStatus {
     if (ticket.stage === 'ended') {
@@ -560,6 +628,53 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
     }
   }
 
+  /**
+   * Write-through of a run's lifecycle into the durable run log. Called at every status transition,
+   * never per delta: it exists so `session.reconcile` and startup recovery can answer for a run whose
+   * in-memory record died with the previous process.
+   */
+  function persistRun(run: ActiveRun, note?: string): void {
+    runStore.upsert({
+      runId: run.runId,
+      traceId: run.traceId,
+      argoSessionId: run.argoSessionId,
+      dshSessionId: run.dshSessionId,
+      workspacePath: run.workspacePath,
+      spaceId: run.spaceId,
+      actorId: run.actorId,
+      status: run.status,
+      accumulatedText: run.accumulatedText,
+      contextUsed: run.contextUsed,
+      contextSize: run.contextSize,
+      createdAt: new Date(run.createdAt).toISOString(),
+      updatedAt: new Date().toISOString(),
+      note,
+    });
+  }
+
+  /** One terminal `uncertain` event per run the previous process left in flight, replayed to resuming clients. */
+  function replayInterruptedRuns(): void {
+    for (const interrupted of recovery.interruptedRuns) {
+      const artifacts = materializer.listArtifacts(interrupted.workspacePath);
+      argoRouter.emit(
+        'uncertain',
+        {
+          reason: 'Runtime restarted while the run was in flight; result status unverified. Reconcile before retrying.',
+          interruptedByRestart: true,
+          previousStatus: interrupted.status,
+          text: '',
+          artifacts,
+        },
+        {
+          runId: interrupted.runId,
+          traceId: interrupted.traceId,
+          argoSessionId: interrupted.argoSessionId,
+          dshSessionId: interrupted.dshSessionId,
+        }
+      );
+    }
+  }
+
   async function dispatchTicketWorker(
     ticket: SuperAgentTicket,
     promptText: string,
@@ -610,9 +725,10 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
     while (superagent.activeWorkingCount() < policy.maxConcurrency) {
       const next = superagent.nextQueuedTicket();
       if (!next) break;
-      const queuedMeta = queuedTicketDocs.get(next.id);
-      queuedTicketDocs.delete(next.id);
-      const docs = queuedMeta?.docs ?? [];
+      // Durable, so a ticket queued before a restart still drains with the docs it was dispatched with.
+      const queuedMeta = superagent.getDispatchParams(next.id);
+      superagent.clearDispatchParams(next.id);
+      const docs: AuthorizedDocInput[] = queuedMeta?.docs ?? [];
       const language = queuedMeta?.language ?? 'zh';
       const promptText = buildSuperAgentPrompt(
         {
@@ -659,6 +775,7 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
     if (activeRunByDshId.get(run.dshSessionId)?.runId === run.runId) {
       activeRunByDshId.delete(run.dshSessionId);
     }
+    persistRun(run, finalStatus === 'uncertain' && typeof payload.reason === 'string' ? payload.reason : undefined);
 
     const rec = store.get(run.argoSessionId);
     if (rec && rec.activeRunId === run.runId) {
@@ -900,6 +1017,7 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
           run.sawRunning = true;
           run.status = 'running';
           emitRunEvent(run, 'status', { status: 'running' });
+          persistRun(run);
         }
         return;
       }
@@ -1096,6 +1214,7 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
       run.sawRunning = true;
       run.status = 'running';
       emitRunEvent(run, 'status', { status: 'running' });
+      persistRun(run);
     } else if (status === 'idle' && run.sawRunning) {
       if (run.cancelRequested) {
         finalizeRun(run, 'stopped', { stopReason: 'cancelled' });
@@ -1331,6 +1450,7 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
 
     runsById.set(runId, run);
     activeRunByDshId.set(params.record.dshSessionId, run);
+    persistRun(run);
 
     params.record.activeRunId = runId;
     params.record.lastTraceId = traceId;
@@ -1424,14 +1544,55 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
     return ticket;
   }
 
-  async function dispatchPoolTicket(params: {
-    spaceId: string;
-    actorId: string;
-    title: string;
-    prompt: string;
-    docs?: AuthorizedDocInput[];
-    language?: 'zh' | 'en';
-  }): Promise<PoolWorkerNode> {
+  /**
+   * `pool.dispatch`: routes to the requested (or selected) node and binds the idempotency key, so a
+   * retried request gets the worker the first attempt created instead of starting another one.
+   */
+  async function dispatchPoolTicket(params: PoolDispatchParams): Promise<PoolWorkerNode> {
+    const target = await nodeRouter.resolveTarget(params.targetNode);
+    const key = params.idempotencyKey ?? '';
+    const claim = superagent.claimDispatchKey(key, target.id);
+    if (!claim.claimed) {
+      if (claim.reason === 'done') {
+        // Local tickets are live here and give the current status; remote ones are the stored mirror.
+        const live = claim.entry.targetNode === 'local' ? superagent.getTicket(claim.entry.ticketId ?? '') : undefined;
+        if (live) return ticketToPoolNode(live);
+        if (claim.entry.worker) return claim.entry.worker;
+      }
+      throw new ArgoRpcDomainError(
+        ARGO_RPC_ERROR_CODES.DISPATCH_IN_PROGRESS,
+        claim.reason === 'target_mismatch'
+          ? `Idempotency key is bound to node ${claim.entry.targetNode}`
+          : `A dispatch with this idempotency key is already ${claim.entry.status === 'done' ? 'done' : 'in progress'}`,
+        { node: claim.entry.targetNode, status: claim.entry.status }
+      );
+    }
+    try {
+      let node: PoolWorkerNode;
+      if (target.kind === 'remote') {
+        node = await nodeRouter.dispatchRemote(target, params, key || undefined);
+        // A mirrored worker is owned by the remote host; one event lets clients learn it exists.
+        argoRouter.emit(
+          'pool_update',
+          { pool: workerPool.snapshot(), worker: node },
+          { workerId: node.id, argoSessionId: node.argoSessionId }
+        );
+      } else {
+        node = await dispatchLocalTicket(params);
+      }
+      superagent.resolveDispatchKey(key, node.ticketId, node);
+      return node;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      // The request may have executed remotely: the key stays retryable, and the remote leg's own
+      // ledger binds the retry to the worker it already created.
+      if (err instanceof RemoteNodeError && err.uncertain) superagent.markDispatchUncertain(key, message);
+      else superagent.failDispatchKey(key, message);
+      throw err;
+    }
+  }
+
+  async function dispatchLocalTicket(params: PoolDispatchParams): Promise<PoolWorkerNode> {
     const evalDecision = superagent.evaluateTrigger({
       sourceKind: 'workbench',
       actorId: params.actorId,
@@ -1476,17 +1637,19 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
         superagent.upsertTicket(ticket);
       }
     } else {
-      queuedTicketDocs.set(ticket.id, { docs, language });
+      superagent.setDispatchParams(ticket.id, { docs, language });
     }
     const node = ticketToPoolNode(superagent.getTicket(ticket.id) ?? ticket);
     workerPool.syncNode(node);
     return node;
   }
 
+  const eventLog = new SqliteEventLog(openArgoDatabase(dataDir));
   argoRouter = new ArgoProtocolRouter({
     handshake: async () => {
       syncPoolFromTickets();
       const provider = await providerConfig.getView();
+      const nodes = await nodeRouter.list();
       return {
         protocolVersion: ARGO_PROTOCOL_VERSION,
         pluginName: ARGO_RUNTIME_PLUGIN_NAME,
@@ -1497,6 +1660,9 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
         provider,
         pool: workerPool.snapshot(),
         latestSeq: argoRouter.latestSeq,
+        eventLog: eventLog.bounds(),
+        node: nodes.nodes.find((node) => node.id === 'local'),
+        selectedNode: nodes.selected,
       };
     },
     health: async () => {
@@ -1523,8 +1689,24 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
           queued: poolSnap.queuedCount,
           attention: poolSnap.attentionCount,
         },
+        // What this start found left in flight by the previous process, and what it did about it.
+        recovery: {
+          interruptedRuns: recovery.interruptedRuns.map((run) => ({ runId: run.runId, argoSessionId: run.argoSessionId, traceId: run.traceId })),
+          releasedDispatches: recovery.releasedDispatches,
+        },
+        persistence: {
+          store: 'sqlite-wal',
+          schemaVersion: openArgoDatabase(dataDir).schemaVersion(),
+          eventLog: eventLog.bounds(),
+        },
       };
     },
+    // Node routing layer.
+    nodesList: () => nodeRouter.list(),
+    nodesSelect: (target) => nodeRouter.select(target),
+    nodesUpsert: (params) => nodeRouter.upsert(params),
+    nodesRemove: (id) => nodeRouter.remove(id),
+    nodesProbe: (id) => nodeRouter.probe(id),
     configGet: () => providerConfig.getView(),
     configSet: (input) => applyProviderConfigUpdate(input, { emitEvent: false }),
     configTest: (override) => providerConfig.testConnection(globalThis.fetch, override),
@@ -1585,7 +1767,8 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
       return node;
     },
     ticketStart: async (params) => {
-      const node = await dispatchPoolTicket(params);
+      // ticket.get and ticket.approve always act on the connected host.
+      const node = await dispatchPoolTicket({ ...params, targetNode: 'local' });
       const tk = superagent.getTicket(node.ticketId);
       if (!tk) {
         throw new ArgoRpcDomainError(ARGO_RPC_ERROR_CODES.NOT_FOUND, `Ticket not found: ${node.ticketId}`);
@@ -1603,6 +1786,7 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
       const approved = approveTicketChecked(ticketId);
       return projectNodeTicketDelivery(approved);
     },
+    sessionReconcile: async (argoSessionId) => reconcileSession(argoSessionId),
     sessionList: async (spaceId) =>
       superagent.listTickets(spaceId).map((t) => ({
         argoSessionId: t.argoSessionId,
@@ -1642,9 +1826,60 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
     },
     identityProfile: async (query) => identity.getProfile(query as ScopeQuery) as unknown as Record<string, unknown>,
     identityAuditList: async (limit = 50) => store.recentAudit(limit),
-  });
+    ...(pluginManager ? { pluginManager: pluginManager.handlers } : {}),
+  }, { eventLog });
+  // Durable events: a client resuming from its pre-restart cursor sees how its run ended.
+  replayInterruptedRuns();
 
-  const server = http.createServer(async (req, res) => {
+  /**
+   * Pull-side recovery: what a client that lost its run should do next, from durable state. Runs the
+   * previous process left in flight were already marked `uncertain` at start, so they show up as
+   * `verify_before_retry` rather than `still_running`.
+   */
+  function reconcileSession(argoSessionId: string): SessionReconcileResult {
+    const latestSeq = argoRouter.latestSeq;
+    const rec = store.get(argoSessionId);
+    if (!rec) {
+      return { argoSessionId, known: false, workspaceExists: false, recommendation: 'create_new_session', latestSeq };
+    }
+    const workspaceExists = materializer.exists(rec.workspacePath);
+    const inFlight = rec.activeRunId ? runsById.get(rec.activeRunId) : undefined;
+    const lastRun = runStore.latestBySession(argoSessionId);
+    let recommendation: SessionReconcileResult['recommendation'];
+    if (inFlight && (inFlight.status === 'submitted' || inFlight.status === 'running' || inFlight.status === 'stopping')) {
+      recommendation = 'still_running';
+    } else if (lastRun && (lastRun.status === 'uncertain' || !runStore.isTerminal(lastRun.status))) {
+      // Ended by a restart or a timeout: the workspace may or may not carry the work.
+      recommendation = 'verify_before_retry';
+    } else if (!workspaceExists) {
+      recommendation = 'new_session_required';
+    } else {
+      recommendation = 'safe_to_retry';
+    }
+    return {
+      argoSessionId,
+      known: true,
+      dshSessionId: rec.dshSessionId,
+      dshFingerprint: rec.dshFingerprint,
+      workspaceExists,
+      inFlightRunId: inFlight?.runId ?? null,
+      ...(lastRun
+        ? {
+            lastRun: {
+              runId: lastRun.runId,
+              traceId: lastRun.traceId,
+              status: lastRun.status,
+              updatedAt: lastRun.updatedAt,
+              ...(lastRun.note ? { note: lastRun.note } : {}),
+            },
+          }
+        : {}),
+      recommendation,
+      latestSeq,
+    };
+  }
+
+  const handleRequest = async (req: http.IncomingMessage, res: http.ServerResponse) => {
     if (req.method === 'OPTIONS') {
       res.writeHead(204, {
         'Access-Control-Allow-Origin': '*',
@@ -1655,13 +1890,16 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
       return;
     }
 
-    const url = new URL(req.url || '/', `http://${host}`);
+    const url = new URL(req.url || '/', 'http://localhost');
     const pathname = url.pathname;
 
-    if (authToken) {
-      const authHeader = req.headers.authorization || '';
-      const queryToken = url.searchParams.get('token') || '';
-      if (authHeader !== `Bearer ${authToken}` && queryToken !== authToken) {
+    if (listenPolicy.tokenRequired || authToken) {
+      // Header always; `?token=` only where a browser `EventSource` cannot set one (SSE routes on a
+      // network bind, anything on loopback). A missing token on a network bind never reaches here:
+      // the host refuses to start without one.
+      const bearer = req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.slice(7) : '';
+      const queryToken = queryTokenAllowed(listenPolicy, req.method ?? '', pathname) ? url.searchParams.get('token') || '' : '';
+      if (!credentialMatches(bearer, authToken) && !credentialMatches(queryToken, authToken)) {
         sendJson(res, 401, { error: 'Unauthorized' });
         return;
       }
@@ -2344,7 +2582,7 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
         });
 
         if (!hasSlot) {
-          queuedTicketDocs.set(ticket.id, { docs, language });
+          superagent.setDispatchParams(ticket.id, { docs, language });
           sendJson(res, 200, {
             accepted: true,
             evalDecision,
@@ -2648,6 +2886,7 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
         if (run.status === 'submitted' || run.status === 'running') {
           run.status = 'stopping';
           emitRunEvent(run, 'status', { status: 'stopping' });
+          persistRun(run);
           const entry = liveByDshId.get(run.dshSessionId);
           entry?.handle.agent.cancel({ kind: 'user' });
         }
@@ -2741,33 +2980,7 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
       const reconcileMatch = pathname.match(/^\/v1\/sessions\/([^/]+)\/reconcile$/);
       if (req.method === 'POST' && reconcileMatch) {
         const argoSessionId = decodeURIComponent(reconcileMatch[1]);
-        const rec = store.get(argoSessionId);
-        if (!rec) {
-          sendJson(res, 200, {
-            argoSessionId,
-            known: false,
-            workspaceExists: false,
-            recommendation: 'create_new_session',
-          });
-          return;
-        }
-        const wsExists = materializer.exists(rec.workspacePath);
-        const inFlight = rec.activeRunId ? runsById.get(rec.activeRunId) : undefined;
-        let recommendation = 'safe_to_retry';
-        if (inFlight && (inFlight.status === 'submitted' || inFlight.status === 'running')) {
-          recommendation = 'still_running';
-        } else if (!wsExists) {
-          recommendation = 'new_session_required';
-        }
-        sendJson(res, 200, {
-          argoSessionId,
-          known: true,
-          dshSessionId: rec.dshSessionId,
-          dshFingerprint: rec.dshFingerprint,
-          workspaceExists: wsExists,
-          inFlightRunId: inFlight?.runId ?? null,
-          recommendation,
-        });
+        sendJson(res, 200, reconcileSession(argoSessionId));
         return;
       }
 
@@ -2816,9 +3029,12 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
       }
       sendJson(res, 500, { error: message });
     }
-  });
+  };
 
-  server.listen(port, host, () => {
+  const server = cert && key
+    ? https.createServer({ cert: fs.readFileSync(cert), key: fs.readFileSync(key) }, handleRequest)
+    : http.createServer(handleRequest);
+  const listen = () => server.listen(port, host, () => {
     const addr = server.address();
     const actualPort = typeof addr === 'object' && addr ? addr.port : port;
     const handshake = {
@@ -2827,7 +3043,7 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
       hostProfile: 'node',
       host,
       port: actualPort,
-      token: authToken,
+      ...(listenPolicy.loopback ? { token: authToken } : {}),
       dshVersion: '0.3.0-rc.4',
       runtimeMode,
       permissionMode: runtimeMode === 'readonly' ? 'read-only' : 'workspace-write',
@@ -2835,8 +3051,15 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
     process.stdout.write(JSON.stringify(handshake) + '\n');
   });
 
+  // The profile loader attaches HMR after mounting the bridge. Do not accept plugin
+  // mutations until DSH has committed all services for this profile.
+  const ready = ctx.get('appReady');
+  const unsubscribe = ready?.onReady(listen);
+  if (!ready) listen();
+
   ctx.effect(
     () => async () => {
+      unsubscribe?.();
       disposeGuard();
       for (const run of runsById.values()) {
         if (run.timeoutHandle) clearTimeout(run.timeoutHandle);
@@ -2852,6 +3075,7 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
         Array.from(liveByArgoId.values()).map((entry) => entry.handle.dispose())
       );
       await new Promise<void>((resolve) => server.close(() => resolve()));
+      pluginManager?.dispose();
     },
     'argo.bridge'
   );
