@@ -223,6 +223,7 @@ private fun RemoteGatewaySettings(state: ArgoUiState, onAction: (ArgoAction) -> 
         shape = RoundedCornerShape(10.dp),
     ) { Text(language.t("连接并安全保存", "Connect and save securely")) }
     RuntimeNoticeBanner(state.runtimeHealth, language)
+    ApprovalAlertSetting(language)
     if (state.runtimeConnected) {
         var choice by remember(state.runtimeEndpoint) { mutableStateOf<com.futurefantasy.argo.data.NodeBundle?>(null) }
         TextButton(onClick = { onAction(ArgoAction.Catalog()) }) {

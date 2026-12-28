@@ -1348,6 +1348,7 @@ private struct SettingsSheetView: View {
                         }
                         Button(store.language.t("忘记节点", "Forget node"), role: .destructive) { store.forgetNode() }
                         Text(store.providerStatus).font(.caption)
+                        ApprovalAlertSetting(language: store.language)
                     }
                     if !store.poolSummary.isEmpty {
                         LabeledContent(store.language.t("Worker 节点池", "Worker Pool"), value: store.poolSummary)

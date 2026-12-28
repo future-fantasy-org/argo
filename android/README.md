@@ -12,6 +12,8 @@
 
 连接期间按事件序号恢复订阅，可在应用内允许或拒绝工具请求。支持插件管理的节点可通过设置安装官方目录插件和卸载可移除包。系统推送、跨设备同步和完整验收进度见 [#59](https://github.com/future-fantasy-org/argo/issues/59)。
 
+设置中可选择「连接期间提醒我审批」。授权后，应用处于后台且节点事件流仍在运行时，会显示系统通知。通知只提示有待审批操作，具体内容和决定均在应用内完成。应用被挂起或终止时无法收到此类提醒，重新连接会同步待审批项。尚未接入 APNs 或 FCM。
+
 ## 工程结构
 
 - [MainScreen](app/src/main/kotlin/com/futurefantasy/argo/ui/main/MainScreen.kt) 组织原生 Compose 界面。布局和手势以 [iOS 移动界面](../ios/App/MobileViews.swift) 为准，采用对话首页、侧栏和弹层。

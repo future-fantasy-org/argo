@@ -8,7 +8,12 @@ public final class ArgoMobileStore {
     let nodeSecrets = KeychainSecretStore(service: "com.futurefantasy.argo.ios.nodes")
     @ObservationIgnored var nodeStream: Task<Void, Never>?
     public internal(set) var bundles: [ArgoPluginView] = []
-    public internal(set) var pendingRequests: [ArgoApprovalRequest] = []
+    @ObservationIgnored public var onApprovalChange: ((Bool, AppLanguage) -> Void)?
+    public internal(set) var pendingRequests: [ArgoApprovalRequest] = [] {
+        didSet {
+            if oldValue != pendingRequests { onApprovalChange?(!pendingRequests.isEmpty, language) }
+        }
+    }
     public var runtimeMode: RuntimeExecutionMode = .gateway {
         didSet {
             if runtimeMode != oldValue {

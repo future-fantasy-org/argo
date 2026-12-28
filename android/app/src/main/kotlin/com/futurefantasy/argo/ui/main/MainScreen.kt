@@ -51,6 +51,7 @@ fun MainScreen(modifier: Modifier = Modifier) {
             }
         },
     )
+    ObserveApprovalAlerts(viewModel)
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     CompositionLocalProvider(LocalLanguage provides state.language) {
         MobileShell(state, viewModel::dispatch, modifier)
