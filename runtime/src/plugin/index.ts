@@ -1,3 +1,5 @@
+import { createNodeHealth } from './nodeHealth.js';
+import { createWorkspaceAccess } from './workspaceAccess.js';
 import { mobileTicket } from '../mobileTicket.js';
 import http from 'node:http';
 import fs from 'node:fs';
@@ -994,6 +996,15 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
     return node;
   }
 
+  const readHealth = createNodeHealth({
+    dshVersion, runtimeMode, capabilities: nodeCapabilities, discoverModels, providerConfig,
+    activeSessionCount: () => liveByArgoId.size,
+    poolSnapshot: () => {
+      syncPoolFromTickets();
+      return workerPool.snapshot();
+    },
+  });
+  const workspaces = createWorkspaceAccess({ store, materializer, superagent, workerPool });
   const eventLog = new SqliteEventLog(openArgoDatabase(dataDir));
   argoRouter = new ArgoProtocolRouter({
     handshake: async () => {
@@ -1016,29 +1027,8 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
       };
     },
     health: async () => {
-      syncPoolFromTickets();
-      const { route, models } = await discoverModels();
-      const provider = await providerConfig.getView();
-      const poolSnap = workerPool.snapshot();
       return {
-        ok: true,
-        mode: 'native-cordis-plugin',
-        protocolVersion: ARGO_PROTOCOL_VERSION,
-        hostProfile: 'node',
-        runtimeMode,
-        dshVersion,
-        permissionMode: runtimeMode === 'readonly' ? 'read-only' : 'workspace-write',
-        providerConfigured: provider.configured || models.length > 0,
-        capabilities: nodeCapabilities,
-        defaultModel: provider.configured ? `${provider.protocol}/${provider.model}` : `${route[0]}/${route[1]}`,
-        availableModels: models,
-        activeSessions: liveByArgoId.size,
-        workerPool: {
-          active: poolSnap.activeCount,
-          max: poolSnap.maxWorkers,
-          queued: poolSnap.queuedCount,
-          attention: poolSnap.attentionCount,
-        },
+        ...await readHealth('rpc'),
         // What this start found left in flight by the previous process, and what it did about it.
         recovery: {
           interruptedRuns: recovery.interruptedRuns.map((run) => ({ runId: run.runId, argoSessionId: run.argoSessionId, traceId: run.traceId })),
@@ -1153,34 +1143,12 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
       }
       return { ok: true, approvalId, decision };
     },
-    workspaceTree: async (argoSessionId) => {
-      const rec = store.get(argoSessionId);
-      if (!rec) throw new Error(`WORKSPACE_MISSING: Session ${argoSessionId} not found`);
-      return {
-        argoSessionId,
-        artifacts: materializer.listArtifacts(rec.workspacePath),
-      };
-    },
-    workspaceRead: async ({ argoSessionId, path: relPath }) => {
-      const rec = store.get(argoSessionId);
-      if (!rec) throw new Error(`WORKSPACE_MISSING: Session ${argoSessionId} not found`);
-      return materializer.readArtifact(rec.workspacePath, relPath);
-    },
-    workspaceWrite: async ({ argoSessionId, path: relPath, content, expectedEtag, sourceTruncated }) => {
-      const rec = store.get(argoSessionId);
-      if (!rec) throw new Error(`WORKSPACE_MISSING: Session ${argoSessionId} not found`);
-      const saved = materializer.writeArtifactChecked(rec.workspacePath, relPath, content, {
-        expectedEtag,
-        sourceTruncated,
-      });
-      const tk = superagent.findTicketBySessionId(argoSessionId);
-      if (tk) {
-        tk.artifacts = materializer.listArtifacts(rec.workspacePath);
-        superagent.upsertTicket(tk);
-        workerPool.syncNode(ticketToPoolNode(tk));
-      }
-      return saved;
-    },
+    workspaceTree: async (argoSessionId) => ({
+      argoSessionId,
+      artifacts: workspaces.requireWorkspace(argoSessionId).list(),
+    }),
+    workspaceRead: async ({ argoSessionId, path }) => workspaces.requireWorkspace(argoSessionId).read(path),
+    workspaceWrite: async ({ argoSessionId, ...input }) => workspaces.requireWorkspace(argoSessionId).write(input),
     identityProfile: async (query) => identity.getProfile(query as ScopeQuery) as unknown as Record<string, unknown>,
     identityAuditList: async (limit = 50) => store.recentAudit(limit),
     ...(pluginManager ? { pluginManager: pluginManager.handlers } : {}),
@@ -1239,13 +1207,10 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
   const handleRequest = createHttpGateway(listenPolicy, authToken, [
     createRpcRoutes({ argoRouter }),
     createRuntimeRoutes({
-      dshVersion,
-      discoverModels,
+      health: () => readHealth('legacy'),
       providerConfig,
       syncPoolFromTickets,
       workerPool,
-      runtimeMode,
-      liveByArgoId,
       applyProviderConfigUpdate,
       runFailure,
       dispatchPoolTicket,
@@ -1266,7 +1231,7 @@ export function apply(ctx: Context, config: ArgoBridgeConfig = {}): void {
       liveByDshId,
     }),
     createRunRoutes({ ensureSession, startRun, runsById, emitRunEvent, persistRun, liveByDshId }),
-    createSessionRoutes({ store, materializer, superagent, liveByArgoId, liveByDshId, reconcileSession }),
+    createSessionRoutes({ store, workspaces, liveByArgoId, liveByDshId, reconcileSession }),
   ]);
 
   const server = cert && key

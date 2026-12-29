@@ -135,6 +135,15 @@ test('Argo gateway HTTP/SSE contract', { timeout: 60_000 }, async (t) => {
   await t.test('idle SSE opens without waiting for the first event', async () => {
     const { result } = await readJson(await handshake(token));
     const health = await readJson(await request('/v1/health', token));
+    const { result: node } = await readJson(await request('/v1/rpc', token, 'POST', {
+      jsonrpc: '2.0', id: 2, method: 'runtime.health', params: {},
+    }));
+    assert.equal(node.persistence.store, 'sqlite-wal');
+    assert.deepEqual(health.workerPool, node.workerPool);
+    assert.equal(health.providerConfigured, node.providerConfigured);
+    assert.equal(health.dshVersion, node.dshVersion);
+    assert.ok(health.capabilities.includes('workspace-write'));
+    assert.ok(node.capabilities.includes('worker_pool'));
     assert.ok(health.dshVersion);
     assert.equal(health.dshVersion, result.dshVersion);
     const idle = await subscribe(token, result.latestSeq);

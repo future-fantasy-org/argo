@@ -1,6 +1,4 @@
-import type { ProviderService } from './providerService.js';
 import {
-  ARGO_PROTOCOL_VERSION,
   type ArgoProviderConfigInput,
   type PoolDispatchParams,
   type PoolWorkerNode,
@@ -9,17 +7,13 @@ import type { ArgoProviderConfigStore } from '../kernel/config.js';
 import type { WorkerPoolManager } from '../kernel/pool.js';
 import type { AuthorizedDocInput } from '../types.js';
 import { type GatewayRoute, readJsonBody, sendJson } from '../host-node/httpGateway.js';
-import type { LiveSessionEntry } from './runTypes.js';
 import type { RunFailureDescriber } from './runFailure.js';
 
 interface Dependencies {
-  dshVersion: string;
-  discoverModels: ProviderService['discoverModels'];
+  health(): Promise<Record<string, unknown>>;
   providerConfig: Pick<ArgoProviderConfigStore, 'getView' | 'testConnection'>;
   syncPoolFromTickets: (spaceId?: string) => void;
   workerPool: Pick<WorkerPoolManager, 'snapshot'>;
-  runtimeMode: 'superagent' | 'readonly';
-  liveByArgoId: ReadonlyMap<string, LiveSessionEntry>;
   applyProviderConfigUpdate: (input: ArgoProviderConfigInput) => ReturnType<ArgoProviderConfigStore['update']>;
   runFailure: RunFailureDescriber;
   dispatchPoolTicket: (params: PoolDispatchParams) => Promise<PoolWorkerNode>;
@@ -27,12 +21,9 @@ interface Dependencies {
 
 export function createRuntimeRoutes(deps: Dependencies): GatewayRoute {
   const {
-    discoverModels,
     providerConfig,
     syncPoolFromTickets,
     workerPool,
-    runtimeMode,
-    liveByArgoId,
     applyProviderConfigUpdate,
     runFailure,
     dispatchPoolTicket,
@@ -40,33 +31,7 @@ export function createRuntimeRoutes(deps: Dependencies): GatewayRoute {
   return async ({ req, res, url, pathname }) => {
     // GET /v1/health
     if (req.method === 'GET' && pathname === '/v1/health') {
-      const { route, models } = await discoverModels();
-      const providerView = await providerConfig.getView();
-      syncPoolFromTickets();
-      const poolSnap = workerPool.snapshot();
-      sendJson(res, 200, {
-        ok: true,
-        mode: 'native-cordis-plugin',
-        protocolVersion: ARGO_PROTOCOL_VERSION,
-        hostProfile: 'node',
-        runtimeMode,
-        dshVersion: deps.dshVersion,
-        permissionMode: runtimeMode === 'readonly' ? 'read-only' : 'workspace-write',
-        providerConfigured: providerView.configured || models.length > 0,
-        capabilities:
-          runtimeMode === 'readonly'
-            ? ['read']
-            : ['workspace-write', 'bash', 'web', 'todo', 'subagent', 'artifacts', 'worker_pool', 'byok.config'],
-        defaultModel: `${route[0]}/${route[1]}`,
-        availableModels: models,
-        activeSessions: liveByArgoId.size,
-        workerPool: {
-          active: poolSnap.activeCount,
-          max: poolSnap.maxWorkers,
-          queued: poolSnap.queuedCount,
-          attention: poolSnap.attentionCount,
-        },
-      });
+      sendJson(res, 200, await deps.health());
       return true;
     }
 

@@ -1,35 +1,33 @@
 import type { SessionRecordStore } from '../store/sessionStore.js';
-import type { SuperAgentStateStore } from '../superagent.js';
-import type { WorkspaceMaterializer } from '../workspace.js';
+import type { WorkspaceAccess } from './workspaceAccess.js';
 import { ARGO_RPC_ERROR_CODES, ArgoRpcDomainError, type SessionReconcileResult } from '../protocol.js';
 import { type GatewayRoute, readJsonBody, sendJson } from '../host-node/httpGateway.js';
 import type { LiveSessionEntry } from './runTypes.js';
 
 interface Dependencies {
   store: SessionRecordStore;
-  materializer: WorkspaceMaterializer;
-  superagent: SuperAgentStateStore;
+  workspaces: WorkspaceAccess;
   liveByArgoId: Map<string, LiveSessionEntry>;
   liveByDshId: Map<string, LiveSessionEntry>;
   reconcileSession: (argoSessionId: string) => SessionReconcileResult;
 }
 
 export function createSessionRoutes(deps: Dependencies): GatewayRoute {
-  const { store, materializer, superagent, liveByArgoId, liveByDshId, reconcileSession } = deps;
+  const { store, workspaces, liveByArgoId, liveByDshId, reconcileSession } = deps;
   return async ({ req, res, url, pathname }) => {
     // GET /v1/sessions/:argoSessionId/files — list workspace files/artifacts
     const filesListMatch = pathname.match(/^\/v1\/sessions\/([^/]+)\/files$/);
     if (req.method === 'GET' && filesListMatch) {
       const argoSessionId = decodeURIComponent(filesListMatch[1]);
-      const rec = store.get(argoSessionId);
-      if (!rec) {
+      const workspace = workspaces.find(argoSessionId);
+      if (!workspace) {
         sendJson(res, 404, { error: 'Session not found' });
         return true;
       }
       sendJson(res, 200, {
         argoSessionId,
-        workspacePath: rec.workspacePath,
-        artifacts: materializer.listArtifacts(rec.workspacePath),
+        workspacePath: workspace.workspacePath,
+        artifacts: workspace.list(),
       });
       return true;
     }
@@ -39,8 +37,8 @@ export function createSessionRoutes(deps: Dependencies): GatewayRoute {
     if ((req.method === 'GET' || req.method === 'PUT') && fileContentMatch) {
       const argoSessionId = decodeURIComponent(fileContentMatch[1]);
       const relPath = url.searchParams.get('path') || '';
-      const rec = store.get(argoSessionId);
-      if (!rec) {
+      const workspace = workspaces.find(argoSessionId);
+      if (!workspace) {
         sendJson(res, 404, { error: 'Session not found' });
         return true;
       }
@@ -55,15 +53,12 @@ export function createSessionRoutes(deps: Dependencies): GatewayRoute {
           sourceTruncated?: boolean;
         }>(req);
         try {
-          const saved = materializer.writeArtifactChecked(rec.workspacePath, relPath, body.content ?? '', {
-            expectedEtag: body.expectedEtag,
-            sourceTruncated: body.sourceTruncated,
+          const saved = workspace.write({
+            path: relPath,
+            content: body?.content,
+            expectedEtag: body?.expectedEtag,
+            sourceTruncated: body?.sourceTruncated,
           });
-          const ticket = superagent.findTicketBySessionId(argoSessionId);
-          if (ticket) {
-            ticket.artifacts = materializer.listArtifacts(rec.workspacePath);
-            superagent.upsertTicket(ticket);
-          }
           sendJson(res, 200, saved);
         } catch (err) {
           if (err instanceof ArgoRpcDomainError) {
@@ -80,7 +75,7 @@ export function createSessionRoutes(deps: Dependencies): GatewayRoute {
         }
         return true;
       }
-      const file = materializer.readArtifact(rec.workspacePath, relPath);
+      const file = workspace.read(relPath);
       sendJson(res, 200, file);
       return true;
     }
