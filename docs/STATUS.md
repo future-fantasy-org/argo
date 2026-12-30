@@ -27,8 +27,8 @@ Argo 已完成 **统一运行时协议与内核模块化**、**macOS 与 Windows
 | **纯 JS LLM 客户端** | [`runtime/src/kernel/llmClient.ts`](../runtime/src/kernel/llmClient.ts) | **已落地** | 基于注入 `HostFetch` 的 Anthropic / OpenAI 兼容客户端，支持工具调用，零 Node 依赖 |
 | **轻量嵌入式宿主（`host-embedded`）** | [`runtime/src/host-embedded/`](../runtime/src/host-embedded/index.ts) | **已降级为轻对话/离线演示模式** | 零 Node 依赖的极简 LLM 循环 + 3 个基础文本文件工具（非真实 DSH）；保留作无网关演示兜底，停止 WASM 虚拟 Bash/QuickJS 工具箱投入（[#59](https://github.com/future-fantasy-org/argo/issues/59)） |
 | **移动端视图投影** | [`runtime/src/mobileProjection.ts`](../runtime/src/mobileProjection.ts) / [`mobileTicket.ts`](../runtime/src/mobileTicket.ts) | **已落地** | 服务端计算移动端状态、星舟摘要与 `allowedActions`，供 `GET /:id?view=mobile` 与移动端消费 |
-| **DSH Cordis 插件与 Node 宿主** | [`runtime/src/plugin/index.ts`](../runtime/src/plugin/index.ts) / [`launcher.ts`](../runtime/src/launcher.ts) | **已落地（持续拆分中）** | 同时暴露 `/v1/*`、`/v1/rpc`、`/v1/config`、`/v1/pool/*` 与 SSE 事件流；`plugin/index.ts` 仍在逐步向 `kernel/` 收敛 |
-| **单库 SQLite（WAL）持久化** | — | **待实施** | 当前仍使用工作区目录与本地 JSON 状态文件（`store.ts`、`identity.ts`），尚未迁移到统一 SQLite（WAL）事件溯源库 |
+| **DSH Cordis 插件与 Node 宿主** | [组装入口](../runtime/src/plugin/index.ts) · [HTTP 网关](../runtime/src/host-node/httpGateway.ts) · [JSON-RPC 与 SSE](../runtime/src/plugin/rpcRoutes.ts) | **已落地** | 网关统一处理鉴权、跨域、错误与路由分派。模型配置、工具守卫、会话事件各自独立。 |
+| **SQLite WAL 与节点路由** | [数据库](../runtime/src/store/sqliteDatabase.ts) · [节点选择](../runtime/src/host-node/nodeRouting.ts) | **已落地** | 持久化会话、运行记录、工单、身份、节点和事件。支持旧状态导入、重启恢复与按序号重放。工作区文件、DSH Profile 和宿主凭据单独管理。 |
 
 ---
 
@@ -39,9 +39,9 @@ Argo 已完成 **统一运行时协议与内核模块化**、**macOS 与 Windows
 | **macOS**（迁移参照） | [`macos/`](../macos/README.md) · SwiftUI + AppKit (Swift 6) | **已端内集成**：`bundle-app.sh --with-runtime` 内嵌便携 Node 24 + DSH | 首页直达工作台，支持 Main/Side chats、选资料、流式步骤、文件画布预览/编辑/保存、停止、签收、航海图两组五项、菜单栏与快速面板 | `swift run ArgoCoreTests` 通过；XCUITest（[`DesktopUI.swift`](../acceptance/apple/DesktopUI.swift)）在 CI 上以独立包、随包 DSH 和回环模型替身跑通实时交付、预览与签收，见[验收记录](../acceptance/issue-26-results.md) |
 | **Windows**（对齐 macOS） | [`windows/`](../windows/README.md) · C# + WinUI 3 (.NET 8) | **已端内集成**：`DshRuntimeSupervisor` 托管随包便携 `node.exe` + DSH | 独立包已支持拉起内嵌运行时并进入聊天工作台、预览/保存/签收；模型配置和重试按会话校验，发送失败会区分缺少密钥、鉴权失败、模型或配置、网络、服务端错误并给出对应恢复入口；部分旧入口仍在持续收敛 | `Argo.Core.Tests` 检查错误分类和草稿隔离；Windows Server 2025 UIA（[`windows.ps1`](../acceptance/windows.ps1)）检查真实窗口，以及零环境变量下从失败横幅进入设置、保存模型配置后重试同一工单的落盘交付；[验收记录](../acceptance/issue-26-results.md) 区分回环模型与真实推理 |
 | **Web**（宽/窄对齐双源） | [`web/`](../web/README.md) · React 19 + TS + Vite | **网关模式已通**；纯静态 Worker 嵌入式运行时待接入 | 支持桌面宽屏（1366×768）与移动窄屏（390×844）双布局，并行多会话同名文件隔离预览与签收已跑通 | `npm run check && npm test && npm run build` 通过；[Playwright](../acceptance/web.playwright.mjs) 检查 1280×650、1324×614、1366×768、1440×900、390×844，以及多会话同名文件隔离 |
-| **macOS / Windows**（Electron 默认发布，v0.3.0） | [`desktop/`](../desktop/README.md) · Electron + `web/` 的 React 工作台 | **已端内集成**：`RuntimeSupervisor` 托管单个便携 Node 24 + DSH；BYOK 密钥经 launcher 私有 IPC 存入 Keychain / DPAPI | 共享 React 工作台经 preload 桥接桌面传输与交付闭环；首次启动通过密码框验证并保存 API Key，已配置用户直达工作台；系统集成提供托盘、应用菜单、全局快捷键、QuickPanel、原生文件对话框与系统凭据；输出 macOS arm64 DMG 与 Windows x64 ZIP | Linux CI（[`desktop.yml`](../.github/workflows/desktop.yml)）运行 Electron 全量测试、共享工作台双视口验收与[真实 DSH 交付闭环](../acceptance/electron.playwright.mjs)；发布前由[安装包验收脚本](../acceptance/desktop-package.mjs)在 macOS / Windows 执行机验证干净安装、重启恢复与隔离迁移回退 |
-| **iOS**（移动基准） | [`ios/`](../ios/README.md) · SwiftUI (iOS 17+) | **端内独立运行时 MVP 已落地**（`0x0 Headless WKWebView` + `argo-embedded.js` + `KeychainSecretStore` + `RuntimeBundleResolver`），保留可选外部网关模式 | 默认走端内独立运行（BYOK `Base URL + API Key`），支持 `RuntimeBundleResolver` 自动回滚、工作区文件交付与签收；同时兼容外部网关 | `swift run ArgoIOSCoreTests` 通过；iOS 模拟器 XCUITest（[`MobileUI.swift`](../acceptance/apple/MobileUI.swift)）走网关交付闭环 |
-| **Android**（对齐 iOS） | [`android/`](../android/README.md) · Kotlin + Compose (API 26+) | **统一抽象层与 `EmbeddedRuntimeHost` 已落地**（`RuntimeBundleResolver` + `assets/argo/argo-embedded.js` + `ArgoRuntimeTransport`），默认端内执行并可切换远程网关；`ForegroundService` 保活待接入 | 已按 iOS 基准完成对话首页、侧栏、弹层、星舟与航海图对齐；`ArgoRuntimeTransport` 统一网关与端内宿主抽象 | `./gradlew testDebugUnitTest assembleDebug` 通过（含 `RuntimeBundleResolverTest`）；[仪器测试](../acceptance/android.sh) 在 Android 模拟器上检查端内宿主与网关交付 |
+| **macOS / Windows**（Electron 自 v0.3.0 起默认发布） | [`desktop/`](../desktop/README.md) · Electron + `web/` 的 React 工作台 | **已端内集成**：`RuntimeSupervisor` 托管单个便携 Node 24 + DSH；BYOK 密钥经 launcher 私有 IPC 存入 Keychain / DPAPI | 支持切换本机和远程节点，按节点隔离工作台状态，并通过插件面板管理 DSH 插件；首次启动通过密码框验证并保存 API Key，已配置用户直达工作台；系统集成提供托盘、应用菜单、全局快捷键、QuickPanel、原生文件对话框与系统凭据；输出 macOS arm64 DMG 与 Windows x64 ZIP | Linux CI（[`desktop.yml`](../.github/workflows/desktop.yml)）运行 Electron 全量测试、共享工作台双视口验收与[真实 DSH 交付闭环](../acceptance/electron.playwright.mjs)；发布前由[安装包验收脚本](../acceptance/desktop-package.mjs)在 macOS / Windows 执行机验证干净安装、重启恢复与隔离迁移回退 |
+| **iOS** | [SwiftUI](../ios/README.md) | 默认连接远程节点，使用 Keychain 保存凭据 | 支持事件重放、审批、画布预览和签收，离线可选轻演示 | 在 ios 目录运行 `swift run ArgoIOSCoreTests`，模拟器验收见 [Apple 测试](../acceptance/apple/) |
+| **Android** | [Jetpack Compose](../android/README.md) | 默认连接远程节点，使用 Android Keystore 保护凭据 | 支持事件重放、审批、画布预览和签收，离线可选轻演示 | 在 android 目录运行 `./gradlew testDebugUnitTest`，另有[模拟器验收](../acceptance/android.sh) |
 
 > 详细对比与各端源码入口见 [五端能力对照矩阵](verification/platform-matrix.md)；最近一次五端实机/模拟器验收证据见 [`acceptance/issue-9-results.md`](../acceptance/issue-9-results.md)。
 
@@ -60,21 +60,17 @@ Argo 已完成 **统一运行时协议与内核模块化**、**macOS 与 Windows
 
 ---
 
-## 5. 已知缺口与下一阶段重点
+## 5. 架构变更与待验收项
 
-桌面迁移见 #41–#46，系统钥匙串桥接与候选包加固见 #49，图标统一与双端安装包验收见 #51。**#53 已补齐首次启动 API Key 密码框配置与隔离升级回退验收，并将默认桌面发布切换为 Electron（v0.3.0），后续功能合并按 `v0.3.1`、`v0.3.2` 自动递增**，同时保留 `desktop=native` 原生回退构建入口。
+[v0.3.2 预发布版](https://github.com/future-fantasy-org/argo/releases/tag/v0.3.2) 已包含以下变更。
 
-按最新架构收敛决策（[#55](https://github.com/future-fantasy-org/argo/issues/55)），下一阶段核心任务如下：
+| 卡片 | 已实现 | 仍需跟进 |
+| --- | --- | --- |
+| [#56](https://github.com/future-fantasy-org/argo/issues/56) · [#61](https://github.com/future-fantasy-org/argo/issues/61) | SQLite WAL、远程节点、Bearer 鉴权、TLS 和断线重放 | 在生产网络验证 HTTPS 代理、备份恢复和长期运行。参见[自托管说明](../runtime/SELF-HOST.md)。 |
+| [#57](https://github.com/future-fantasy-org/argo/issues/57) | 持久化 Profile、内置 pnpm、插件热加载、安装日志和构建脚本审批 | 持续验证第三方插件兼容性。 |
+| [#58](https://github.com/future-fantasy-org/argo/issues/58) | Electron 本机与远程节点切换、插件管理和交付闭环 | DSH 自定义 UI 插件槽位和隔离的 WebContentsView 承载。 |
+| [#59](https://github.com/future-fantasy-org/argo/issues/59) | 原生远程工作台、审批和签收。系统提醒依赖连接存活及通知授权。 | 应用挂起或终止时的 APNs 与 FCM 推送。 |
 
-1. **唯一真内核 + 远程/云端节点 + SQLite WAL（[#56](https://github.com/future-fantasy-org/argo/issues/56)）**：
-   - 将 `argo-host-node` 迁移至单库 **SQLite（WAL）** 持久化，支持崩溃重启 `reconcile` 与跨网络 `fromSeq` 事件重放；
-   - 实现 `Local / Remote` 节点路由与自托管 Docker 安全远程接入（Token + TLS / Tailscale），打通 7×24 云端/自托管 Worker；
-   - 继续拆解 `runtime/src/plugin/index.ts` 遗留大文件。
-2. **DSH 插件管理集成（[#57](https://github.com/future-fantasy-org/argo/issues/57)）**：
-   - 将 `launcher.ts` 演进为持久化应用级 Profile，随包内置便携 `pnpm.cjs`，启用 `@deepseek-ai/dsh-plugin-manager` 与 HMR，并桥接到 `argo-rpc` `plugin.*` 及 `pendingBuilds` 构建脚本审批。
-3. **Electron 桌面增强（[#58](https://github.com/future-fantasy-org/argo/issues/58)）**：
-   - 在已发布的 Electron + React 桌面端上补齐本机/远程节点一键切换、DSH 插件管理入口及 DSH UI 插件承载位。
-4. **移动端纯原生远控收敛 & 降级 `host-embedded`（[#59](https://github.com/future-fantasy-org/argo/issues/59)）**：
-   - iOS / Android 彻底放弃本地跑完整 DSH / WASM 工具箱，聚焦远程/云端 `argo-host-node` 连接、断线 `fromSeq` 恢复、推送审批与画布签收；`host-embedded` 降级为无网关轻对话/离线演示模式。
-5. **远期预留（本阶段暂不动手）**：
-   - L3 个人认知工作流（Session 版本化 Fork/Diff/Cherry-pick/Semantic Merge、显式 Context 面板、Worker 转正/休眠、Personal Taste & Domain Tags）与 L2b ACP Client Adapter。
+[#67](https://github.com/future-fantasy-org/argo/issues/67) 补充网关模块拆分和容器重建测试。运行时回归测试使用隔离凭据和回环模型。线上模型与生产推送需要单独验收。
+
+L3 个人认知工作流及 L2b ACP Client Adapter 保持[远期规划](architecture/five-platform-architecture.md)。
