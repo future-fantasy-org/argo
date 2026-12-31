@@ -132,6 +132,27 @@ test('Argo gateway HTTP/SSE contract', { timeout: 60_000 }, async (t) => {
     }
   });
 
+  await t.test('idle SSE opens without waiting for the first event', async () => {
+    const { result } = await readJson(await handshake(token));
+    const health = await readJson(await request('/v1/health', token));
+    const { result: node } = await readJson(await request('/v1/rpc', token, 'POST', {
+      jsonrpc: '2.0', id: 2, method: 'runtime.health', params: {},
+    }));
+    assert.equal(node.persistence.store, 'sqlite-wal');
+    assert.deepEqual(health.workerPool, node.workerPool);
+    assert.equal(health.providerConfigured, node.providerConfigured);
+    assert.equal(health.dshVersion, node.dshVersion);
+    assert.ok(health.capabilities.includes('workspace-write'));
+    assert.ok(node.capabilities.includes('worker_pool'));
+    assert.ok(health.dshVersion);
+    assert.equal(health.dshVersion, result.dshVersion);
+    const idle = await subscribe(token, result.latestSeq);
+    await update('live-after-idle');
+    const [event] = await readEvents(idle, 1, checkSecrets);
+    assert.equal(event.model, 'live-after-idle');
+    assert.ok(event.seq > result.latestSeq);
+  });
+
   await t.test('replays only missed events in order after disconnect', async () => {
     const { jsonrpc, id, result } = await readJson(await handshake(token));
     assert.equal(jsonrpc, '2.0');
@@ -152,4 +173,38 @@ test('Argo gateway HTTP/SSE contract', { timeout: 60_000 }, async (t) => {
     const final = await readJson(await handshake(token));
     assert.equal(final.result.latestSeq, replay[1].seq);
   });
+});
+
+test('HTTP route groups preserve scoped writes and reject unknown paths', { timeout: 60_000 }, async (t) => {
+  const token = randomUUID();
+  const baseUrl = await startGateway(t, token);
+  async function request(path, method = 'GET', body, expected = 200) {
+    const response = await fetch(baseUrl + path, {
+      method,
+      headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(5000),
+    });
+    assert.equal(response.status, expected, method + ' ' + path);
+    return response.json();
+  }
+
+  const goal = await request('/v1/agent/goals', 'POST', {
+    orgId: 'alpha', spaceId: 'work', title: 'Initial',
+  });
+  const target = '/v1/agent/goals/' + encodeURIComponent(goal.id);
+  await request(target + '?orgId=alpha&spaceId=other', 'PATCH', { title: 'Blocked' }, 404);
+  const updated = await request(target + '?orgId=beta&spaceId=work', 'PATCH', {
+    orgId: 'alpha', title: 'Updated',
+  });
+  assert.equal(updated.title, 'Updated');
+  const instructions = '/v1/agent/feed-instructions?orgId=alpha&spaceId=work&actorId=';
+  await request(instructions + 'first', 'PUT', { actorId: 'second', instructions: 'Private' });
+  assert.equal((await request(instructions + 'first')).instructions, '');
+  assert.equal((await request(instructions + 'second')).instructions, 'Private');
+  for (const path of ['/v1/runs/start', '/v1/sessions/ask', '/v1/superagent/tickets']) {
+    await request(path, 'POST', {}, 400);
+  }
+  await request('/v1/sessions/unknown/files', 'GET', undefined, 404);
+  assert.deepEqual(await request('/v1/unknown', 'GET', undefined, 404), { error: 'Not found' });
 });

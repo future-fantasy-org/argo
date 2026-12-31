@@ -14,6 +14,6 @@ COPY --from=build /app/node_modules ./node_modules
 COPY config ./config
 RUN mkdir /data && chown node:node /data
 USER node
-ENV ARGO_RUNTIME_HOST=0.0.0.0 ARGO_RUNTIME_PORT=4310 ARGO_RUNTIME_DATA_DIR=/data
+ENV ARGO_RUNTIME_HOST=0.0.0.0 ARGO_RUNTIME_PORT=4310 ARGO_RUNTIME_DATA_DIR=/data DSH_HOME=/data/dsh
 EXPOSE 4310
 CMD ["node", "dist/launcher.js"]

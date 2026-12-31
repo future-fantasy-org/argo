@@ -1,0 +1,27 @@
+name: Self-hosted gateway
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'runtime/**'
+      - '.github/workflows/self-host.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  compose:
+    name: Docker Compose recovery
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Build the node, authenticate and verify state after recreation
+        working-directory: runtime
+        run: bash scripts/check-self-host.sh
