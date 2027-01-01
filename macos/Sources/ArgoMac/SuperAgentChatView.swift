@@ -19,6 +19,16 @@ private enum RightDrawerMode: Equatable {
 /// - Right (contextual): Smoothly switches between 4-tab `AgentInspectorDrawer` (Activity / Approvals /
 ///   Identity: SOUL & MEMORY / Inbox) and full Muse Document/Artifact/SOUL/MEMORY Canvas with `Save`.
 struct SuperAgentChatView: View {
+    private static let chatListWidth: CGFloat = 224
+    private static let dividerWidth: CGFloat = 1
+    private static let centerMinWidth: CGFloat = 420
+    private static let centerMinWidthWithDrawer: CGFloat = 320
+    private static let inspectorMinWidth: CGFloat = 340
+    private static let inspectorIdealWidth: CGFloat = 360
+    private static let inspectorMaxWidth: CGFloat = 390
+    private static let previewMinWidth: CGFloat = 460
+    private static let previewIdealWidth: CGFloat = 660
+
     @Bindable var store: ArgoStore
     var onConvertToWork: (WorkDraftPrefill) -> Void
 
@@ -56,37 +66,8 @@ struct SuperAgentChatView: View {
     }
 
     var body: some View {
-        HStack(spacing: 0) {
-            // 1. Left Chat Column: Search + Main chat + Side chats (+)
-            if showChatList && !canvasFullscreen {
-                chatListSidebar
-                    .frame(width: 224)
-                Divider().overlay(ArgoPalette.line)
-            }
-
-            // 2. Center Primary Chat Canvas with Floating Animated Mascot Pill
-            if !canvasFullscreen {
-                centerChatCanvas
-                    .frame(
-                        minWidth: rightDrawer == .hidden ? 420 : 320,
-                        maxWidth: .infinity,
-                        maxHeight: .infinity
-                    )
-            }
-
-            // 3. Right Contextual Drawer: Argo Nautical Chart OR Markdown/HTML/CSV/SOUL/MEMORY Preview
-            if rightDrawer != .hidden {
-                if !canvasFullscreen {
-                    Divider().overlay(ArgoPalette.line)
-                }
-                rightContextualPane
-                    .frame(
-                        minWidth: rightDrawer == .inspector ? 340 : 460,
-                        idealWidth: rightDrawer == .inspector ? 360 : 660,
-                        maxWidth: canvasFullscreen ? .infinity : (rightDrawer == .inspector ? 390 : .infinity),
-                        maxHeight: .infinity
-                    )
-            }
+        GeometryReader { proxy in
+            workbenchContent(availableWidth: proxy.size.width)
         }
         .background(ArgoPalette.paper)
         .task {
@@ -96,6 +77,55 @@ struct SuperAgentChatView: View {
                 store.selectedTicketId = store.mainChatTicket?.id ?? store.spaceSuperagentTickets.first?.id
             }
         }
+    }
+
+    private func workbenchContent(availableWidth: CGFloat) -> some View {
+        let hasRightDrawer = rightDrawer != .hidden
+        let isInspector = rightDrawer == .inspector
+        let rightDrawerMinWidth = isInspector ? Self.inspectorMinWidth : Self.previewMinWidth
+        let rightDrawerIdealWidth = isInspector ? Self.inspectorIdealWidth : Self.previewIdealWidth
+        let rightDrawerMaxWidth: CGFloat = (isInspector && !canvasFullscreen) ? Self.inspectorMaxWidth : .infinity
+        let minWidthWithChatList = Self.chatListWidth
+            + Self.dividerWidth
+            + Self.centerMinWidthWithDrawer
+            + Self.dividerWidth
+            + rightDrawerMinWidth
+        let canShowChatList = !hasRightDrawer || availableWidth >= minWidthWithChatList
+        let showsChatList = !canvasFullscreen && showChatList && canShowChatList
+
+        return HStack(spacing: 0) {
+            // 1. Left Chat Column: Search + Main chat + Side chats (+)
+            if showsChatList {
+                chatListSidebar
+                    .frame(width: Self.chatListWidth)
+                Divider().overlay(ArgoPalette.line)
+            }
+
+            // 2. Center Primary Chat Canvas with Floating Animated Mascot Pill
+            if !canvasFullscreen {
+                centerChatCanvas(canShowChatList: canShowChatList)
+                    .frame(
+                        minWidth: hasRightDrawer ? Self.centerMinWidthWithDrawer : Self.centerMinWidth,
+                        maxWidth: .infinity,
+                        maxHeight: .infinity
+                    )
+            }
+
+            // 3. Right Contextual Drawer: Argo Nautical Chart OR Markdown/HTML/CSV/SOUL/MEMORY Preview
+            if hasRightDrawer {
+                if !canvasFullscreen {
+                    Divider().overlay(ArgoPalette.line)
+                }
+                rightContextualPane
+                    .frame(
+                        minWidth: rightDrawerMinWidth,
+                        idealWidth: rightDrawerIdealWidth,
+                        maxWidth: rightDrawerMaxWidth,
+                        maxHeight: .infinity
+                    )
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
 
     // =========================================================================
@@ -254,7 +284,7 @@ struct SuperAgentChatView: View {
     // MARK: - 2. Center Chat Canvas + Floating Mascot Pill + Bottom Pill Composer
     // =========================================================================
 
-    private var centerChatCanvas: some View {
+    private func centerChatCanvas(canShowChatList: Bool) -> some View {
         ZStack(alignment: .top) {
             VStack(spacing: 0) {
                 // Message Stream
@@ -445,28 +475,31 @@ struct SuperAgentChatView: View {
 
             // Top Floating Overlay Bar: Left sidebar toggle + Center Animated Argo Mascot Pill
             HStack(alignment: .top) {
-                Button {
-                    withAnimation(.easeInOut(duration: 0.16)) {
-                        showChatList.toggle()
-                    }
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "line.3.horizontal")
-                            .font(.system(size: 12))
-                        if !showChatList {
-                            Text("Chats")
-                                .font(.system(size: 12, weight: .medium))
+                if canShowChatList {
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.16)) { showChatList.toggle() }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "line.3.horizontal")
+                                .font(.system(size: 12))
+                            if !showChatList {
+                                Text("Chats")
+                                    .font(.system(size: 12, weight: .medium))
+                            }
                         }
+                        .foregroundStyle(ArgoPalette.secondary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(.ultraThinMaterial)
+                        .clipShape(Capsule())
                     }
-                    .foregroundStyle(ArgoPalette.secondary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(.ultraThinMaterial)
-                    .clipShape(Capsule())
+                    .buttonStyle(.plain)
+                    .padding(.top, 12)
+                    .padding(.leading, 14)
+                } else {
+                    Color.clear.frame(width: 44, height: 1)
+                        .padding(.leading, 14)
                 }
-                .buttonStyle(.plain)
-                .padding(.top, 12)
-                .padding(.leading, 14)
 
                 Spacer()
 
