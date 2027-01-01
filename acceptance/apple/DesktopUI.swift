@@ -1,4 +1,5 @@
 import AppKit
+import SQLite3
 import XCTest
 
 /// The 1280×820 window as macOS squeezes it into the visible frame of a 1024×768 display (#34).
@@ -84,6 +85,34 @@ final class DesktopUI: XCTestCase {
             Thread.sleep(forTimeInterval: 0.25)
         }
         XCTAssertEqual(input.value as? String, prompt, "Composer failed to receive exact prompt after foreground + IME-safe fallback")
+    }
+
+    private func assertSignedOffSideTicket(in dataDir: URL, prompt: String, file: StaticString = #filePath, line: UInt = #line) {
+        var db: OpaquePointer?
+        defer { if let db { _ = sqlite3_close(db) } }
+        let openCode = sqlite3_open_v2(dataDir.appendingPathComponent("argo.sqlite").path, &db, SQLITE_OPEN_READONLY, nil)
+        guard openCode == SQLITE_OK, let openDB = db else {
+            XCTFail("Failed to open argo.sqlite read-only (SQLite code \(openCode))", file: file, line: line)
+            return
+        }
+        _ = sqlite3_busy_timeout(openDB, 1000)
+        let sql = "SELECT json_extract(document, '$.prompt') FROM tickets WHERE stage='ended' AND json_extract(document, '$.chatKind')='side' AND json_extract(document, '$.outcome')='completed'"
+        var stmt: OpaquePointer?
+        defer { if let stmt { _ = sqlite3_finalize(stmt) } }
+        let prepareCode = sqlite3_prepare_v2(openDB, sql, -1, &stmt, nil)
+        guard prepareCode == SQLITE_OK, let prepared = stmt else {
+            XCTFail("Failed to prepare signed-off ticket query (SQLite code \(prepareCode))", file: file, line: line)
+            return
+        }
+        var stepCode = sqlite3_step(prepared)
+        while stepCode == SQLITE_ROW {
+            if let text = sqlite3_column_text(prepared, 0), String(cString: text) == prompt { return }
+            stepCode = sqlite3_step(prepared)
+        }
+        let reason = stepCode == SQLITE_DONE
+            ? "Expected signed-off Side ticket in argo.sqlite with stage=ended and outcome=completed"
+            : "Failed stepping signed-off ticket query (SQLite code \(stepCode))"
+        XCTFail(reason, file: file, line: line)
     }
 
     /// Launches the bundled Argo.app against a fresh runtime data directory.
@@ -228,27 +257,7 @@ final class DesktopUI: XCTestCase {
         // 5. Sign off delivery and verify Side ticket transitions to ended/completed
         approval.click()
         XCTAssertTrue(approval.waitForNonExistence(timeout: 10), "ticket.approve should disappear after sign-off")
-
-        let ticketsFile = data.appendingPathComponent("superagent-tickets.json")
-        var verifiedCompleted = false
-        let stateDeadline = Date().addingTimeInterval(10)
-        while Date() < stateDeadline {
-            if let raw = try? Data(contentsOf: ticketsFile),
-               let arr = try? JSONSerialization.jsonObject(with: raw) as? [[String: Any]] {
-                if arr.contains(where: { ticket in
-                    let isSide = (ticket["chatKind"] as? String) == "side"
-                        || (ticket["prompt"] as? String)?.contains("check9win.md") == true
-                    return isSide
-                        && (ticket["stage"] as? String) == "ended"
-                        && (ticket["outcome"] as? String) == "completed"
-                }) {
-                    verifiedCompleted = true
-                    break
-                }
-            }
-            Thread.sleep(forTimeInterval: 0.25)
-        }
-        XCTAssertTrue(verifiedCompleted, "Expected signed-off Side ticket in superagent-tickets.json to have stage=ended and outcome=completed")
+        assertSignedOffSideTicket(in: data, prompt: prompt)
         attachScreenshot("06-approved", app: app)
     }
 
