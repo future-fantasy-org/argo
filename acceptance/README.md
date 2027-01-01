@@ -15,7 +15,7 @@
 | --- | --- | --- |
 | Web、iOS、Android 的 CI 网关 | [HTTP 夹具](fixture-gateway.mjs) 提供固定数据，客户端实际运行并点击、轮询、预览、签收 | 真实模型推理、工具执行、设备端离线能力 |
 | Windows 的 `-TestModel` | 真实 WinUI、独立 Node 和 DSH，回环测试服务只扮演外部模型。DSH 工具写入工作区 | 外部提供商、真实用户配置、服务端限流及错误 |
-| macOS（CI，回环模型替身） | 独立应用启动、DSH 在线、空态、导航，以及随包 DSH 写文件、画布预览、签收与 `ended/completed` | 外部提供商、真实用户配置；更窄显示器上的布局（#34） |
+| 原生 macOS（CI，回环模型替身） | 独立应用启动、DSH 在线、空态、导航、默认窗口与 1024×674 pt 窄窗下的航海图开关，以及随包 DSH 写文件、画布预览、签收与 `ended/completed` | 外部提供商、真实用户配置、不同物理显示器和缩放模式 |
 | 本地真实网关 | 在完整 DSH 上执行工具并验证文件、预览与签收 | 网关运行在电脑时，移动端与浏览器仍依赖该电脑 |
 | Electron 候选包（macOS、Windows 执行机，回环模型替身） | 从 DMG / ZIP 安装后启动：签名、应用图标、托盘与全局快捷键、快速面板、窄窗航海图、中文输入、Keychain / DPAPI 存取且无明文密钥文件、随包 DSH 交付、编辑保存、签收、重启恢复与宿主退出 | 外部提供商、真实用户数据迁移、覆盖安装升级 |
 | Android WebView | 独立验证运行时启动、未授权失败、文件读写和配置脱敏 | 实体设备推理、后台保活与系统回收 |
@@ -84,9 +84,13 @@ TEST_RUNNER_ARGO_RUNTIME_PORT=14310 xcodebuild test \
 
 在可交互的已登录桌面运行 [DesktopUI](apple/DesktopUI.swift)。真实执行用例会检查 `check9win.md` 的磁盘正文为 1159、画布内独立的 1159、预览和编辑按钮、关闭后可点击的签收按钮，以及 `ended/completed` 的最终记录。只做启动和交互检查时去掉 `TEST_RUNNER_ARGO_LIVE_UI=1`。
 
-真实执行有两种模型来源。设置 `TEST_RUNNER_ARGO_LLM_BASE_URL`、`TEST_RUNNER_ARGO_LLM_API_KEY` 和 `TEST_RUNNER_ARGO_LLM_MODEL` 时，应用把这几个变量交给随包运行时，使用[本机模型替身](test-anthropic-model.mjs)，工作流采用这种方式，只需要回环地址；不设置时沿用这台电脑上已登录的模型账号，会消耗真实用量。替身只应答固定的 913 + 246 验收提示，其余提示会被拒绝。
+启用 `TEST_RUNNER_ARGO_LIVE_UI=1` 后，按下面的命令把 `TEST_RUNNER_ARGO_LLM_BASE_URL` 指向[本机模型替身](test-anthropic-model.mjs)，并设置测试密钥和模型名。DesktopUI 收到地址和密钥后会把 DSH 路由固定为 `argo-byok` 和指定模型，避免优先选中本机已登录的账号。CI 使用这种方式。替身只应答固定的 913 + 246 验收提示。
 
-应用默认窗口是 1280×820，显示器更小时右侧抽屉会被裁切（见 #34）。CI 先用 `displayplacer` 切到不小于 1280×900 的显示模式再运行。
+**未提供测试地址和密钥时，实时用例可能使用已登录的模型账号并消耗真实额度。** 只检查航海图时可省略 `TEST_RUNNER_ARGO_LIVE_UI`，并为 `xcodebuild test` 添加 `-only-testing:DesktopUI/DesktopUI/testNarrowWindowNauticalChart`。
+
+CI 用 `displayplacer` 为默认的 1280×820 pt 窗口预留空间。[UI04 窄窗回归](../docs/verification/ui-parity.md#按操作验收) 会在主会话里留下草稿，把窗口拖到 1024×674 pt，再打开星舟、切到「船舱」并点击「关闭航海图」。用例检查实际窗口尺寸、按钮边界与可点击性，以及关闭后会话列和草稿是否恢复。初始窗口够大时，还会检查 1024×768 pt 和开着航海图拖宽的情况。
+
+签收后，[DesktopUI 的签收断言](apple/TicketStoreAssertions.swift) 只读本次测试隔离目录里的 `argo.sqlite`，按完整提示词核对 Side 工单已进入 `ended/completed`。
 
 ```bash
 node acceptance/test-anthropic-model.mjs &        # 读取输出里的 baseUrl
