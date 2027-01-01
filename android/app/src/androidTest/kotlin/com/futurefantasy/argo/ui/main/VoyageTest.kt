@@ -1,8 +1,11 @@
 package com.futurefantasy.argo.ui.main
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import kotlin.math.abs
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -82,5 +85,36 @@ class VoyageTest {
         inPanel(editor).assertTextContains("上午十点提醒我")
         inPanel(hasText("组织/空间规范")).performClick()
         inPanel(hasContentDescription("编辑组织/空间规范")).assertTextContains("ORG / SPACE SOUL", substring = true)
+    }
+
+    @Test
+    fun draggingWhileGoalInputsAreFocusedDoesNotShakeSheet() {
+        openTab("目标")
+        inPanel(hasContentDescription("目标标题…")).performTextInput("好")
+        inPanel(hasContentDescription("说明与衡量口径…")).performTextInput("好")
+        val baselineTop = ui.onNodeWithText("Argo 助手 · 航海图").fetchSemanticsNode().boundsInRoot.top
+        inPanel(hasContentDescription("说明与衡量口径…")).performTouchInput {
+            down(center)
+            moveBy(Offset(0f, -24f))
+            moveBy(Offset(0f, 18f))
+            moveBy(Offset(0f, -12f))
+            up()
+        }
+        ui.mainClock.autoAdvance = false
+        try {
+            repeat(25) { frame ->
+                ui.mainClock.advanceTimeByFrame()
+                val top = ui.onNodeWithText("Argo 助手 · 航海图").fetchSemanticsNode().boundsInRoot.top
+                assertTrue(
+                    "Sheet header moved on frame $frame: baseline=$baselineTop actual=$top",
+                    abs(top - baselineTop) < 0.5f,
+                )
+            }
+        } finally {
+            ui.mainClock.autoAdvance = true
+        }
+        inPanel(hasContentDescription("目标标题…")).assertTextContains("好")
+        inPanel(hasContentDescription("说明与衡量口径…")).assertTextContains("好")
+        inPanel(hasText("创建目标")).assertIsEnabled()
     }
 }
