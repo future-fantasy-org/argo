@@ -1,8 +1,24 @@
 import AppKit
 import XCTest
 
+/// The 1280×820 window as macOS squeezes it into the visible frame of a 1024×768 display (#34).
+private let narrowWindowSize = CGSize(width: 1024, height: 674)
+
 @MainActor
 final class DesktopUI: XCTestCase {
+    /// App launched by the narrow-window run and its original window size. `tearDown` puts the window back even
+    /// when a failed assertion ends that test early: SwiftUI restores the persisted frame on the next launch.
+    private var narrowRun: (app: XCUIApplication, restoreSize: CGSize?)?
+
+    override func tearDown() {
+        if let run = narrowRun, run.app.state != .notRunning {
+            if let size = run.restoreSize { resizeWindow(of: run.app, to: size) }
+            run.app.terminate()
+        }
+        narrowRun = nil
+        super.tearDown()
+    }
+
     private func attachScreenshot(_ name: String, app: XCUIApplication) {
         let shot = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
         shot.name = name
@@ -70,8 +86,8 @@ final class DesktopUI: XCTestCase {
         XCTAssertEqual(input.value as? String, prompt, "Composer failed to receive exact prompt after foreground + IME-safe fallback")
     }
 
-    func testBundledDSH() throws {
-        continueAfterFailure = false
+    /// Launches the bundled Argo.app against a fresh runtime data directory.
+    private func launchBundledArgo() -> (app: XCUIApplication, data: URL) {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
         let appURL = ProcessInfo.processInfo.environment["ARGO_APP_PATH"]
@@ -92,11 +108,53 @@ final class DesktopUI: XCTestCase {
             app.launchEnvironment["ARGO_LLM_MODEL"] = env["ARGO_LLM_MODEL"] ?? "deepseek-chat"
         }
         app.launch()
-        defer { app.terminate() }
+        return (app, data)
+    }
 
+    /// Brings Argo to the foreground and waits for the DSH-backed workbench.
+    private func waitForWorkbench(_ app: XCUIApplication) {
         app.activate()
         XCTAssertTrue(app.staticTexts["DSH 在线"].waitForExistence(timeout: 55))
         XCTAssertTrue(app.buttons["Main chat"].exists)
+    }
+
+    /// Resizes the main window the way a person does: click-and-drag its bottom-right corner (3 pt inside) by
+    /// the displacement to `size`.
+    private func resizeWindow(of app: XCUIApplication, to size: CGSize) {
+        app.activate()
+        let window = app.windows.firstMatch
+        let frame = window.frame
+        let corner = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1)).withOffset(CGVector(dx: -3, dy: -3))
+        corner.click(forDuration: 0.2, thenDragTo: corner.withOffset(CGVector(dx: size.width - frame.width, dy: size.height - frame.height)))
+    }
+
+    /// Starboat → Nautical Chart → Cabin (船舱) → close, identical in both runs. Returns window / 船舱 / close
+    /// frames and hit tests measured while the drawer is open.
+    @discardableResult
+    private func openCabinAndCloseChart(_ app: XCUIApplication, screenshot: String) -> (window: CGRect, cabin: CGRect, close: CGRect, hittable: Bool) {
+        let starboatBtn = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Argo' AND label CONTAINS '·'")).firstMatch
+        XCTAssertTrue(starboatBtn.waitForExistence(timeout: 10), "Expected floating Argo Starboat trigger")
+        starboatBtn.click()
+        let chartTitle = app.staticTexts["航海图"]
+        XCTAssertTrue(chartTitle.waitForExistence(timeout: 10), "Expected Nautical Chart drawer to open")
+        let cabinBtn = app.buttons.matching(NSPredicate(format: "label CONTAINS '船舱'")).firstMatch
+        XCTAssertTrue(cabinBtn.waitForExistence(timeout: 5), "Expected Cabin section button inside Nautical Chart")
+        cabinBtn.click()
+        let closeChart = app.buttons["关闭航海图"]
+        XCTAssertTrue(closeChart.waitForExistence(timeout: 5), "Expected close Nautical Chart button")
+        let layout = (window: app.windows.firstMatch.frame, cabin: cabinBtn.frame, close: closeChart.frame, hittable: cabinBtn.isHittable && closeChart.isHittable)
+        attachScreenshot(screenshot, app: app)
+        closeChart.click()
+        XCTAssertTrue(chartTitle.waitForNonExistence(timeout: 5), "Nautical Chart drawer should close cleanly")
+        XCTAssertTrue(app.staticTexts["chat.emptyState.title"].waitForExistence(timeout: 5), "Main chat should be back once the Nautical Chart is closed")
+        return layout
+    }
+
+    func testBundledDSH() throws {
+        continueAfterFailure = false
+        let (app, data) = launchBundledArgo()
+        defer { app.terminate() }
+        waitForWorkbench(app)
 
         // 1. Verify the center Main chat empty state by identifier. Never scan `descendants(matching: .any)`
         //    with CONTAINS predicates here: building that snapshot times out on CI runners.
@@ -108,19 +166,7 @@ final class DesktopUI: XCTestCase {
         attachScreenshot("01-main-empty", app: app)
 
         // 2. Open Nautical Chart (Starboat) -> switch to Cabin (船舱) -> close cleanly
-        let starboatBtn = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Argo' AND label CONTAINS '·'")).firstMatch
-        XCTAssertTrue(starboatBtn.waitForExistence(timeout: 10), "Expected floating Argo Starboat trigger")
-        starboatBtn.click()
-        let chartTitle = app.staticTexts["航海图"]
-        XCTAssertTrue(chartTitle.waitForExistence(timeout: 10), "Expected Nautical Chart drawer to open")
-        let cabinBtn = app.buttons.matching(NSPredicate(format: "label CONTAINS '船舱'")).firstMatch
-        XCTAssertTrue(cabinBtn.waitForExistence(timeout: 5), "Expected Cabin section button inside Nautical Chart")
-        cabinBtn.click()
-        attachScreenshot("02-inspector-cabin", app: app)
-        let closeChart = app.buttons["关闭航海图"]
-        XCTAssertTrue(closeChart.waitForExistence(timeout: 5), "Expected close Nautical Chart button")
-        closeChart.click()
-        XCTAssertTrue(chartTitle.waitForNonExistence(timeout: 5), "Nautical Chart drawer should close cleanly")
+        openCabinAndCloseChart(app, screenshot: "02-inspector-cabin")
 
         // 3. New Side chat + foreground-safe & IME-safe prompt entry
         app.buttons["chat.newSide"].click()
@@ -204,5 +250,32 @@ final class DesktopUI: XCTestCase {
         }
         XCTAssertTrue(verifiedCompleted, "Expected signed-off Side ticket in superagent-tickets.json to have stage=ended and outcome=completed")
         attachScreenshot("06-approved", app: app)
+    }
+
+    /// UI04 in a real narrow window (#34): at 1024×674, Starboat → Nautical Chart → Cabin used to clip the drawer
+    /// so its close button sat outside the window.
+    func testNarrowWindowNauticalChart() {
+        continueAfterFailure = false
+        let (app, _) = launchBundledArgo()
+        narrowRun = (app, nil)
+        waitForWorkbench(app)
+
+        // Shrink with the chart closed, which is how a 1024×768 display leaves the window.
+        let window = app.windows.firstMatch
+        narrowRun?.restoreSize = window.frame.size
+        resizeWindow(of: app, to: narrowWindowSize)
+        XCTAssertEqual(window.frame.width, narrowWindowSize.width, accuracy: 2)
+        XCTAssertEqual(window.frame.height, narrowWindowSize.height, accuracy: 2)
+        attachScreenshot("narrow-01-workbench", app: app)
+
+        let layout = openCabinAndCloseChart(app, screenshot: "narrow-02-inspector-cabin")
+        // The open drawer must not have grown the window, and both controls have to sit inside it.
+        XCTAssertEqual(layout.window.width, narrowWindowSize.width, accuracy: 2)
+        XCTAssertEqual(layout.window.height, narrowWindowSize.height, accuracy: 2)
+        let bounds = layout.window.insetBy(dx: -1, dy: -1)
+        XCTAssertTrue(bounds.contains(layout.cabin), "船舱 must sit inside the narrow window: \(layout.cabin)")
+        XCTAssertTrue(bounds.contains(layout.close), "关闭航海图 must sit inside the narrow window: \(layout.close)")
+        XCTAssertTrue(layout.hittable, "船舱 and 关闭航海图 must be clickable inside the narrow window")
+        attachScreenshot("narrow-03-chart-closed", app: app)
     }
 }
