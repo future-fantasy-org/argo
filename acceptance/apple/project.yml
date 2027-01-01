@@ -18,7 +18,7 @@ targets:
     type: bundle.ui-testing
     platform: macOS
     deploymentTarget: "14.0"
-    sources: [DesktopUI.swift]
+    sources: [DesktopUI.swift, TicketStoreAssertions.swift]
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES

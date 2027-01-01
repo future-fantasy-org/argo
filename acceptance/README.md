@@ -86,7 +86,9 @@ TEST_RUNNER_ARGO_RUNTIME_PORT=14310 xcodebuild test \
 
 真实执行有两种模型来源。设置 `TEST_RUNNER_ARGO_LLM_BASE_URL`、`TEST_RUNNER_ARGO_LLM_API_KEY` 和 `TEST_RUNNER_ARGO_LLM_MODEL` 时，应用把这几个变量交给随包运行时，使用[本机模型替身](test-anthropic-model.mjs)，工作流采用这种方式，只需要回环地址；不设置时沿用这台电脑上已登录的模型账号，会消耗真实用量。替身只应答固定的 913 + 246 验收提示，其余提示会被拒绝。
 
-CI 用 `displayplacer` 为默认的 1280×820 pt 窗口预留空间。[UI04 窄窗回归](../docs/verification/ui-parity.md#按操作验收) 会把应用窗口缩到 1024×674 pt，核对实际尺寸，再打开星舟、切到「船舱」并点击「关闭航海图」。检查按钮在窗口内且可点击，点击后航海图消失。
+CI 用 `displayplacer` 为默认的 1280×820 pt 窗口预留空间。[UI04 窄窗回归](../docs/verification/ui-parity.md#按操作验收) 会在主会话里留下草稿，把窗口拖到 1024×674 pt，再打开星舟、切到「船舱」并点击「关闭航海图」。用例检查实际窗口尺寸、按钮边界与可点击性，以及关闭后会话列和草稿是否恢复。初始窗口够大时，还会检查 1024×768 pt 和开着航海图拖宽的情况。
+
+签收后，[DesktopUI 的签收断言](apple/TicketStoreAssertions.swift) 只读本次测试隔离目录里的 `argo.sqlite`，按完整提示词核对 Side 工单已进入 `ended/completed`。
 
 ```bash
 node acceptance/test-anthropic-model.mjs &        # 读取输出里的 baseUrl

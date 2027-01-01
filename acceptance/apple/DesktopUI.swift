@@ -1,22 +1,24 @@
 import AppKit
-import SQLite3
 import XCTest
 
-/// The 1280×820 window as macOS squeezes it into the visible frame of a 1024×768 display (#34).
+/// Narrow viewports (#34): macOS-clamped 1024×768 visible frame (674 pt tall) and full 1024×768.
 private let narrowWindowSize = CGSize(width: 1024, height: 674)
+private let narrowTallWindowSize = CGSize(width: 1024, height: 768)
+/// Design width clearly wider than the narrow viewport, used to gate the widen-back check.
+private let wideWindowWidth: CGFloat = 1280
 
 @MainActor
 final class DesktopUI: XCTestCase {
-    /// App launched by the narrow-window run and its original window size. `tearDown` puts the window back even
-    /// when a failed assertion ends that test early: SwiftUI restores the persisted frame on the next launch.
-    private var narrowRun: (app: XCUIApplication, restoreSize: CGSize?)?
+    /// App launched by the current test and any window size to restore in `tearDown`: SwiftUI persists
+    /// the last window frame across launches, so restore even when a failed assertion ends the test early.
+    private var activeRun: (app: XCUIApplication, restoreSize: CGSize?)?
 
     override func tearDown() {
-        if let run = narrowRun, run.app.state != .notRunning {
+        if let run = activeRun, run.app.state != .notRunning {
             if let size = run.restoreSize { resizeWindow(of: run.app, to: size) }
             run.app.terminate()
         }
-        narrowRun = nil
+        activeRun = nil
         super.tearDown()
     }
 
@@ -87,34 +89,6 @@ final class DesktopUI: XCTestCase {
         XCTAssertEqual(input.value as? String, prompt, "Composer failed to receive exact prompt after foreground + IME-safe fallback")
     }
 
-    private func assertSignedOffSideTicket(in dataDir: URL, prompt: String, file: StaticString = #filePath, line: UInt = #line) {
-        var db: OpaquePointer?
-        defer { if let db { _ = sqlite3_close(db) } }
-        let openCode = sqlite3_open_v2(dataDir.appendingPathComponent("argo.sqlite").path, &db, SQLITE_OPEN_READONLY, nil)
-        guard openCode == SQLITE_OK, let openDB = db else {
-            XCTFail("Failed to open argo.sqlite read-only (SQLite code \(openCode))", file: file, line: line)
-            return
-        }
-        _ = sqlite3_busy_timeout(openDB, 1000)
-        let sql = "SELECT json_extract(document, '$.prompt') FROM tickets WHERE stage='ended' AND json_extract(document, '$.chatKind')='side' AND json_extract(document, '$.outcome')='completed'"
-        var stmt: OpaquePointer?
-        defer { if let stmt { _ = sqlite3_finalize(stmt) } }
-        let prepareCode = sqlite3_prepare_v2(openDB, sql, -1, &stmt, nil)
-        guard prepareCode == SQLITE_OK, let prepared = stmt else {
-            XCTFail("Failed to prepare signed-off ticket query (SQLite code \(prepareCode))", file: file, line: line)
-            return
-        }
-        var stepCode = sqlite3_step(prepared)
-        while stepCode == SQLITE_ROW {
-            if let text = sqlite3_column_text(prepared, 0), String(cString: text) == prompt { return }
-            stepCode = sqlite3_step(prepared)
-        }
-        let reason = stepCode == SQLITE_DONE
-            ? "Expected signed-off Side ticket in argo.sqlite with stage=ended and outcome=completed"
-            : "Failed stepping signed-off ticket query (SQLite code \(stepCode))"
-        XCTFail(reason, file: file, line: line)
-    }
-
     /// Launches the bundled Argo.app against a fresh runtime data directory.
     private func launchBundledArgo() -> (app: XCUIApplication, data: URL) {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
@@ -137,53 +111,80 @@ final class DesktopUI: XCTestCase {
             app.launchEnvironment["ARGO_LLM_MODEL"] = env["ARGO_LLM_MODEL"] ?? "deepseek-chat"
         }
         app.launch()
-        return (app, data)
-    }
-
-    /// Brings Argo to the foreground and waits for the DSH-backed workbench.
-    private func waitForWorkbench(_ app: XCUIApplication) {
+        activeRun = (app, nil)
         app.activate()
         XCTAssertTrue(app.staticTexts["DSH 在线"].waitForExistence(timeout: 55))
         XCTAssertTrue(app.buttons["Main chat"].exists)
+        return (app, data)
     }
 
     /// Resizes the main window the way a person does: click-and-drag its bottom-right corner (3 pt inside) by
     /// the displacement to `size`.
-    private func resizeWindow(of app: XCUIApplication, to size: CGSize) {
+    private func resizeWindow(of app: XCUIApplication, to size: CGSize, verify: Bool = false) {
         app.activate()
         let window = app.windows.firstMatch
         let frame = window.frame
-        let corner = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1)).withOffset(CGVector(dx: -3, dy: -3))
-        corner.click(forDuration: 0.2, thenDragTo: corner.withOffset(CGVector(dx: size.width - frame.width, dy: size.height - frame.height)))
+        if abs(size.width - frame.width) > 1 || abs(size.height - frame.height) > 1 {
+            let corner = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1)).withOffset(CGVector(dx: -3, dy: -3))
+            corner.click(forDuration: 0.2, thenDragTo: corner.withOffset(CGVector(dx: size.width - frame.width, dy: size.height - frame.height)))
+        }
+        if verify { assertWindowSize(size, of: app) }
     }
 
-    /// Starboat → Nautical Chart → Cabin (船舱) → close, identical in both runs. Returns window / 船舱 / close
-    /// frames and hit tests measured while the drawer is open.
-    @discardableResult
-    private func openCabinAndCloseChart(_ app: XCUIApplication, screenshot: String) -> (window: CGRect, cabin: CGRect, close: CGRect, hittable: Bool) {
+    private func assertWindowSize(_ expected: CGSize, of app: XCUIApplication) {
+        let frame = app.windows.firstMatch.frame
+        XCTAssertEqual(frame.width, expected.width, accuracy: 2, "Unexpected window width")
+        XCTAssertEqual(frame.height, expected.height, accuracy: 2, "Unexpected window height")
+    }
+
+    private func assertMainChatRestored(in app: XCUIApplication, expectedDraft: String? = nil) {
+        let mainChat = app.buttons["Main chat"]
+        XCTAssertTrue(mainChat.waitForExistence(timeout: 5) && mainChat.isHittable, "Main chat button should be visible and clickable")
+        guard let expectedDraft else { return }
+        let input = app.textFields["chat.input"]
+        XCTAssertTrue(input.waitForExistence(timeout: 5), "Composer input should remain visible")
+        XCTAssertEqual(input.value as? String, expectedDraft, "Main chat draft should be preserved")
+    }
+
+    /// Starboat → Nautical Chart → Cabin (船舱), checking controls stay inside the window, clickable, and non-overlapping.
+    private func openCabinInChart(_ app: XCUIApplication, narrowSize: CGSize? = nil, screenshot: String? = nil) {
         let starboatBtn = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Argo' AND label CONTAINS '·'")).firstMatch
         XCTAssertTrue(starboatBtn.waitForExistence(timeout: 10), "Expected floating Argo Starboat trigger")
         starboatBtn.click()
-        let chartTitle = app.staticTexts["航海图"]
-        XCTAssertTrue(chartTitle.waitForExistence(timeout: 10), "Expected Nautical Chart drawer to open")
+        XCTAssertTrue(app.staticTexts["航海图"].waitForExistence(timeout: 10), "Expected Nautical Chart drawer to open")
+        if narrowSize != nil {
+            XCTAssertTrue(app.buttons["Main chat"].waitForNonExistence(timeout: 5), "Chat list should collapse in narrow window")
+        }
         let cabinBtn = app.buttons.matching(NSPredicate(format: "label CONTAINS '船舱'")).firstMatch
-        XCTAssertTrue(cabinBtn.waitForExistence(timeout: 5), "Expected Cabin section button inside Nautical Chart")
-        cabinBtn.click()
         let closeChart = app.buttons["关闭航海图"]
-        XCTAssertTrue(closeChart.waitForExistence(timeout: 5), "Expected close Nautical Chart button")
-        let layout = (window: app.windows.firstMatch.frame, cabin: cabinBtn.frame, close: closeChart.frame, hittable: cabinBtn.isHittable && closeChart.isHittable)
-        attachScreenshot(screenshot, app: app)
+        XCTAssertTrue(cabinBtn.waitForExistence(timeout: 5) && cabinBtn.isHittable, "船舱 must be visible and clickable")
+        XCTAssertTrue(closeChart.waitForExistence(timeout: 5) && closeChart.isHittable, "关闭航海图 must be visible and clickable")
+        cabinBtn.click()
+        let identityTab = app.buttons["身份与记忆"]
+        XCTAssertTrue(identityTab.waitForExistence(timeout: 5) && identityTab.isHittable, "Expected Cabin sub-tab 身份与记忆")
+        if let narrowSize { assertWindowSize(narrowSize, of: app) }
+        let bounds = app.windows.firstMatch.frame.insetBy(dx: -1, dy: -1)
+        let cabinFrame = cabinBtn.frame
+        let closeFrame = closeChart.frame
+        XCTAssertTrue(cabinBtn.isHittable && closeChart.isHittable, "船舱 and 关闭航海图 must remain clickable")
+        XCTAssertTrue(bounds.contains(cabinFrame), "船舱 must sit inside the window: \(cabinFrame)")
+        XCTAssertTrue(bounds.contains(closeFrame), "关闭航海图 must sit inside the window: \(closeFrame)")
+        XCTAssertFalse(cabinFrame.intersects(closeFrame), "船舱 and 关闭航海图 must not overlap: \(cabinFrame) vs \(closeFrame)")
+        if let screenshot { attachScreenshot(screenshot, app: app) }
+    }
+
+    private func closeNauticalChart(_ app: XCUIApplication, expectedDraft: String? = nil) {
+        let closeChart = app.buttons["关闭航海图"]
+        XCTAssertTrue(closeChart.waitForExistence(timeout: 5) && closeChart.isHittable, "关闭航海图 must be clickable")
         closeChart.click()
-        XCTAssertTrue(chartTitle.waitForNonExistence(timeout: 5), "Nautical Chart drawer should close cleanly")
-        XCTAssertTrue(app.staticTexts["chat.emptyState.title"].waitForExistence(timeout: 5), "Main chat should be back once the Nautical Chart is closed")
-        return layout
+        XCTAssertTrue(app.staticTexts["航海图"].waitForNonExistence(timeout: 5), "Nautical Chart drawer should close cleanly")
+        XCTAssertTrue(app.staticTexts["chat.emptyState.title"].waitForExistence(timeout: 5), "Main chat should return after closing")
+        assertMainChatRestored(in: app, expectedDraft: expectedDraft)
     }
 
     func testBundledDSH() throws {
         continueAfterFailure = false
         let (app, data) = launchBundledArgo()
-        defer { app.terminate() }
-        waitForWorkbench(app)
 
         // 1. Verify the center Main chat empty state by identifier. Never scan `descendants(matching: .any)`
         //    with CONTAINS predicates here: building that snapshot times out on CI runners.
@@ -195,7 +196,8 @@ final class DesktopUI: XCTestCase {
         attachScreenshot("01-main-empty", app: app)
 
         // 2. Open Nautical Chart (Starboat) -> switch to Cabin (船舱) -> close cleanly
-        openCabinAndCloseChart(app, screenshot: "02-inspector-cabin")
+        openCabinInChart(app, screenshot: "02-inspector-cabin")
+        closeNauticalChart(app)
 
         // 3. New Side chat + foreground-safe & IME-safe prompt entry
         app.buttons["chat.newSide"].click()
@@ -261,30 +263,43 @@ final class DesktopUI: XCTestCase {
         attachScreenshot("06-approved", app: app)
     }
 
-    /// UI04 in a real narrow window (#34): at 1024×674, Starboat → Nautical Chart → Cabin used to clip the drawer
-    /// so its close button sat outside the window.
+    /// UI04 in a real narrow window (#34): at 1024×674 (and 1024×768 when the host screen fits),
+    /// Starboat → Nautical Chart → Cabin must keep controls inside the window, clickable, and non-overlapping,
+    /// preserve the unsent Main chat draft, and restore the chat list on close or widening.
     func testNarrowWindowNauticalChart() {
         continueAfterFailure = false
         let (app, _) = launchBundledArgo()
-        narrowRun = (app, nil)
-        waitForWorkbench(app)
+        let originalSize = app.windows.firstMatch.frame.size
+        activeRun?.restoreSize = originalSize
 
-        // Shrink with the chart closed, which is how a 1024×768 display leaves the window.
-        let window = app.windows.firstMatch
-        narrowRun?.restoreSize = window.frame.size
-        resizeWindow(of: app, to: narrowWindowSize)
-        XCTAssertEqual(window.frame.width, narrowWindowSize.width, accuracy: 2)
-        XCTAssertEqual(window.frame.height, narrowWindowSize.height, accuracy: 2)
+        let input = app.textFields["chat.input"]
+        XCTAssertTrue(input.waitForExistence(timeout: 10), "Expected Main chat composer input")
+        let draft = "340674"
+        typePromptReliably(draft, into: input, app: app)
+
+        // Unconditionally cover 1024×674: shrink with the chart closed, matching a 1024×768 display's visible frame.
+        resizeWindow(of: app, to: narrowWindowSize, verify: true)
         attachScreenshot("narrow-01-workbench", app: app)
-
-        let layout = openCabinAndCloseChart(app, screenshot: "narrow-02-inspector-cabin")
-        // The open drawer must not have grown the window, and both controls have to sit inside it.
-        XCTAssertEqual(layout.window.width, narrowWindowSize.width, accuracy: 2)
-        XCTAssertEqual(layout.window.height, narrowWindowSize.height, accuracy: 2)
-        let bounds = layout.window.insetBy(dx: -1, dy: -1)
-        XCTAssertTrue(bounds.contains(layout.cabin), "船舱 must sit inside the narrow window: \(layout.cabin)")
-        XCTAssertTrue(bounds.contains(layout.close), "关闭航海图 must sit inside the narrow window: \(layout.close)")
-        XCTAssertTrue(layout.hittable, "船舱 and 关闭航海图 must be clickable inside the narrow window")
+        openCabinInChart(app, narrowSize: narrowWindowSize, screenshot: "narrow-02-inspector-cabin")
+        closeNauticalChart(app, expectedDraft: draft)
         attachScreenshot("narrow-03-chart-closed", app: app)
+
+        // When the initial window is large enough, also cover 1024×768 and widening while the drawer stays open.
+        let canTestTall = originalSize.height >= narrowTallWindowSize.height
+        let canTestWiden = originalSize.width >= wideWindowWidth
+        guard canTestTall || canTestWiden else { return }
+
+        let targetSize = canTestTall ? narrowTallWindowSize : narrowWindowSize
+        if canTestTall { resizeWindow(of: app, to: targetSize, verify: true) }
+        openCabinInChart(app, narrowSize: targetSize, screenshot: canTestTall ? "narrow-04-1024x768-cabin" : nil)
+        if canTestWiden {
+            resizeWindow(of: app, to: CGSize(width: originalSize.width, height: targetSize.height), verify: true)
+            XCTAssertTrue(app.staticTexts["航海图"].exists, "Nautical Chart should stay open when widening the window")
+            let identityTab = app.buttons["身份与记忆"]
+            XCTAssertTrue(identityTab.waitForExistence(timeout: 5) && identityTab.isHittable, "Expected 身份与记忆 after widening")
+            assertMainChatRestored(in: app, expectedDraft: draft)
+            attachScreenshot("narrow-05-widened-chart-open", app: app)
+        }
+        closeNauticalChart(app, expectedDraft: draft)
     }
 }
