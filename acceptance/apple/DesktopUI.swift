@@ -108,7 +108,11 @@ final class DesktopUI: XCTestCase {
             app.launchEnvironment["ARGO_LLM_BASE_URL"] = baseUrl
             app.launchEnvironment["ARGO_LLM_API_KEY"] = apiKey
             app.launchEnvironment["ARGO_LLM_PROTOCOL"] = "anthropic"
-            app.launchEnvironment["ARGO_LLM_MODEL"] = env["ARGO_LLM_MODEL"] ?? "deepseek-chat"
+            let model = env["ARGO_LLM_MODEL"] ?? "deepseek-chat"
+            app.launchEnvironment["ARGO_LLM_MODEL"] = model
+            // Pin explicit test route ahead of any local deepseek-account in discoverModels.
+            app.launchEnvironment["ARGO_DSH_PROVIDER"] = "argo-byok"
+            app.launchEnvironment["ARGO_DSH_MODEL"] = model
         }
         app.launch()
         activeRun = (app, nil)
