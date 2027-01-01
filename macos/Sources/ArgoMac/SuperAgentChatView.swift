@@ -2,15 +2,6 @@ import AppKit
 import SwiftUI
 import ArgoCore
 
-private enum RightDrawerMode: Equatable {
-    case hidden
-    case inspector
-    case activityDetail(activityId: String)
-    case artifact(path: String)
-    case soul
-    case memory
-}
-
 /// Primary #1 Super-Agent Chat Entry (Muse-faithful layout):
 /// - Left (~220pt): Search pill + `Main chat` + `Side chats (+)`
 /// - Center (spacious): Floating animated Argo mascot pill (`is working` / click -> Inspector),
@@ -19,16 +10,6 @@ private enum RightDrawerMode: Equatable {
 /// - Right (contextual): Smoothly switches between 4-tab `AgentInspectorDrawer` (Activity / Approvals /
 ///   Identity: SOUL & MEMORY / Inbox) and full Muse Document/Artifact/SOUL/MEMORY Canvas with `Save`.
 struct SuperAgentChatView: View {
-    private static let chatListWidth: CGFloat = 224
-    private static let dividerWidth: CGFloat = 1
-    private static let centerMinWidth: CGFloat = 420
-    private static let centerMinWidthWithDrawer: CGFloat = 320
-    private static let inspectorMinWidth: CGFloat = 340
-    private static let inspectorIdealWidth: CGFloat = 360
-    private static let inspectorMaxWidth: CGFloat = 390
-    private static let previewMinWidth: CGFloat = 460
-    private static let previewIdealWidth: CGFloat = 660
-
     @Bindable var store: ArgoStore
     var onConvertToWork: (WorkDraftPrefill) -> Void
 
@@ -80,47 +61,36 @@ struct SuperAgentChatView: View {
     }
 
     private func workbenchContent(availableWidth: CGFloat) -> some View {
-        let hasRightDrawer = rightDrawer != .hidden
-        let isInspector = rightDrawer == .inspector
-        let rightDrawerMinWidth = isInspector ? Self.inspectorMinWidth : Self.previewMinWidth
-        let rightDrawerIdealWidth = isInspector ? Self.inspectorIdealWidth : Self.previewIdealWidth
-        let rightDrawerMaxWidth: CGFloat = (isInspector && !canvasFullscreen) ? Self.inspectorMaxWidth : .infinity
-        let minWidthWithChatList = Self.chatListWidth
-            + Self.dividerWidth
-            + Self.centerMinWidthWithDrawer
-            + Self.dividerWidth
-            + rightDrawerMinWidth
-        let canShowChatList = !hasRightDrawer || availableWidth >= minWidthWithChatList
-        let showsChatList = !canvasFullscreen && showChatList && canShowChatList
+        let layout = ChatWorkbenchLayout(availableWidth: availableWidth, drawer: rightDrawer)
 
         return HStack(spacing: 0) {
             // 1. Left Chat Column: Search + Main chat + Side chats (+)
-            if showsChatList {
+            if showChatList && !canvasFullscreen && layout.canShowChatList {
                 chatListSidebar
-                    .frame(width: Self.chatListWidth)
+                    .frame(width: ChatWorkbenchLayout.chatListWidth)
                 Divider().overlay(ArgoPalette.line)
             }
 
             // 2. Center Primary Chat Canvas with Floating Animated Mascot Pill
             if !canvasFullscreen {
-                centerChatCanvas(canShowChatList: canShowChatList)
+                centerChatCanvas(canShowChatList: layout.canShowChatList)
                     .frame(
-                        minWidth: hasRightDrawer ? Self.centerMinWidthWithDrawer : Self.centerMinWidth,
+                        minWidth: layout.centerMinWidth,
                         maxWidth: .infinity,
                         maxHeight: .infinity
                     )
             }
 
             // 3. Right Contextual Drawer: Argo Nautical Chart OR Markdown/HTML/CSV/SOUL/MEMORY Preview
-            if hasRightDrawer {
+            if rightDrawer != .hidden {
                 if !canvasFullscreen {
                     Divider().overlay(ArgoPalette.line)
                 }
                 rightContextualPane
                     .frame(
-                        minWidth: rightDrawerMinWidth,
-                        idealWidth: rightDrawerIdealWidth,
-                        maxWidth: rightDrawerMaxWidth,
+                        minWidth: layout.rightDrawerMinWidth,
+                        idealWidth: layout.rightDrawerIdealWidth,
+                        maxWidth: canvasFullscreen ? .infinity : layout.rightDrawerMaxWidth,
                         maxHeight: .infinity
                     )
             }
