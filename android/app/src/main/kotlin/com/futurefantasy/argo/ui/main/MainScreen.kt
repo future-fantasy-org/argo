@@ -9,12 +9,17 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -139,6 +144,15 @@ internal fun MobileShell(state: ArgoUiState, onAction: (ArgoAction) -> Unit, mod
     tool?.let { WorkspaceSheet(it, state, onAction) { tool = null } }
 }
 
+// Prevent unconsumed scroll/fling or BringIntoView deltas from escaping into ModalBottomSheet.
+private val AbsorbSheetResidualScroll = object : NestedScrollConnection {
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
+        Offset(0f, available.y)
+
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
+        Velocity(0f, available.y)
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ArgoSheet(
@@ -152,11 +166,12 @@ internal fun ArgoSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheet,
+        sheetGesturesEnabled = false,
         containerColor = MusePalette.paper,
         scrimColor = Color.Black.copy(alpha = .24f),
         dragHandle = null,
     ) {
-        Column(Modifier.fillMaxHeight(.96f).imePadding()) {
+        Column(Modifier.fillMaxHeight(.96f).imePadding().nestedScroll(AbsorbSheetResidualScroll)) {
             Surface(color = MusePalette.surface) {
                 Box(Modifier.fillMaxWidth().heightIn(min = 56.dp), contentAlignment = Alignment.Center) {
                     Text(

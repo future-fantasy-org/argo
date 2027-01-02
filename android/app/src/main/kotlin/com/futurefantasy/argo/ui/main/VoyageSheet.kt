@@ -66,19 +66,19 @@ internal fun VoyageSheet(
                 if (tab == VoyageTab.Ideas && state.reviewingIdea != null) {
                     LaunchedEffect(state.reviewingIdea.id) { scroll.scrollToItem(1) }
                 }
-                BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).background(MusePalette.paper)) {
-                    // Let the switcher scroll away too if the keyboard leaves very little room.
-                    val pinNavigation = maxHeight >= 300.dp
-                    LazyColumn(state = scroll, contentPadding = PaddingValues(bottom = 24.dp)) {
-                        item { VoyageRoute(state) }
-                        if (pinNavigation) stickyHeader { navigation() } else item { navigation() }
-                        when (tab) {
-                            VoyageTab.Activity -> activityPanel(state)
-                            VoyageTab.Ideas -> ideasPanel(state, onAction, onDismiss)
-                            VoyageTab.Goals -> goalsPanel(state, onAction, onDismiss)
-                            VoyageTab.Approvals -> approvalsPanel(state)
-                            VoyageTab.Identity -> item { IdentityPanel(state, onAction) }
-                        }
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().weight(1f).background(MusePalette.paper),
+                    state = scroll,
+                    contentPadding = PaddingValues(bottom = 24.dp),
+                ) {
+                    item(key = "route") { VoyageRoute(state) }
+                    item(key = "navigation") { navigation() }
+                    when (tab) {
+                        VoyageTab.Activity -> activityPanel(state)
+                        VoyageTab.Ideas -> ideasPanel(state, onAction, onDismiss)
+                        VoyageTab.Goals -> goalsPanel(state, onAction, onDismiss)
+                        VoyageTab.Approvals -> approvalsPanel(state)
+                        VoyageTab.Identity -> item(key = "identity") { IdentityPanel(state, onAction) }
                     }
                 }
             }
